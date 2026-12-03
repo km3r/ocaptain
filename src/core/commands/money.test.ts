@@ -1,0 +1,228 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as s from "@/db/schema";
+import type { AnyCommand, CommandContext } from "./core";
+import { execute, type InputOf, type OutputOf } from "./execute";
+import { draftChatUpdate, getAttention, listActivity } from "./feed";
+import {
+  addCharge,
+  deleteCharge,
+  draftWhoOwes,
+  finalizeCharge,
+  getCharge,
+  getMoneySummary,
+  markPaid,
+  resplitCharge,
+  unmarkPaid,
+  updateCharge,
+} from "./money";
+import { setup } from "./testing";
+import { undo } from "./undo";
+
+let t: Awaited<ReturnType<typeof setup>>;
+let entry: string; // Snowball Classic entry fee: $160 over 5, final; Maya collected, Jordan and Priya paid
+let court: string; // Saturday 4s court rental: $96 over who's in, draft
+let season: string; // League season fee, final
+beforeEach(async () => {
+  t = await setup();
+  const byLabel = async (label: string) =>
+    (await t.db.query.charges.findFirst({ where: eq(s.charges.label, label) }))?.id ?? "";
+  [entry, court, season] = await Promise.all([byLabel("Entry fee"), byLabel("Court rental"), byLabel("Season fee")]);
+});
+
+/** Preview, check it's a preview, then confirm with the token, as an agent would. */
+async function confirm<C extends AnyCommand>(c: CommandContext, cmd: C, input: InputOf<C>) {
+  const preview = await execute(c, cmd, input);
+  if (!preview.ok || preview.status !== "preview") throw new Error(`expected a preview: ${JSON.stringify(preview)}`);
+  const done = await execute(c, cmd, input, { confirmToken: preview.confirmToken });
+  if (!done.ok || done.status !== "done") throw new Error(`confirm failed: ${JSON.stringify(done)}`);
+  return { preview, result: done.result as OutputOf<C> };
+}
+const lastActivityId = async () => (await t.ok(t.ctx(), listActivity, { limit: 1 })).entries[0]?.id ?? "";
+
+describe("reading money", () => {
+  it("a finalised charge shows locked shares, who's paid, and the collector's opted-in handle", async () => {
+    const c = await t.ok(t.ctx(), getCharge, { chargeId: entry });
+    expect(c).toMatchObject({ status: "final", total: "$160", paidCount: 3, shareCount: 5, outstanding: "$64" });
+    expect(c.shares.find((x) => x.collector)).toMatchObject({ name: "Maya", paid: true });
+    expect(c.shares.filter((x) => !x.paid).map((x) => x.name)).toEqual(["Diego", "Lena"]);
+    expect(c.collector?.paymentHandle).toBe("Venmo @maya-sets");
+    expect(c.estimate).toBeNull();
+  });
+
+  it("a draft has no shares, only a live estimate", async () => {
+    const c = await t.ok(t.ctx(), getCharge, { chargeId: court });
+    expect(c.shares).toEqual([]);
+    expect(c.estimate).toMatchObject({ participants: 6, each: "$16", total: "$96" });
+  });
+
+  it("the summary totals what's owed by person, across charges", async () => {
+    const m = await t.ok(t.ctx(), getMoneySummary, {});
+    const ben = m.byPerson.find((p) => p.name === "Ben");
+    expect(ben?.charges[0]?.title).toContain("Season fee");
+    expect(m.byPerson.find((p) => p.name === "Diego")?.owes).toBe("$32");
+    expect(m.outstandingCents).toBe(m.byPerson.reduce((n, p) => n + p.owesCents, 0));
+    expect(m.drafts.map((d) => d.id)).toEqual([court]);
+    expect(m.open.map((o) => o.id)).toEqual(expect.arrayContaining([entry, season]));
+  });
+
+  it("who-owes text lists debtors and how to pay; event updates carry the cost line", async () => {
+    const w = await t.ok(t.ctx(), draftWhoOwes, { chargeId: entry });
+    expect(w.text).toContain("Still owe: Diego $32, Lena $32");
+    expect(w.text).toContain("Pay Maya · Venmo @maya-sets");
+    expect(w.chat?.url).toMatch(/^https/);
+    const ev = (await t.db.query.charges.findFirst({ where: eq(s.charges.id, court) }))?.eventId ?? "";
+    expect((await t.ok(t.ctx(), draftChatUpdate, { eventId: ev })).text).toContain(
+      "Est. $16 each (court rental), Venmo @maya-sets",
+    );
+    expect((await t.err(t.ctx(), draftWhoOwes, { chargeId: court })).code).toBe("rejected");
+  });
+});
+
+describe("drafts", () => {
+  it("add_charge validates split rules and owners", async () => {
+    const ev = t.seeded.thursdayId;
+    expect((await t.err(t.ctx(), addCharge, { eventId: ev, label: "Ref", split: "per_head" })).message).toMatch(
+      /amount per person/,
+    );
+    const [ser] = await t.db.select().from(s.series).limit(1);
+    expect(
+      (
+        await t.err(t.ctx(), addCharge, {
+          seriesId: ser?.id ?? "",
+          label: "Balls",
+          totalCents: 4000,
+          over: "attendees",
+        })
+      ).message,
+    ).toMatch(/roster/);
+    const ok = await t.ok(t.ctx(), addCharge, {
+      eventId: ev,
+      label: "Ref fee",
+      split: "per_head",
+      perHeadCents: 500,
+      collector: "Maya",
+    });
+    expect(ok.estimate).toMatchObject({ participants: 7, each: "$5", total: "$35" });
+  });
+
+  it("update_charge edits drafts only, and undo restores the draft", async () => {
+    const u = await t.ok(t.ctx(), updateCharge, { chargeId: court, totalCents: 12000 });
+    expect(u.estimate?.each).toBe("$20");
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    expect((await t.ok(t.ctx(), getCharge, { chargeId: court })).total).toBe("$96");
+    expect((await t.err(t.ctx(), updateCharge, { chargeId: entry, label: "x" })).code).toBe("rejected");
+  });
+
+  it("delete_charge refuses once people have paid, and undo brings a draft back", async () => {
+    expect((await t.err(t.ctx(), deleteCharge, { chargeId: entry })).message).toMatch(/already paid/);
+    await t.ok(t.ctx(), deleteCharge, { chargeId: court });
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    expect((await t.ok(t.ctx(), getCharge, { chargeId: court })).label).toBe("Court rental");
+  });
+});
+
+describe("finalize_charge", () => {
+  it("previews every share without changing anything, then locks them with the token", async () => {
+    const draft = await t.ok(t.ctx(), addCharge, {
+      eventId: t.seeded.thursdayId,
+      label: "Balls",
+      totalCents: 7000,
+      collector: "Maya",
+    });
+    const before = (await t.activityRows()).length;
+    const { preview, result } = await confirm(t.ctx(), finalizeCharge, { chargeId: draft.id });
+    expect(preview.summary).toMatch(/\$70 over 7 people, \$10 each/);
+    const notes = (preview.changes as { shares: { name: string; note: string | null }[] }).shares;
+    expect(notes.find((x) => x.name === "Maya")?.note).toBe("collector, settles now");
+    expect(result).toMatchObject({ status: "final", shareCount: 7, paidCount: 1, outstanding: "$60" });
+    expect(await t.activityRows()).toHaveLength(before + 1);
+  });
+
+  it("a collector who isn't playing has no share: everyone in owes", async () => {
+    const { result } = await confirm(t.ctx(), finalizeCharge, { chargeId: court });
+    expect(result).toMatchObject({ shareCount: 6, paidCount: 0, outstanding: "$96" });
+  });
+
+  it("can be undone back to a draft until someone pays", async () => {
+    await confirm(t.ctx(), finalizeCharge, { chargeId: court });
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    expect((await t.ok(t.ctx(), getCharge, { chargeId: court })).status).toBe("draft");
+
+    await confirm(t.ctx(), finalizeCharge, { chargeId: court });
+    const finalizeId = await lastActivityId();
+    const payer = (await t.ok(t.ctx(), getCharge, { chargeId: court })).shares.find((x) => !x.paid)?.name ?? "";
+    await confirm(t.ctx(), markPaid, { chargeId: court, people: [{ person: payer }] });
+    expect((await t.err(t.ctx(), undo, { activityId: finalizeId })).code).toBe("conflict");
+  });
+
+  it("a token for a different charge state is refused", async () => {
+    const p = await execute(t.ctx(), finalizeCharge, { chargeId: court });
+    if (!p.ok || p.status !== "preview") throw new Error("no preview");
+    await t.ok(t.ctx(), updateCharge, { chargeId: court, totalCents: 10000 }); // version moves on
+    const r = await execute(t.ctx(), finalizeCharge, { chargeId: court }, { confirmToken: p.confirmToken });
+    expect(r).toMatchObject({ ok: false, error: { code: "confirm_invalid" } });
+  });
+});
+
+describe("payments", () => {
+  it("mark_paid records method and who marked it, updates attention, and undo unmarks", async () => {
+    const { result } = await confirm(t.agent(["read", "money"]), markPaid, {
+      chargeId: entry,
+      people: [{ person: "Diego", method: "Venmo", note: "sent Friday" }],
+    });
+    expect(result.shares.find((x) => x.name === "Diego")).toMatchObject({
+      paid: true,
+      method: "Venmo",
+      note: "sent Friday",
+    });
+    const rows = await t.db.select().from(s.chargeShares).where(eq(s.chargeShares.chargeId, entry));
+    expect(rows.find((r) => r.personId === t.seeded.people.diego)?.markedBy).toBe("user-maya");
+    const { items } = await t.ok(t.ctx(), getAttention, { horizonDays: 10 });
+    expect(items.find((i) => i.chargeId === entry)?.detail).toBe("Lena still owes.");
+
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    expect((await t.ok(t.ctx(), getCharge, { chargeId: entry })).outstanding).toBe("$64");
+  });
+
+  it("marking someone who already paid changes nothing; unmark makes them owe again", async () => {
+    expect((await t.err(t.ctx(), markPaid, { chargeId: entry, people: [{ person: "Jordan" }] })).code).toBe("rejected");
+    const { result } = await confirm(t.ctx(), unmarkPaid, { chargeId: entry, people: ["Jordan"] });
+    expect(result.outstanding).toBe("$96");
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    expect((await t.ok(t.ctx(), getCharge, { chargeId: entry })).outstanding).toBe("$64");
+  });
+
+  it("people without a share are named, not silently skipped", async () => {
+    const err = await t.err(t.ctx(), markPaid, { chargeId: entry, people: [{ person: "Ren" }] });
+    expect(err.message).toBe("Ren has no share in “Entry fee”.");
+  });
+});
+
+describe("resplit_charge", () => {
+  it("someone unpaid drops: the rest re-divides, paid shares stay; undo restores", async () => {
+    const { preview, result } = await confirm(t.ctx(), resplitCharge, {
+      chargeId: entry,
+      people: ["Maya", "Jordan", "Priya", "Diego"],
+    });
+    expect(preview.summary).toContain("drops Lena");
+    expect(result.shares.find((x) => x.name === "Diego")?.amount).toBe("$64");
+    expect(result.shares.filter((x) => x.paid).map((x) => x.amount)).toEqual(["$32", "$32", "$32"]);
+    expect(result.total).toBe("$160");
+
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    expect((await t.ok(t.ctx(), getCharge, { chargeId: entry })).shares.map((x) => x.amount)).toEqual(
+      Array(5).fill("$32"),
+    );
+  });
+
+  it("refuses totals below what's already been paid", async () => {
+    const err = await t.err(t.ctx(), resplitCharge, { chargeId: entry, totalCents: 5000 });
+    expect(err.code).toBe("rejected");
+    expect(err.message).toMatch(/already paid more than the total/);
+  });
+
+  it("drafts are re-split by editing, not with resplit_charge", async () => {
+    expect((await t.err(t.ctx(), resplitCharge, { chargeId: court })).code).toBe("rejected");
+  });
+});

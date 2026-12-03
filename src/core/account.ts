@@ -25,6 +25,8 @@ export interface Membership {
   crewId: string;
   name: string;
   timezone: string;
+  /** ISO 4217, e.g. "USD". */
+  currency: string;
   role: "owner" | "organizer";
 }
 
@@ -34,13 +36,19 @@ export async function createCrew(db: Db, userId: string, input: z.input<typeof n
     const [crew] = await tx.insert(s.crews).values({ name, timezone }).returning();
     if (!crew) throw new Error("insert returned no row");
     await tx.insert(s.crewMembers).values({ crewId: crew.id, userId, role: "owner" });
-    return { crewId: crew.id, name: crew.name, timezone: crew.timezone, role: "owner" };
+    return { crewId: crew.id, name: crew.name, timezone: crew.timezone, currency: crew.currency, role: "owner" };
   });
 }
 
 export async function listMemberships(db: Db, userId: string): Promise<Membership[]> {
   const rows = await db
-    .select({ crewId: s.crews.id, name: s.crews.name, timezone: s.crews.timezone, role: s.crewMembers.role })
+    .select({
+      crewId: s.crews.id,
+      name: s.crews.name,
+      timezone: s.crews.timezone,
+      currency: s.crews.currency,
+      role: s.crewMembers.role,
+    })
     .from(s.crewMembers)
     .innerJoin(s.crews, eq(s.crews.id, s.crewMembers.crewId))
     .where(eq(s.crewMembers.userId, userId))

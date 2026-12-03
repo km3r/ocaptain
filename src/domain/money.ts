@@ -127,3 +127,88 @@ export function parseCents(input: string): number | null {
   const cents = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
   return Number.isSafeInteger(cents) ? cents : null;
 }
+
+/** A share as it stands, for re-splitting. */
+export interface ExistingShare {
+  personId: string;
+  amountCents: number;
+  paid: boolean;
+}
+
+export interface ResplitResult {
+  /** The new share list: paid shares unchanged, the rest recomputed. */
+  shares: (ShareDraft & { kept: boolean })[];
+  /** Unpaid shares that go away (no longer participating). */
+  removed: string[];
+  /** People with a share now who didn't have one. */
+  added: string[];
+}
+
+/**
+ * Re-split a finalised charge (ADR 0003): **paid shares are never changed**,
+ * even for people who are no longer participating (refunds happen outside
+ * ocaptain). What's left of the total is split among the participants who
+ * haven't paid, with the same rule. No top-ups, no refunds to track.
+ *
+ * - even: remaining = total − paid; split evenly over the unpaid participants.
+ * - per_head: every unpaid participant owes the per-head amount.
+ * - custom: amounts for the unpaid participants.
+ */
+export function resplitCharge(
+  rule: SplitRule,
+  participantIds: readonly string[],
+  existing: readonly ExistingShare[],
+  collectorId?: string | null,
+): ResplitResult {
+  const paid = existing.filter((s) => s.paid);
+  const paidIds = new Set(paid.map((s) => s.personId));
+  const unpaidParticipants = participantIds.filter((id) => !paidIds.has(id));
+  const kept = paid.map((s) => ({ personId: s.personId, amountCents: s.amountCents, settled: false, kept: true }));
+
+  let fresh: ShareDraft[] = [];
+  if (unpaidParticipants.length) {
+    let next: SplitRule = rule;
+    if (rule.kind === "even") {
+      const paidTotal = paid.reduce((n, s) => n + s.amountCents, 0);
+      const remaining = rule.totalCents - paidTotal;
+      if (remaining < 0)
+        throw new MoneyError("People have already paid more than the total. Raise the total or refund someone first.");
+      next = { kind: "even", totalCents: remaining };
+    }
+    fresh = splitCharge(next, unpaidParticipants, collectorId);
+  } else if (rule.kind === "even") {
+    const left = rule.totalCents - paid.reduce((n, s) => n + s.amountCents, 0);
+    if (left !== 0) throw new MoneyError("Everyone left has already paid, so there's no one to split the rest with.");
+  }
+
+  const before = new Set(existing.map((s) => s.personId));
+  const after = new Set([...paidIds, ...unpaidParticipants]);
+  return {
+    shares: [...kept, ...fresh.map((s) => ({ ...s, kept: false }))],
+    removed: existing.filter((s) => !s.paid && !after.has(s.personId)).map((s) => s.personId),
+    added: unpaidParticipants.filter((id) => !before.has(id)),
+  };
+}
+
+/** What a draft charge would mean for each person right now (labelled "Est." wherever shown). */
+export function estimateShares(
+  rule: SplitRule,
+  participantIds: readonly string[],
+  collectorId?: string | null,
+): { totalCents: number; eachCents: number | null; shares: ShareDraft[] } {
+  if (participantIds.length === 0)
+    return { totalCents: rule.kind === "even" ? rule.totalCents : 0, eachCents: null, shares: [] };
+  const shares = splitCharge(rule, participantIds, collectorId);
+  const totalCents = shares.reduce((n, s) => n + s.amountCents, 0);
+  const amounts = new Set(shares.map((s) => s.amountCents));
+  return {
+    totalCents,
+    eachCents:
+      rule.kind === "even"
+        ? Math.floor(totalCents / participantIds.length)
+        : amounts.size === 1
+          ? (shares[0]?.amountCents ?? null)
+          : null,
+    shares,
+  };
+}

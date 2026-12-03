@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildUpdateText, describeNeeds } from "./chatUpdate";
+import { buildUpdateText, buildWhoOwesText, describeNeeds } from "./chatUpdate";
 import { computeCoverage } from "./coverage";
 import { FORMATS } from "./formats";
 import type { Attendee } from "./types";
@@ -56,5 +56,30 @@ describe("describeNeeds", () => {
 
   it("is empty when covered", () => {
     expect(describeNeeds(computeCoverage(FORMATS["2s"], [a("x", []), a("y", [])]))).toEqual([]);
+  });
+});
+
+describe("buildWhoOwesText", () => {
+  it("lists who owes and how to pay", () => {
+    expect(
+      buildWhoOwesText({
+        title: "Snowball Classic · entry fee",
+        when: "Sun 12/6",
+        owes: [
+          { name: "Diego", amount: "$32" },
+          { name: "Lena", amount: "$32" },
+        ],
+        paidCount: 3,
+        shareCount: 5,
+        payTo: "Maya · Venmo @maya-sets",
+      }),
+    ).toBe(
+      "Sun 12/6 · Snowball Classic · entry fee\nStill owe: Diego $32, Lena $32\nPay Maya · Venmo @maya-sets\n3 of 5 paid. Thank you!",
+    );
+  });
+  it("says thanks when everyone's paid", () => {
+    expect(buildWhoOwesText({ title: "Fee", owes: [], paidCount: 4, shareCount: 4 })).toBe(
+      "Fee\nAll paid (4/4). Thanks everyone!",
+    );
   });
 });

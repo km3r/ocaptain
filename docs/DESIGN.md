@@ -65,7 +65,9 @@ Crew ──< Person ──< PersonPosition
 - A charge is **draft** until finalised. Finalising locks the shares, and any re-split later is explicit.
 - Draft charges store **no shares**. Estimates are computed live from current RSVPs (total ÷ current attendees for `even`) and labelled as such to players ("Est. $12 · final when RSVPs close"). Only finalised shares count as owed.
 - The collector's own share auto-settles on finalise.
-- "Mark paid" is undoable (toast), and the row records who marked it and when.
+- "Mark paid" is undoable (from Activity), and the row records who marked it and when.
+- **Re-split keeps paid shares as they are**: what's left is divided among people who haven't paid ([ADR 0003](decisions/0003-money-shares.md) addendum).
+- The collector's payment handle shows only if they opted in (`showPaymentHandle`) or to `admin`.
 
 ## 4. Key flows
 
@@ -125,7 +127,9 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /series/[id]            Series: schedule, roster, settings, season charges
 /people                 Roster pool: positions, attendance %, balance
 /people/[id]            Person detail, history, owed
-/money                  Outstanding balances across everything
+/money                  Outstanding balances across everything (who owes, drafts, open, settled)
+/events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
+/series/[id]/money      Series charges (season fee over the roster)
 /settings               Crew, organizers, player links, defaults
 /settings/agents        Connected agents and tokens, with scopes and Disconnect
 /connect[/crew]         Agent OAuth: pick a crew, approve scopes
@@ -135,7 +139,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
 
-Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). Until Money lands (M3), the tab bar is Home, Events, People, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403. M1.5 added `/settings/agents`, `/connect/crew` and `/connect`.
+Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). From M3 the tab bar is Home, Events, People, Money, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403. M1.5 added `/settings/agents`, `/connect/crew` and `/connect`.
 
 ## 7. Architecture
 
@@ -168,7 +172,7 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 - **M1** ✅ Command layer + activity log, auth ([ADR 0006](decisions/0006-auth-better-auth.md)), People, Series, Events, organizer RSVPs, Home with coverage.
 - **M1.5** ✅ MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
 - **M2** ✅ Lineups (builder, options, warnings, suggestions). Series lineup templates are deferred (TECH_DEBT).
-- **M3** Charges & paid tracking, Money page, copy-to-chat.
+- **M3** ✅ Charges & paid tracking, Money page, copy-to-chat ([ADR 0003](decisions/0003-money-shares.md) addendum: re-split policy).
 - **M4** Player links (optional RSVP), settings.
 - **M5** Hosting (Turso), auth hardening, PWA.
 - Each milestone ships its commands to **both** the UI and MCP (parity test, §11.7).
@@ -212,6 +216,8 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 - Consequential: `cancel_event` (`schedule`).
 
 **Added in M2** (scope `lineup` for writes): `get_lineup` and `suggest_lineup` (read); `upsert_lineup` (create or patch: `slots` maps spot keys to a person or null, `replaceSlots` for the whole court, `system`, `makePrimary`, `expectedVersion`), `set_primary_lineup`, and `delete_lineup` (all undoable). `get_event` lists each lineup with its checks.
+
+**Added in M3** (scope `money` for writes): `get_money_summary`, `get_charge`, `list_charges` and `draft_who_owes` (read); `add_charge`, `update_charge` and `delete_charge` (drafts; delete also works on finals nobody has paid toward); `finalize_charge`, `resplit_charge`, `mark_paid` and `unmark_paid` (consequential: preview, then confirm). All writes are undoable. Amounts are integer cents. `draft_chat_update` now adds a cost line ("Est. $16 each (court rental), Venmo @…").
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

@@ -5,8 +5,13 @@ import { cx } from "./ui";
 
 const TABS = [
   { href: "/", label: "Home", match: (p: string) => p === "/" },
-  { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || p.startsWith("/series") },
+  {
+    href: "/events",
+    label: "Events",
+    match: (p: string) => (p.startsWith("/events") || p.startsWith("/series")) && !p.endsWith("/money"),
+  },
   { href: "/people", label: "People", match: (p: string) => p.startsWith("/people") },
+  { href: "/money", label: "Money", match: (p: string) => p.startsWith("/money") || p.endsWith("/money") },
   { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") },
 ];
 

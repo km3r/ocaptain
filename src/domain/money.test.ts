@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { formatCents, MoneyError, parseCents, splitCharge, summarizeShares } from "./money";
+import {
+  estimateShares,
+  formatCents,
+  MoneyError,
+  parseCents,
+  resplitCharge,
+  splitCharge,
+  summarizeShares,
+} from "./money";
 
 const sum = (xs: { amountCents: number }[]) => xs.reduce((a, s) => a + s.amountCents, 0);
 
@@ -92,4 +100,83 @@ describe("formatting and parsing", () => {
   ])("parses %s", (input, cents) => expect(parseCents(input)).toBe(cents));
 
   it.each(["", "abc", "-5", "1.234", "1.2.3"])("rejects %j", (input) => expect(parseCents(input)).toBeNull());
+});
+
+describe("resplitCharge (paid shares are locked)", () => {
+  // $160 over 5; Maya collected (settled), Jordan and Priya paid.
+  const existing = [
+    { personId: "maya", amountCents: 3200, paid: true },
+    { personId: "jordan", amountCents: 3200, paid: true },
+    { personId: "priya", amountCents: 3200, paid: true },
+    { personId: "diego", amountCents: 3200, paid: false },
+    { personId: "lena", amountCents: 3200, paid: false },
+  ];
+
+  it("someone unpaid drops: the rest is split among who's left, paid shares untouched", () => {
+    const r = resplitCharge(
+      { kind: "even", totalCents: 16000 },
+      ["maya", "jordan", "priya", "diego"],
+      existing,
+      "maya",
+    );
+    expect(r.shares.filter((s) => s.kept).map((s) => s.amountCents)).toEqual([3200, 3200, 3200]);
+    expect(r.shares.find((s) => s.personId === "diego")?.amountCents).toBe(6400);
+    expect(r.removed).toEqual(["lena"]);
+    expect(sum(r.shares)).toBe(16000);
+  });
+
+  it("someone joins: they share what's unpaid with the others who haven't paid", () => {
+    const r = resplitCharge(
+      { kind: "even", totalCents: 16000 },
+      ["maya", "jordan", "priya", "diego", "lena", "ren"],
+      existing,
+      "maya",
+    );
+    expect(r.added).toEqual(["ren"]);
+    expect(r.shares.filter((s) => !s.kept).map((s) => s.amountCents)).toEqual([2134, 2133, 2133]);
+    expect(sum(r.shares)).toBe(16000);
+  });
+
+  it("a paid person who's no longer participating keeps their paid share (refunds happen outside)", () => {
+    const r = resplitCharge({ kind: "even", totalCents: 16000 }, ["maya", "priya", "diego", "lena"], existing, "maya");
+    expect(r.shares.find((s) => s.personId === "jordan")).toMatchObject({ amountCents: 3200, kept: true });
+    expect(sum(r.shares)).toBe(16000);
+  });
+
+  it("refuses when paid shares exceed the new total, or nobody's left to split with", () => {
+    expect(() => resplitCharge({ kind: "even", totalCents: 5000 }, ["diego"], existing)).toThrow(MoneyError);
+    expect(() => resplitCharge({ kind: "even", totalCents: 16000 }, ["maya", "jordan", "priya"], existing)).toThrow(
+      /already paid/,
+    );
+  });
+
+  it("per head: new unpaid participants each owe the amount", () => {
+    const r = resplitCharge(
+      { kind: "per_head", amountCents: 1500 },
+      ["a", "b"],
+      [{ personId: "a", amountCents: 1500, paid: true }],
+    );
+    expect(r.shares.map((s) => [s.personId, s.amountCents, s.kept])).toEqual([
+      ["a", 1500, true],
+      ["b", 1500, false],
+    ]);
+  });
+});
+
+describe("estimateShares", () => {
+  it("even: total over current participants", () => {
+    expect(estimateShares({ kind: "even", totalCents: 9600 }, ["a", "b", "c", "d", "e", "f"], "a")).toMatchObject({
+      totalCents: 9600,
+      eachCents: 1600,
+    });
+  });
+  it("per head: total grows with participants", () => {
+    expect(estimateShares({ kind: "per_head", amountCents: 1200 }, ["a", "b", "c"])).toMatchObject({
+      totalCents: 3600,
+      eachCents: 1200,
+    });
+  });
+  it("nobody yet: no estimate per person", () => {
+    expect(estimateShares({ kind: "even", totalCents: 9600 }, [])).toMatchObject({ eachCents: null, shares: [] });
+  });
 });

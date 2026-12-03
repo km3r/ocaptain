@@ -5,6 +5,19 @@
 import type { AnyCommand } from "./core";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
 import { draftChatUpdate, getAttention, listActivity } from "./feed";
+import {
+  addCharge,
+  deleteCharge,
+  draftWhoOwes,
+  finalizeCharge,
+  getCharge,
+  getMoneySummary,
+  listCharges,
+  markPaid,
+  resplitCharge,
+  unmarkPaid,
+  updateCharge,
+} from "./money";
 import { deleteLineup, getLineup, setPrimaryLineup, suggestLineupCommand, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
 import { setRsvps } from "./rsvps";
@@ -28,6 +41,10 @@ const list = (): readonly AnyCommand[] => [
   draftChatUpdate,
   getLineup,
   suggestLineupCommand,
+  getMoneySummary,
+  getCharge,
+  listCharges,
+  draftWhoOwes,
   // writes
   setRsvps,
   createEvent,
@@ -42,6 +59,13 @@ const list = (): readonly AnyCommand[] => [
   upsertLineup,
   setPrimaryLineup,
   deleteLineup,
+  addCharge,
+  updateCharge,
+  deleteCharge,
+  finalizeCharge,
+  resplitCharge,
+  markPaid,
+  unmarkPaid,
   undo,
 ];
 

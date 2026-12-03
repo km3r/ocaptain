@@ -224,26 +224,37 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           </Card>
         )}
 
-        {e.charges.length > 0 && (
-          <Card aria-labelledby="money" className="flex flex-col gap-2">
-            <SectionTitle id="money">Money</SectionTitle>
+        <Card aria-labelledby="money" className="flex flex-col gap-2">
+          <SectionTitle id="money">Money</SectionTitle>
+          {e.charges.length ? (
             <ul className="flex flex-col gap-2 text-sm">
               {e.charges.map((c) => (
-                <li key={c.id} className="flex flex-col">
-                  <span className="font-semibold">
-                    {c.label} · {c.total} {c.status === "draft" ? "(draft)" : ""}
-                  </span>
-                  {c.status === "final" && (
-                    <span className="text-muted">
-                      {c.paidCount}/{c.shareCount} paid
-                      {c.unpaid.length ? ` · owes: ${c.unpaid.map((u) => u.name).join(", ")}` : ""}
+                <li key={c.id} className="flex items-center justify-between gap-2">
+                  <span className="flex flex-col">
+                    <span className="font-semibold">
+                      {c.label} · {c.total}
                     </span>
-                  )}
+                    <span className="text-muted">
+                      {c.status === "draft"
+                        ? "Draft: nothing owed yet"
+                        : c.unpaid.length
+                          ? `${c.paidCount}/${c.shareCount} paid · owes: ${c.unpaid.map((u) => u.name).join(", ")}`
+                          : `All ${c.shareCount} paid`}
+                    </span>
+                  </span>
+                  <Chip ok={c.status === "final" && c.unpaid.length === 0}>
+                    {c.status === "draft" ? "Draft" : c.unpaid.length ? `${c.unpaid.length} unpaid` : "Paid"}
+                  </Chip>
                 </li>
               ))}
             </ul>
-          </Card>
-        )}
+          ) : (
+            <p className="text-sm text-muted">No costs yet.</p>
+          )}
+          <Link href={`/events/${e.id}/money`} className={`${btn.secondary} self-start`}>
+            {e.charges.length ? "Open money" : "Add a cost"}
+          </Link>
+        </Card>
       </div>
     </>
   );

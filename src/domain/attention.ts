@@ -149,7 +149,7 @@ export function computeAttention(
               chargeId: ch.id,
               title: `${ev.title} ${ch.label.toLowerCase()}: ${sum.unpaid.length} unpaid`,
               detail: `${sum.unpaid.map(names).join(", ")} still ${sum.unpaid.length === 1 ? "owes" : "owe"}.`,
-              suggestedTools: ["get_money_summary", "draft_chat_update", "mark_paid"],
+              suggestedTools: ["get_charge", "draft_who_owes", "mark_paid"],
             },
             sortAt: start,
           });

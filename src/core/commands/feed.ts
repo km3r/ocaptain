@@ -11,6 +11,7 @@ import { CommandError, defineRead, type RunContext } from "./core";
 import { eventDetailById } from "./events";
 import { getCommand } from "./registry";
 import { eventId } from "./schemas";
+import { chargeViews } from "./money";
 import { loadEventBundles, snapshot } from "./views";
 
 const DAY = 86_400_000;
@@ -184,6 +185,16 @@ export const draftChatUpdate = defineRead({
     const coverage =
       snap && format.onCourt > 0 ? computeCoverage(format, snap.attendees, d.coverage?.system ?? "standard") : null;
     const where = [d.venue?.name, d.court].filter(Boolean).join(" ") || undefined;
+    // One cost line from the event's first charge: what each person pays, "Est." while it's a draft.
+    const [charge] = await chargeViews(ctx, { eventId: d.id });
+    let costLine: string | null = null;
+    if (charge) {
+      const amounts = new Set(charge.shares.filter((sh) => !sh.collector).map((sh) => sh.amount));
+      const each = charge.status === "final" ? (amounts.size === 1 ? [...amounts][0] : null) : charge.estimate?.each;
+      const pay = charge.collector?.paymentHandle ? `, ${charge.collector.paymentHandle}` : "";
+      if (each)
+        costLine = `${charge.status === "draft" ? "Est. " : ""}${each} each (${charge.label.toLowerCase()})${pay}`;
+    }
     const text =
       d.status === "cancelled"
         ? `CANCELLED: ${d.when} · ${d.title}${where ? ` @ ${where}` : ""}`
@@ -194,6 +205,7 @@ export const draftChatUpdate = defineRead({
             inNames: d.rsvps.filter((r) => r.status === "in").map((r) => r.name),
             maybeNames: d.rsvps.filter((r) => r.status === "maybe").map((r) => r.name),
             coverage,
+            costLine,
           });
     return { eventId: d.id, text, chat: d.chat };
   },

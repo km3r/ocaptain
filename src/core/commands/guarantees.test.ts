@@ -26,6 +26,17 @@ const samples = (): Record<string, unknown> => ({
   list_venues: {},
   list_activity: {},
   draft_chat_update: { eventId: t.seeded.thursdayId },
+  get_money_summary: {},
+  get_charge: { chargeId: "__final__" },
+  list_charges: { eventId: t.seeded.tournamentId },
+  draft_who_owes: { chargeId: "__final__" },
+  add_charge: { eventId: t.seeded.thursdayId, label: "Court", totalCents: 9600 },
+  update_charge: { chargeId: "__draft__", label: "Court rental, 2 courts" },
+  delete_charge: { chargeId: "__draft__" },
+  finalize_charge: { chargeId: "__draft__" },
+  resplit_charge: { chargeId: "__final__" },
+  mark_paid: { chargeId: "__final__", people: [{ person: "Diego", method: "Venmo" }] },
+  unmark_paid: { chargeId: "__final__", people: ["Jordan"] },
   get_lineup: { lineupId: "__lineup__" },
   suggest_lineup: { eventId: t.seeded.thursdayId },
   upsert_lineup: { lineupId: "__lineup__", slots: { OPP: "Jordan" } },
@@ -53,8 +64,12 @@ async function sampleFor(name: string): Promise<unknown> {
     where: (x, { eq }) => eq(x.eventId, t.seeded.thursdayId),
     orderBy: (x, { asc }) => asc(x.name),
   });
+  const entry = await t.db.query.charges.findFirst({ where: (x, { eq }) => eq(x.label, "Entry fee") });
+  const court = await t.db.query.charges.findFirst({ where: (x, { eq }) => eq(x.label, "Court rental") });
   return JSON.parse(
     raw
+      .replaceAll("__final__", entry?.id ?? "")
+      .replaceAll("__draft__", court?.id ?? "")
       .replaceAll("__league__", league)
       .replaceAll("__last__", last)
       .replaceAll("__lineup2__", plans[1]?.id ?? "")
@@ -117,7 +132,13 @@ describe("scopes", () => {
 });
 
 describe("privacy and output shape", () => {
-  const SECRETS = ["Venmo @maya-sets", "Zelle priya@example.com"];
+  // Priya never opted in to showing her handle: it must never appear without admin.
+  // Maya opted in (showPaymentHandle), so as a collector her handle may appear in money results only.
+  const SECRETS = ["Zelle priya@example.com"];
+  const OPTED_IN = "Venmo @maya-sets";
+  const money = new Set(commands.filter((c) => c.scope === "money").map((c) => c.name));
+  for (const n of ["get_money_summary", "get_charge", "list_charges", "draft_who_owes", "draft_chat_update"])
+    money.add(n);
 
   it.each(commands.map((c) => [c.name, c] as const))(
     "%s: plain JSON, no lineupCategory, no contact without admin",
@@ -134,6 +155,7 @@ describe("privacy and output shape", () => {
       expect(JSON.parse(json)).toEqual(r);
       expect(json).not.toMatch(/lineupCategory|lineup_category/);
       for (const secret of SECRETS) expect(json).not.toContain(secret);
+      if (!money.has(cmd.name)) expect(json).not.toContain(OPTED_IN);
     },
   );
 });

@@ -14,8 +14,15 @@ import {
   createEvent,
   createPerson,
   createSeries,
+  addCharge,
   createVenue,
+  deleteCharge,
   deleteLineup,
+  finalizeCharge,
+  markPaid,
+  resplitCharge,
+  unmarkPaid,
+  updateCharge,
   setPrimaryLineup,
   setRsvps,
   suggestLineupCommand,
@@ -26,6 +33,7 @@ import {
   updatePerson,
 } from "@/core/commands";
 import type { LineupSystem, Position } from "@/domain/formats";
+import { parseCents } from "@/domain/money";
 import type { RsvpStatus } from "@/domain/types";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
@@ -348,6 +356,115 @@ export async function deleteLineupAction(fd: FormData): Promise<void> {
   const r = await write(deleteLineup, { lineupId: str(fd, "lineupId") ?? "" });
   if (!r.ok) throw new Error(failMessage(r));
   redirect(`/events/${eventId}/lineups`);
+}
+
+// ── Money ────────────────────────────────────────────────────────────────
+
+const centsOf = (fd: FormData, k: string) => {
+  const raw = str(fd, k);
+  return raw === undefined ? undefined : (parseCents(raw) ?? -1);
+};
+
+export async function addChargeAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const split = str(fd, "split") === "per_head" ? ("per_head" as const) : ("even" as const);
+  const amount = centsOf(fd, "amount");
+  if (amount === undefined || amount < 0) return { error: "Enter an amount like 96 or 12.50." };
+  const r = await write(addCharge, {
+    eventId: str(fd, "eventId"),
+    seriesId: str(fd, "seriesId"),
+    label: str(fd, "label") ?? "",
+    split,
+    over: (str(fd, "over") as "attendees" | "roster" | undefined) ?? undefined,
+    totalCents: split === "even" ? amount : undefined,
+    perHeadCents: split === "per_head" ? amount : undefined,
+    collector: str(fd, "collector") ?? null,
+  });
+  return r.ok ? { ok: r.status === "done" ? `${r.summary}.` : undefined } : { error: failMessage(r) };
+}
+
+export async function updateChargeAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const amount = centsOf(fd, "amount");
+  if (amount !== undefined && amount < 0) return { error: "Enter an amount like 96 or 12.50." };
+  const perHead = str(fd, "split") === "per_head";
+  const r = await write(updateCharge, {
+    chargeId: str(fd, "chargeId") ?? "",
+    label: str(fd, "label"),
+    totalCents: perHead ? undefined : amount,
+    perHeadCents: perHead ? amount : undefined,
+    collector: fd.has("collector") ? (str(fd, "collector") ?? null) : undefined,
+  });
+  return r.ok ? { ok: "Saved." } : { error: failMessage(r) };
+}
+
+export async function deleteChargeAction(fd: FormData): Promise<void> {
+  const r = await write(deleteCharge, { chargeId: str(fd, "chargeId") ?? "" });
+  if (!r.ok) throw new Error(failMessage(r));
+}
+
+type ShareLine = { name: string; amount: string; note: string | null };
+const shareLines = (shares: ShareLine[]) =>
+  shares.map((sh) => `${sh.name}: ${sh.amount}${sh.note ? ` (${sh.note})` : ""}`);
+
+/** Preview → confirm, like an agent: the preview lists every share. */
+export async function finalizeChargeAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(
+    finalizeCharge,
+    { chargeId: str(fd, "chargeId") ?? "" },
+    { confirmToken: str(fd, "confirmToken") },
+  );
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview")
+    return {
+      preview: {
+        summary: r.summary,
+        token: r.confirmToken,
+        lines: shareLines((r.changes as { shares: ShareLine[] }).shares),
+        echo: {},
+      },
+    };
+  return { ok: r.summary };
+}
+
+export async function resplitChargeAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const total = centsOf(fd, "total");
+  if (total !== undefined && total < 0) return { error: "Enter a total like 160 or 96.50." };
+  const r = await write(
+    resplitCharge,
+    { chargeId: str(fd, "chargeId") ?? "", totalCents: total },
+    { confirmToken: str(fd, "confirmToken") },
+  );
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview")
+    return {
+      preview: {
+        summary: r.summary,
+        token: r.confirmToken,
+        lines: shareLines((r.changes as { shares: ShareLine[] }).shares),
+        echo: total === undefined ? {} : { total: str(fd, "total") ?? "" },
+      },
+    };
+  return { ok: r.summary };
+}
+
+/**
+ * Mark paid / unmark from a tap. These are consequential for agents (preview,
+ * then confirm); here the organizer's tap is the confirmation, so the action
+ * previews and confirms in one go. Undo is in Activity.
+ */
+export async function setPaidAction(fd: FormData): Promise<void> {
+  const chargeId = str(fd, "chargeId") ?? "";
+  const person = str(fd, "personId") ?? "";
+  const paid = str(fd, "paid") !== "false";
+  const method = str(fd, "method") ?? null;
+  const run = (token?: string) =>
+    paid
+      ? write(markPaid, { chargeId, people: [{ person, method }] }, { confirmToken: token })
+      : write(unmarkPaid, { chargeId, people: [person] }, { confirmToken: token });
+  const preview = await run();
+  if (!preview.ok) throw new Error(failMessage(preview));
+  if (preview.status !== "preview") return;
+  const done = await run(preview.confirmToken);
+  if (!done.ok) throw new Error(failMessage(done));
 }
 
 // ── Activity ─────────────────────────────────────────────────────────────

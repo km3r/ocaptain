@@ -42,3 +42,28 @@ export function buildUpdateText(input: UpdateInput): string {
   if (input.rsvpUrl) lines.push(`RSVP: ${input.rsvpUrl}`);
   return lines.join("\n");
 }
+
+export interface WhoOwesInput {
+  /** e.g. "Snowball Classic · entry fee" */
+  title: string;
+  when?: string | null;
+  /** Formatted amounts, unpaid only. */
+  owes: readonly { name: string; amount: string }[];
+  paidCount: number;
+  shareCount: number;
+  /** "Maya · Venmo @maya-sets"; the handle only when the collector allows it. */
+  payTo?: string | null;
+}
+
+/** Paste-ready "who still owes" message for the group chat. Plain text. */
+export function buildWhoOwesText(input: WhoOwesInput): string {
+  const lines = [[input.when, input.title].filter(Boolean).join(" · ")];
+  if (!input.owes.length) {
+    lines.push(`All paid (${input.paidCount}/${input.shareCount}). Thanks everyone!`);
+    return lines.join("\n");
+  }
+  lines.push(`Still owe: ${input.owes.map((o) => `${o.name} ${o.amount}`).join(", ")}`);
+  if (input.payTo) lines.push(`Pay ${input.payTo}`);
+  lines.push(`${input.paidCount} of ${input.shareCount} paid. Thank you!`);
+  return lines.join("\n");
+}

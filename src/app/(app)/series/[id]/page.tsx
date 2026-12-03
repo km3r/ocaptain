@@ -40,9 +40,14 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
         back={{ href: "/events", label: "Events" }}
         eyebrow={kindLabel(x.kind)}
         actions={
-          <Link href={`/events/new?series=${x.id}`} className={btn.secondary}>
-            Add event
-          </Link>
+          <span className="flex gap-2">
+            <Link href={`/series/${x.id}/money`} className={btn.secondary}>
+              Money
+            </Link>
+            <Link href={`/events/new?series=${x.id}`} className={btn.secondary}>
+              Add event
+            </Link>
+          </span>
         }
       />
       <div className="flex flex-col gap-4 px-4">
