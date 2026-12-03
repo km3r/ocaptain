@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/*
+ * "Courtside" tokens, from the mockups canvas. Blue = in/covered,
+ * orange = short/owes. They also differ in lightness, so status never
+ * relies on hue alone; status always pairs colour with text.
+ */
+@theme inline {
+  --color-ground: #f6f6f3;
+  --color-surface: #ffffff;
+  --color-line: #e3e3de;
+  --color-line-strong: #d4d4ce;
+  --color-ink: #15171c;
+  --color-ink-2: #4a4f59;
+  --color-muted: #5f6470;
+  --color-accent: #1d4ed8;
+  --color-accent-ink: #1e3a8a;
+  --color-accent-tint: #e6edfd;
+  --color-warn: #ea580c;
+  --color-warn-ink: #9a3412;
+  --color-warn-tint: #fff4ea;
+  --color-court: #e9cf9e;
+
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), var(--font-inter), sans-serif;
+}
+
+body {
+  background: var(--color-ground);
+  color: var(--color-ink);
+}

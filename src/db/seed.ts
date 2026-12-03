@@ -1,0 +1,434 @@
+/**
+ * Demo data matching the mockups ("Thursday Crew"). Dates are relative to
+ * `now` so Home always has an upcoming week.
+ */
+import { localDate, zonedToUtc } from "@/domain/time";
+import { parseIsoDate, toIsoDate, weeklyDates } from "@/domain/recurrence";
+import { splitCharge } from "@/domain/money";
+import type { Position } from "@/domain/formats";
+import type { RsvpStatus } from "@/domain/types";
+import type { Db } from "./client";
+import * as s from "./schema";
+import { row } from "./util";
+
+type Venue = typeof s.venues.$inferSelect;
+
+const TZ = "America/Chicago";
+const DAY = 86_400_000;
+
+/** Next date (today or later) in local calendar that falls on `weekday` (0 = Sun). */
+function nextWeekday(today: string, weekday: number): string {
+  const t = parseIsoDate(today);
+  const dow = new Date(t).getUTCDay();
+  return toIsoDate(t + ((weekday - dow + 7) % 7) * DAY);
+}
+
+type PersonSeed = {
+  key: PersonKey;
+  name: string;
+  positions: Position[];
+  cat?: string;
+  handle?: string;
+  show?: boolean;
+};
+
+export const PERSON_KEYS = [
+  "maya",
+  "jordan",
+  "priya",
+  "diego",
+  "sam",
+  "alex",
+  "tasha",
+  "ren",
+  "chloe",
+  "ben",
+  "omar",
+  "lena",
+  "marcus",
+  "jess",
+] as const;
+export type PersonKey = (typeof PERSON_KEYS)[number];
+
+const PEOPLE: PersonSeed[] = [
+  { key: "maya", name: "Maya", positions: ["S"], cat: "F", handle: "Venmo @maya-sets", show: true },
+  { key: "jordan", name: "Jordan", positions: ["OH", "OPP"] },
+  { key: "priya", name: "Priya", positions: ["OH"], cat: "F", handle: "Zelle priya@example.com" },
+  { key: "diego", name: "Diego", positions: ["OH", "MB"] },
+  { key: "sam", name: "Sam", positions: ["MB"] },
+  { key: "alex", name: "Alex", positions: ["OPP", "OH"] },
+  { key: "tasha", name: "Tasha", positions: ["L", "DS"], cat: "F" },
+  { key: "ren", name: "Ren", positions: ["MB"] },
+  { key: "chloe", name: "Chloe", positions: ["S", "DS"], cat: "F" },
+  { key: "ben", name: "Ben", positions: ["OH"] },
+  { key: "omar", name: "Omar", positions: ["MB"] },
+  { key: "lena", name: "Lena", positions: ["DS"], cat: "F" },
+  { key: "marcus", name: "Marcus", positions: [] },
+  { key: "jess", name: "Jess", positions: ["OH", "DS"], cat: "F" },
+];
+
+export async function seedDemo(db: Db, now = new Date()) {
+  const today = localDate(now, TZ);
+  const at = (date: string, time: string) => zonedToUtc(date, time, TZ);
+
+  const crew = row(
+    await db
+      .insert(s.crews)
+      .values({ name: "Thursday Crew", timezone: TZ, currency: "USD", rsvpMode: "organizer" })
+      .returning(),
+  );
+
+  const peopleRows = await db
+    .insert(s.people)
+    .values(
+      PEOPLE.map((p) => ({
+        crewId: crew.id,
+        name: p.name,
+        positions: p.positions,
+        lineupCategory: p.cat ?? null,
+        paymentHandle: p.handle ?? null,
+        showPaymentHandle: !!p.show,
+        playerToken: crypto.randomUUID().replaceAll("-", ""),
+      })),
+    )
+    .returning();
+  const pid = Object.fromEntries(PEOPLE.map((p, i) => [p.key, row(peopleRows, i).id])) as Record<PersonKey, string>;
+
+  const venueRows = await db
+    .insert(s.venues)
+    .values([
+      {
+        crewId: crew.id,
+        name: "Rec Center",
+        address: "100 Park Ave",
+        notes: "Court 2 has the low ceiling on the east side.",
+      },
+      { crewId: crew.id, name: "Westside Sand Dome", address: "2200 W Lake St" },
+      { crewId: crew.id, name: "Harbor Fieldhouse", address: "8 Pier Rd" },
+      { crewId: crew.id, name: "Lincoln High", address: "500 Lincoln Way", notes: "Main gym. Enter by door 4." },
+    ])
+    .returning();
+  const [rec, dome, harbor, lincoln] = [0, 1, 2, 3].map((i) => row(venueRows, i)) as [Venue, Venue, Venue, Venue];
+
+  // ── League: Coed 6s Winter, Thursdays 7pm, next match is week 4 ──
+  const league = row(
+    await db
+      .insert(s.series)
+      .values({
+        crewId: crew.id,
+        kind: "league",
+        name: "Coed 6s Winter",
+        format: "6s_5-1",
+        defaultVenueId: rec.id,
+        chatUrl: "https://groupme.com/join_group/example",
+        chatLabel: "GroupMe",
+        rsvpMode: "organizer",
+        coedCategory: "F",
+        coedMinOnCourt: 2,
+      })
+      .returning(),
+  );
+  const regulars: PersonKey[] = ["maya", "jordan", "priya", "diego", "sam", "alex", "tasha", "ren", "chloe", "ben"];
+  await db
+    .insert(s.seriesRoster)
+    .values([
+      ...regulars.map((k) => ({ seriesId: league.id, personId: pid[k], role: "regular" as const })),
+      ...(["omar", "lena"] as const).map((k) => ({ seriesId: league.id, personId: pid[k], role: "sub" as const })),
+    ]);
+  const nextThu = nextWeekday(today, 4);
+  const firstThu = toIsoDate(parseIsoDate(nextThu) - 21 * DAY);
+  const opponents = [
+    "Set to Kill",
+    "Dig Dug",
+    "Block Party",
+    "Net Results",
+    "Ace Ventura",
+    "Bump Set Spike",
+    "Sideout",
+    "Kill Bill",
+  ];
+  const leagueEvents = await db
+    .insert(s.events)
+    .values(
+      weeklyDates(firstThu, 8).map((d, i) => ({
+        crewId: crew.id,
+        seriesId: league.id,
+        kind: "league" as const,
+        title: `Week ${i + 1} vs ${opponents[i]}`,
+        format: "6s_5-1" as const,
+        venueId: rec.id,
+        court: "Court 2",
+        opponent: opponents[i],
+        startsAt: at(d, "19:00"),
+        endsAt: at(d, "21:00"),
+        notes: i === 3 ? "Dark jerseys. Ref fee paid by league." : null,
+      })),
+    )
+    .returning();
+  const thursday = row(leagueEvents, 3);
+
+  const thuRsvps: Partial<Record<PersonKey, RsvpStatus>> = {
+    maya: "in",
+    jordan: "in",
+    priya: "in",
+    diego: "in",
+    sam: "in",
+    alex: "in",
+    tasha: "in",
+    ren: "maybe",
+    chloe: "maybe",
+    ben: "out",
+    omar: "invited",
+    lena: "invited",
+  };
+  await db.insert(s.rsvps).values(
+    (Object.entries(thuRsvps) as [PersonKey, RsvpStatus][]).map(([k, status]) => ({
+      eventId: thursday.id,
+      personId: pid[k],
+      status,
+      setBy: "organizer" as const,
+      note: k === "ben" ? "out of town" : null,
+    })),
+  );
+
+  const lineupRows = await db
+    .insert(s.lineups)
+    .values([
+      { eventId: thursday.id, name: "Plan A · Diego mid", isPrimary: true },
+      { eventId: thursday.id, name: "Plan B · if Ren comes", isPrimary: false },
+    ])
+    .returning();
+  const planA = row(lineupRows, 0);
+  const planB = row(lineupRows, 1);
+  const slotRows = (lineupId: string, m: Record<string, PersonKey>) =>
+    Object.entries(m).map(([slotKey, k]) => ({ lineupId, slotKey, personId: pid[k] }));
+  await db.insert(s.lineupSlots).values([
+    ...slotRows(planA.id, {
+      S: "maya",
+      OH1: "jordan",
+      MB2: "sam",
+      OPP: "alex",
+      OH2: "priya",
+      MB1: "diego",
+      L: "tasha",
+    }),
+    ...slotRows(planB.id, {
+      S: "maya",
+      OH1: "jordan",
+      MB2: "sam",
+      OPP: "alex",
+      OH2: "diego",
+      MB1: "ren",
+      L: "tasha",
+    }),
+  ]);
+
+  // Season fee: $900 split over the 10 regulars, collected by Maya; Ben unpaid.
+  await addCharge(db, {
+    crewId: crew.id,
+    seriesId: league.id,
+    label: "Season fee",
+    splitOver: "roster",
+    totalCents: 90_000,
+    collector: pid.maya,
+    participants: regulars.map((k) => pid[k]),
+    status: "final",
+    paid: regulars.filter((k) => k !== "ben").map((k) => pid[k]),
+    now,
+  });
+
+  // ── Pickup: Saturday 4s, ad-hoc, players RSVP by link ──
+  const sat = nextWeekday(today, 6);
+  const pickup = row(
+    await db
+      .insert(s.events)
+      .values({
+        crewId: crew.id,
+        kind: "pickup",
+        title: "Saturday 4s",
+        format: "4s",
+        venueId: dome.id,
+        startsAt: at(sat, "10:00"),
+        endsAt: at(sat, "12:00"),
+        capacity: 8,
+        rsvpMode: "players",
+        rsvpDeadline: at(toIsoDate(parseIsoDate(sat) - DAY), "18:00"),
+        chatUrl: "https://chat.whatsapp.com/example",
+        chatLabel: "WhatsApp",
+      })
+      .returning(),
+  );
+  const satIn: PersonKey[] = ["jordan", "priya", "chloe", "marcus", "jess", "omar"];
+  await db.insert(s.rsvps).values([
+    ...satIn.map((k) => ({ eventId: pickup.id, personId: pid[k], status: "in" as const, setBy: "player" as const })),
+    ...(["sam", "lena", "alex"] as const).map((k) => ({
+      eventId: pickup.id,
+      personId: pid[k],
+      status: "invited" as const,
+      setBy: "organizer" as const,
+    })),
+  ]);
+  await addCharge(db, {
+    crewId: crew.id,
+    eventId: pickup.id,
+    label: "Court rental",
+    splitOver: "attendees",
+    totalCents: 9_600,
+    collector: pid.maya,
+    participants: satIn.map((k) => pid[k]),
+    status: "draft",
+    paid: [],
+    now,
+  });
+
+  // ── Tournament: Snowball Classic, reverse coed 4s ──
+  const sun = nextWeekday(toIsoDate(parseIsoDate(today) + DAY), 0);
+  const snowSeries = row(
+    await db
+      .insert(s.series)
+      .values({
+        crewId: crew.id,
+        kind: "tournament",
+        name: "Snowball Classic",
+        format: "4s",
+        defaultVenueId: harbor.id,
+        chatUrl: "https://groupme.com/join_group/example2",
+        chatLabel: "GroupMe",
+        coedCategory: "F",
+        coedMinOnCourt: 2,
+      })
+      .returning(),
+  );
+  const snowRoster: PersonKey[] = ["maya", "jordan", "priya", "diego", "lena"];
+  await db.insert(s.seriesRoster).values(snowRoster.map((k) => ({ seriesId: snowSeries.id, personId: pid[k] })));
+  const snow = row(
+    await db
+      .insert(s.events)
+      .values({
+        crewId: crew.id,
+        seriesId: snowSeries.id,
+        kind: "tournament",
+        title: "Snowball Classic · Reverse coed 4s",
+        format: "4s",
+        venueId: harbor.id,
+        startsAt: at(sun, "08:30"),
+        endsAt: at(sun, "17:00"),
+        notes: "Check-in by 8:15. Pool play then bracket.",
+      })
+      .returning(),
+  );
+  await db.insert(s.rsvps).values(
+    snowRoster.map((k) => ({
+      eventId: snow.id,
+      personId: pid[k],
+      status: "in" as const,
+      setBy: "organizer" as const,
+    })),
+  );
+  await addCharge(db, {
+    crewId: crew.id,
+    eventId: snow.id,
+    label: "Entry fee",
+    splitOver: "roster",
+    totalCents: 16_000,
+    collector: pid.maya,
+    participants: snowRoster.map((k) => pid[k]),
+    status: "final",
+    paid: [pid.jordan, pid.priya],
+    now,
+  });
+
+  // ── Open gym: Wednesdays 7:30pm, drop-in $5 at the door ──
+  const gym = row(
+    await db
+      .insert(s.series)
+      .values({
+        crewId: crew.id,
+        kind: "open_gym",
+        name: "Lincoln HS open gym",
+        format: "open",
+        defaultVenueId: lincoln.id,
+        chatUrl: "https://discord.gg/example",
+        chatLabel: "Discord",
+        rsvpMode: "players",
+      })
+      .returning(),
+  );
+  const gymEvents = await db
+    .insert(s.events)
+    .values(
+      weeklyDates(nextWeekday(toIsoDate(parseIsoDate(today) + DAY), 3), 4).map((d) => ({
+        crewId: crew.id,
+        seriesId: gym.id,
+        kind: "open_gym" as const,
+        title: "Lincoln HS open gym",
+        format: "open" as const,
+        venueId: lincoln.id,
+        startsAt: at(d, "19:30"),
+        endsAt: at(d, "21:30"),
+        notes: "$5 drop-in, pay at the door.",
+      })),
+    )
+    .returning();
+  await db.insert(s.rsvps).values(
+    (["sam", "ren", "omar", "jess"] as const).map((k) => ({
+      eventId: row(gymEvents, 0).id,
+      personId: pid[k],
+      status: "in" as const,
+      setBy: "player" as const,
+    })),
+  );
+
+  return { crewId: crew.id, people: pid, thursdayId: thursday.id, pickupId: pickup.id, tournamentId: snow.id };
+}
+
+async function addCharge(
+  db: Db,
+  c: {
+    crewId: string;
+    eventId?: string;
+    seriesId?: string;
+    label: string;
+    splitOver: "attendees" | "roster";
+    totalCents: number;
+    collector: string;
+    participants: string[];
+    status: "draft" | "final";
+    paid: string[];
+    now: Date;
+  },
+) {
+  const charge = row(
+    await db
+      .insert(s.charges)
+      .values({
+        crewId: c.crewId,
+        eventId: c.eventId ?? null,
+        seriesId: c.seriesId ?? null,
+        label: c.label,
+        splitKind: "even",
+        splitOver: c.splitOver,
+        totalCents: c.totalCents,
+        collectorPersonId: c.collector,
+        status: c.status,
+        finalizedAt: c.status === "final" ? c.now : null,
+      })
+      .returning(),
+  );
+  // Drafts store no shares: estimates are computed live from current RSVPs.
+  if (c.status === "draft") return charge;
+  const shares = splitCharge({ kind: "even", totalCents: c.totalCents }, c.participants, c.collector);
+  await db.insert(s.chargeShares).values(
+    shares.map((sh) => {
+      const paid = sh.settled || c.paid.includes(sh.personId);
+      return {
+        chargeId: charge.id,
+        personId: sh.personId,
+        amountCents: sh.amountCents,
+        paidAt: paid ? c.now : null,
+        method: sh.settled ? "collector" : paid ? "Venmo" : null,
+      };
+    }),
+  );
+  return charge;
+}

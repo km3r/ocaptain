@@ -1,0 +1,4 @@
+drizzle/
+package-lock.json
+.next/
+data/

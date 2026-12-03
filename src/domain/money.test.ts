@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { formatCents, MoneyError, parseCents, splitCharge, summarizeShares } from "./money";
+
+const sum = (xs: { amountCents: number }[]) => xs.reduce((a, s) => a + s.amountCents, 0);
+
+describe("splitCharge — even", () => {
+  it("splits exactly when divisible", () => {
+    const shares = splitCharge({ kind: "even", totalCents: 16000 }, ["a", "b", "c", "d", "e"]);
+    expect(shares.map((s) => s.amountCents)).toEqual([3200, 3200, 3200, 3200, 3200]);
+  });
+
+  it("gives remainder cents to the collector when they participate", () => {
+    const shares = splitCharge({ kind: "even", totalCents: 10000 }, ["a", "b", "c"], "b");
+    expect(shares.map((s) => s.amountCents)).toEqual([3333, 3334, 3333]);
+    expect(sum(shares)).toBe(10000);
+  });
+
+  it("spreads remainder over the first shares when the collector is not a participant", () => {
+    const shares = splitCharge({ kind: "even", totalCents: 1000 }, ["a", "b", "c"], "zz");
+    expect(shares.map((s) => s.amountCents)).toEqual([334, 333, 333]);
+  });
+
+  it("always reconciles to the total", () => {
+    for (let total = 0; total < 2000; total += 37) {
+      for (let n = 1; n <= 13; n++) {
+        const ids = Array.from({ length: n }, (_, i) => `p${i}`);
+        expect(sum(splitCharge({ kind: "even", totalCents: total }, ids))).toBe(total);
+      }
+    }
+  });
+
+  it("auto-settles only the collector's own share", () => {
+    const shares = splitCharge({ kind: "even", totalCents: 9600 }, ["a", "b"], "a");
+    expect(shares.map((s) => s.settled)).toEqual([true, false]);
+  });
+});
+
+describe("splitCharge — other rules and validation", () => {
+  it("per_head charges everyone the same", () => {
+    const shares = splitCharge({ kind: "per_head", amountCents: 500 }, ["a", "b", "c", "d"]);
+    expect(shares.every((s) => s.amountCents === 500)).toBe(true);
+  });
+
+  it("custom requires an amount for every participant and no extras", () => {
+    expect(splitCharge({ kind: "custom", amounts: { a: 100, b: 250 } }, ["a", "b"]).map((s) => s.amountCents)).toEqual([
+      100, 250,
+    ]);
+    expect(() => splitCharge({ kind: "custom", amounts: { a: 100 } }, ["a", "b"])).toThrow(MoneyError);
+    expect(() => splitCharge({ kind: "custom", amounts: { a: 1, b: 1, c: 1 } }, ["a", "b"])).toThrow(MoneyError);
+  });
+
+  it.each([
+    [{ kind: "even", totalCents: -1 } as const, ["a"]],
+    [{ kind: "even", totalCents: 10.5 } as const, ["a"]],
+    [{ kind: "even", totalCents: 100 } as const, []],
+    [{ kind: "even", totalCents: 100 } as const, ["a", "a"]],
+  ])("rejects invalid input %#", (rule, ids) => {
+    expect(() => splitCharge(rule, ids)).toThrow(MoneyError);
+  });
+});
+
+describe("summarizeShares", () => {
+  it("totals collected and lists unpaid people", () => {
+    const s = summarizeShares([
+      { personId: "maya", amountCents: 3200, paidAt: "2026-11-28" },
+      { personId: "jordan", amountCents: 3200, paidAt: new Date() },
+      { personId: "diego", amountCents: 3200, paidAt: null },
+      { personId: "free", amountCents: 0, paidAt: null },
+    ]);
+    expect(s).toEqual({
+      totalCents: 9600,
+      collectedCents: 6400,
+      outstandingCents: 3200,
+      paidCount: 3,
+      unpaid: ["diego"],
+    });
+  });
+});
+
+describe("formatting and parsing", () => {
+  it("formats whole dollars without cents", () => {
+    expect(formatCents(9600)).toBe("$96");
+    expect(formatCents(1250)).toBe("$12.50");
+  });
+
+  it.each([
+    ["96", 9600],
+    ["$96.50", 9650],
+    ["12.5", 1250],
+    ["1,200", 120000],
+    [" 0.07 ", 7],
+  ])("parses %s", (input, cents) => expect(parseCents(input)).toBe(cents));
+
+  it.each(["", "abc", "-5", "1.234", "1.2.3"])("rejects %j", (input) => expect(parseCents(input)).toBeNull());
+});
