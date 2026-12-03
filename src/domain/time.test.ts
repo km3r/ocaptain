@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localDate, zonedToUtc } from "./time";
+import { formatWhen, localDate, localTime, zonedToUtc } from "./time";
 
 const CHI = "America/Chicago";
 
@@ -28,5 +28,17 @@ describe("zonedToUtc", () => {
   it("rejects malformed input", () => {
     expect(() => zonedToUtc("12/3/2026", "19:00", CHI)).toThrow();
     expect(() => zonedToUtc("2026-12-03", "7pm", CHI)).toThrow();
+  });
+});
+
+describe("display helpers", () => {
+  const thu7pm = new Date("2026-12-04T01:00:00.000Z");
+  it("formats event times in the crew's zone", () => {
+    expect(formatWhen(thu7pm, CHI)).toBe("Thu 12/3 · 7:00 pm");
+    expect(formatWhen(new Date("2026-12-05T15:05:00Z"), CHI)).toBe("Sat 12/5 · 9:05 am");
+  });
+  it("gives 24h local times for inputs, round-tripping zonedToUtc", () => {
+    expect(localTime(thu7pm, CHI)).toBe("19:00");
+    expect(zonedToUtc(localDate(thu7pm, CHI), localTime(thu7pm, CHI), CHI)).toEqual(thu7pm);
   });
 });

@@ -22,6 +22,13 @@
       "when": 1796286723333,
       "tag": "0002_agent_foundations",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796287478924,
+      "tag": "0003_activity_result",
+      "breakpoints": true
     }
   ]
 }

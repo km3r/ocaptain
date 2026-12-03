@@ -1,0 +1,297 @@
+/** Series: a league season, tournament, recurring pickup or open gym (DESIGN §3, flow 6). */
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { getFormat, supportsSystem } from "@/domain/formats";
+import { weeklyDates } from "@/domain/recurrence";
+import { zonedToUtc } from "@/domain/time";
+import * as s from "@/db/schema";
+import { CommandError, defineRead, defineWrite, type RunContext } from "./core";
+import { assertUntouched, DEFAULT_DURATION_MIN } from "./events";
+import { loadEvent, loadSeries, resolvePeople, resolveVenue } from "./resolve";
+import { formatId, isoDate, localTime, optText, personRef, rsvpMode, seriesKind, url } from "./schemas";
+import { eventSummary, loadEventBundles, personView, type EventSummary, type PersonView } from "./views";
+
+type SeriesRow = typeof s.series.$inferSelect;
+
+export interface SeriesSummary {
+  id: string;
+  kind: s.SeriesKind;
+  name: string;
+  format: string;
+  venue: { id: string; name: string } | null;
+  chat: { url: string; label: string } | null;
+  allowTypewriter: boolean;
+  coed: { category: string; minOnCourt: number } | null;
+  rsvpMode: s.RsvpMode | null;
+  archived: boolean;
+  regulars: number;
+  subs: number;
+}
+
+export interface SeriesDetail extends SeriesSummary {
+  roster: (PersonView & { role: "regular" | "sub" })[];
+  upcoming: EventSummary[];
+}
+
+async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSummary[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const [roster, venues] = await Promise.all([
+    ctx.db.select().from(s.seriesRoster).where(inArray(s.seriesRoster.seriesId, ids)),
+    ctx.db.select().from(s.venues).where(eq(s.venues.crewId, ctx.crewId)),
+  ]);
+  return rows.map((r) => {
+    const v = venues.find((x) => x.id === r.defaultVenueId);
+    const mine = roster.filter((x) => x.seriesId === r.id);
+    return {
+      id: r.id,
+      kind: r.kind,
+      name: r.name,
+      format: r.format,
+      venue: v ? { id: v.id, name: v.name } : null,
+      chat: r.chatUrl ? { url: r.chatUrl, label: r.chatLabel ?? "Chat" } : null,
+      allowTypewriter: r.allowTypewriter,
+      coed: r.coedCategory && r.coedMinOnCourt ? { category: r.coedCategory, minOnCourt: r.coedMinOnCourt } : null,
+      rsvpMode: r.rsvpMode,
+      archived: r.archivedAt !== null,
+      regulars: mine.filter((x) => x.role === "regular").length,
+      subs: mine.filter((x) => x.role === "sub").length,
+    };
+  });
+}
+
+export async function seriesDetail(ctx: RunContext, id: string): Promise<SeriesDetail> {
+  const row = await loadSeries(ctx.db, ctx.crewId, id);
+  const [summary] = await summaries(ctx, [row]);
+  if (!summary) throw new Error("summary missing");
+  const roster = await ctx.db
+    .select({ role: s.seriesRoster.role, person: s.people })
+    .from(s.seriesRoster)
+    .innerJoin(s.people, eq(s.people.id, s.seriesRoster.personId))
+    .where(eq(s.seriesRoster.seriesId, id))
+    .orderBy(asc(s.people.name));
+  const upcoming = await loadEventBundles(ctx.db, ctx.crewId, { seriesId: id, from: ctx.now, limit: 20 });
+  return {
+    ...summary,
+    roster: roster.map((r) => ({ ...personView(r.person, ctx), role: r.role })),
+    upcoming: upcoming.map((b) => eventSummary(b, ctx.crew)),
+  };
+}
+
+export const listSeries = defineRead({
+  name: "list_series",
+  title: "List series",
+  description: "Leagues, tournaments, recurring pickup and open gyms, with format, venue, chat link and roster size.",
+  scope: "read",
+  input: z.object({ includeArchived: z.boolean().default(false) }),
+  async run(ctx, input): Promise<SeriesSummary[]> {
+    const rows = await ctx.db
+      .select()
+      .from(s.series)
+      .where(eq(s.series.crewId, ctx.crewId))
+      .orderBy(asc(s.series.name));
+    return summaries(
+      ctx,
+      rows.filter((r) => input.includeArchived || !r.archivedAt),
+    );
+  },
+});
+
+export const getSeries = defineRead({
+  name: "get_series",
+  title: "Get a series",
+  description: "One series with its roster (regulars and subs) and upcoming events.",
+  scope: "read",
+  input: z.object({ seriesId: z.string().min(1) }),
+  run: (ctx, input) => seriesDetail(ctx, input.seriesId),
+});
+
+const rosterEntry = z.object({ person: personRef, role: z.enum(["regular", "sub"]).default("regular") });
+
+export const createSeries = defineWrite({
+  name: "create_series",
+  title: "Create a series",
+  description:
+    'Create a league/tournament/pickup/open-gym series with optional roster and a weekly schedule that generates its events (skip dates push the season out by default). League events are titled "Week N"; others use the series name.',
+  scope: "schedule",
+  idempotent: false,
+  destructive: false,
+  input: z.object({
+    kind: seriesKind,
+    name: z.string().trim().min(1).max(80),
+    format: formatId,
+    venue: z.string().optional().describe("Default venue id or name"),
+    chatUrl: url.optional(),
+    chatLabel: optText(40),
+    rsvpMode: rsvpMode.optional(),
+    allowTypewriter: z.boolean().default(false).describe("House rule: allow single-middle (typewriter) lineups"),
+    coed: z
+      .object({ category: z.string().trim().min(1).max(20), minOnCourt: z.number().int().min(1).max(6) })
+      .optional()
+      .describe("Coed rule: at least minOnCourt players of this lineup category on court"),
+    roster: z.array(rosterEntry).max(60).default([]),
+    schedule: z
+      .object({
+        firstDate: isoDate,
+        time: localTime,
+        weeks: z.number().int().min(1).max(52),
+        durationMinutes: z
+          .number()
+          .int()
+          .min(15)
+          .max(24 * 60)
+          .default(DEFAULT_DURATION_MIN),
+        skipDates: z.array(isoDate).max(52).default([]),
+        extendOnSkip: z.boolean().default(true),
+      })
+      .optional(),
+  }),
+  async run(ctx, input) {
+    const format = getFormat(input.format);
+    if (input.allowTypewriter && !supportsSystem(format, "typewriter"))
+      throw new CommandError("invalid_input", `${format.label} has no typewriter system; only 6s 5-1 and 6-2 do.`);
+    const venue = input.venue ? await resolveVenue(ctx.db, ctx.crewId, input.venue) : null;
+    const people = await resolvePeople(
+      ctx.db,
+      ctx.crewId,
+      input.roster.map((r) => r.person),
+    );
+    if (new Set(people.map((p) => p.id)).size !== people.length)
+      throw new CommandError("invalid_input", "The roster lists someone twice.");
+
+    const [row] = await ctx.db
+      .insert(s.series)
+      .values({
+        crewId: ctx.crewId,
+        kind: input.kind,
+        name: input.name,
+        format: input.format,
+        defaultVenueId: venue?.id ?? null,
+        chatUrl: input.chatUrl ?? null,
+        chatLabel: input.chatLabel ?? null,
+        rsvpMode: input.rsvpMode ?? null,
+        allowTypewriter: input.allowTypewriter,
+        coedCategory: input.coed?.category ?? null,
+        coedMinOnCourt: input.coed?.minOnCourt ?? null,
+      })
+      .returning();
+    if (!row) throw new Error("insert returned no row");
+    if (people.length)
+      await ctx.db
+        .insert(s.seriesRoster)
+        .values(people.map((p, i) => ({ seriesId: row.id, personId: p.id, role: input.roster[i]?.role ?? "regular" })));
+
+    let eventIds: string[] = [];
+    const sch = input.schedule;
+    if (sch) {
+      const dates = weeklyDates(sch.firstDate, sch.weeks, sch.skipDates, { extendOnSkip: sch.extendOnSkip });
+      const inserted = await ctx.db
+        .insert(s.events)
+        .values(
+          dates.map((d, i) => {
+            const startsAt = zonedToUtc(d, sch.time, ctx.crew.timezone);
+            return {
+              crewId: ctx.crewId,
+              seriesId: row.id,
+              kind: input.kind,
+              title: input.kind === "league" ? `Week ${i + 1}` : input.name,
+              format: input.format,
+              venueId: venue?.id ?? null,
+              startsAt,
+              endsAt: new Date(startsAt.getTime() + sch.durationMinutes * 60_000),
+            };
+          }),
+        )
+        .returning({ id: s.events.id });
+      eventIds = inserted.map((e) => e.id);
+    }
+    const detail = await seriesDetail(ctx, row.id);
+    return {
+      result: detail,
+      summary: `Created ${row.name}${eventIds.length ? ` with ${eventIds.length} events` : ""}${
+        people.length ? ` and ${people.length} on the roster` : ""
+      }`,
+      undo: { seriesId: row.id, eventIds },
+    };
+  },
+  async undo(ctx, data) {
+    const { seriesId, eventIds } = z.object({ seriesId: z.string(), eventIds: z.array(z.string()) }).parse(data);
+    const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    for (const id of eventIds) await assertUntouched(ctx, await loadEvent(ctx.db, ctx.crewId, id), 1);
+    const extra = await ctx.db.select({ id: s.events.id }).from(s.events).where(eq(s.events.seriesId, seriesId));
+    if (extra.some((e) => !eventIds.includes(e.id)))
+      throw new CommandError("conflict", `${row.name} has events added since. Archive it instead.`);
+    if (eventIds.length) await ctx.db.delete(s.events).where(inArray(s.events.id, eventIds));
+    await ctx.db.delete(s.series).where(eq(s.series.id, seriesId));
+    return { summary: `Deleted ${row.name} (undo create)` };
+  },
+});
+
+export const setSeriesRoster = defineWrite({
+  name: "set_series_roster",
+  title: "Change a series roster",
+  description:
+    "Add people to a series roster (as regular or sub) or remove them. Regulars without an RSVP show as invited on each event.",
+  scope: "schedule",
+  idempotent: true,
+  destructive: false,
+  input: z.object({
+    seriesId: z.string().min(1),
+    add: z.array(rosterEntry).max(60).default([]),
+    remove: z.array(personRef).max(60).default([]),
+  }),
+  async run(ctx, input) {
+    const row = await loadSeries(ctx.db, ctx.crewId, input.seriesId);
+    const toAdd = await resolvePeople(
+      ctx.db,
+      ctx.crewId,
+      input.add.map((a) => a.person),
+    );
+    const toRemove = await resolvePeople(ctx.db, ctx.crewId, input.remove);
+    const current = await ctx.db.select().from(s.seriesRoster).where(eq(s.seriesRoster.seriesId, row.id));
+    const before = current.map((r) => ({ personId: r.personId, role: r.role }));
+
+    const changes: string[] = [];
+    for (const [i, p] of toAdd.entries()) {
+      const role = input.add[i]?.role ?? "regular";
+      const was = current.find((r) => r.personId === p.id);
+      if (was?.role === role) continue;
+      await ctx.db
+        .insert(s.seriesRoster)
+        .values({ seriesId: row.id, personId: p.id, role })
+        .onConflictDoUpdate({ target: [s.seriesRoster.seriesId, s.seriesRoster.personId], set: { role } });
+      changes.push(`+${p.name}${role === "sub" ? " (sub)" : ""}`);
+    }
+    for (const p of toRemove) {
+      if (!current.some((r) => r.personId === p.id)) continue;
+      await ctx.db
+        .delete(s.seriesRoster)
+        .where(and(eq(s.seriesRoster.seriesId, row.id), eq(s.seriesRoster.personId, p.id)));
+      changes.push(`−${p.name}`);
+    }
+    const detail = await seriesDetail(ctx, row.id);
+    if (!changes.length) return { result: detail, summary: `No roster changes for ${row.name}`, noop: true };
+    const after = detail.roster.map((r) => ({ personId: r.id, role: r.role }));
+    return {
+      result: detail,
+      summary: `${row.name} roster: ${changes.join(", ")}`,
+      undo: { seriesId: row.id, before, after },
+    };
+  },
+  async undo(ctx, data) {
+    const entries = z.array(z.object({ personId: z.string(), role: z.enum(["regular", "sub"]) }));
+    const { seriesId, before, after } = z.object({ seriesId: z.string(), before: entries, after: entries }).parse(data);
+    const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    const key = (xs: { personId: string; role: string }[]) =>
+      xs
+        .map((x) => `${x.personId}:${x.role}`)
+        .sort()
+        .join();
+    const now = await ctx.db.select().from(s.seriesRoster).where(eq(s.seriesRoster.seriesId, row.id));
+    if (key(now) !== key(after))
+      throw new CommandError("conflict", `${row.name}'s roster changed again since. Edit it directly instead.`);
+    await ctx.db.delete(s.seriesRoster).where(eq(s.seriesRoster.seriesId, row.id));
+    if (before.length) await ctx.db.insert(s.seriesRoster).values(before.map((b) => ({ ...b, seriesId: row.id })));
+    return { summary: `Restored ${row.name}'s previous roster` };
+  },
+});

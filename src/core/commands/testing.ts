@@ -1,0 +1,57 @@
+/** Test fixture: a migrated in-memory DB with the demo crew, and context builders. Test-only. */
+import { createDb, type Db } from "@/db/client";
+import { migrateDb } from "@/db/migrate";
+import * as s from "@/db/schema";
+import { seedDemo } from "@/db/seed";
+import { ALL_SCOPES, type Actor, type AnyCommand, type CommandContext, type Scope } from "./core";
+import { execute, type ExecuteOptions, type ExecuteResult, type InputOf, type OutputOf } from "./execute";
+
+/** A Wednesday in Chicago; the seeded "Week 4 vs Net Results" is tomorrow at 7pm. */
+export const NOW = new Date("2026-12-02T18:00:00Z");
+export const SECRET = "test-confirm-secret-test-confirm-secret";
+export const MAYA_USER = "user-maya";
+
+export async function setup() {
+  const db: Db = createDb(":memory:");
+  await migrateDb(db);
+  const seeded = await seedDemo(db, NOW);
+  const ctx = (over: Partial<CommandContext> = {}): CommandContext => ({
+    db,
+    crewId: seeded.crewId,
+    actor: { kind: "user", userId: MAYA_USER },
+    scopes: ALL_SCOPES,
+    now: NOW,
+    confirmSecret: SECRET,
+    ...over,
+  });
+  const agent = (scopes: Scope[], over: Partial<CommandContext> = {}) =>
+    ctx({
+      actor: { kind: "agent", userId: MAYA_USER, clientName: "Claude" } satisfies Actor,
+      scopes: new Set(scopes),
+      ...over,
+    });
+
+  /** Run and assert success; returns the result. */
+  async function ok<C extends AnyCommand>(
+    c: CommandContext,
+    cmd: C,
+    input: InputOf<C>,
+    opts?: ExecuteOptions,
+  ): Promise<OutputOf<C>> {
+    const r = await execute(c, cmd, input, opts);
+    if (!r.ok) throw new Error(`${cmd.name} failed: ${r.error.code}: ${r.error.message}`);
+    if (r.status !== "done") throw new Error(`${cmd.name} returned a preview`);
+    return r.result;
+  }
+
+  /** Run and assert failure; returns the error. */
+  async function err<C extends AnyCommand>(c: CommandContext, cmd: C, input: InputOf<C>, opts?: ExecuteOptions) {
+    const r: ExecuteResult<OutputOf<C>> = await execute(c, cmd, input, opts);
+    if (r.ok) throw new Error(`${cmd.name} unexpectedly succeeded`);
+    return r.error;
+  }
+
+  const activityRows = () => db.select().from(s.activity);
+
+  return { db, seeded, ctx, agent, ok, err, activityRows };
+}

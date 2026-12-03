@@ -40,3 +40,23 @@ export function zonedToUtc(date: string, time: string, timeZone: string): Date {
 export function localDate(d: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
+
+/** UTC instant → "HH:MM" (24h) in `timeZone`, for time inputs. */
+export function localTime(d: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+}
+
+/** UTC instant → "Thu 12/3 · 7:00 pm" in `timeZone`: the one display format for event times. */
+export function formatWhen(d: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(d);
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("weekday")} ${get("month")}/${get("day")} · ${get("hour")}:${get("minute")} ${get("dayPeriod").toLowerCase()}`;
+}

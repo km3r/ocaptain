@@ -1,0 +1,273 @@
+/**
+ * The one entry point for running a command, from a server action, an MCP
+ * tool or a test. Order: validate input → check scope → load crew → run
+ * (reads directly; writes in a transaction with an activity row; consequential
+ * writes only with a valid confirm token, otherwise a preview).
+ */
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import * as s from "@/db/schema";
+import { canonicalJson, CONFIRM_TTL_MS, createConfirmToken, verifyConfirmToken } from "../confirm";
+import {
+  actorId,
+  CommandError,
+  requireScope,
+  type AnyCommand,
+  type CommandContext,
+  type ConsequentialCommand,
+  type ErrorCode,
+  type Queryable,
+  type ReadCommand,
+  type RunContext,
+  type WriteCommand,
+  type WriteOutcome,
+} from "./core";
+
+export interface ExecuteOptions {
+  /** Safe retries: the same key returns the first result without writing again. */
+  idempotencyKey?: string;
+  /** For consequential commands: the token from the preview. Omit to preview. */
+  confirmToken?: string;
+}
+
+export type CommandFailure = { ok: false; error: { code: ErrorCode; message: string; details?: unknown } };
+
+export type ExecuteResult<O> =
+  | {
+      ok: true;
+      status: "done";
+      result: O;
+      /** Writes only. */
+      summary?: string;
+      activityId?: string;
+      /** True when an idempotency key matched an earlier run. */
+      replayed?: boolean;
+    }
+  | {
+      ok: true;
+      status: "preview";
+      summary: string;
+      changes: unknown;
+      confirmToken: string;
+      expiresAt: string;
+    }
+  | CommandFailure;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export type OutputOf<C> =
+  C extends ReadCommand<any, infer O>
+    ? O
+    : C extends WriteCommand<any, infer O>
+      ? O
+      : C extends ConsequentialCommand<any, any, infer O>
+        ? O
+        : never;
+export type InputOf<C> = C extends { input: infer I extends z.ZodType } ? z.input<I> : never;
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+const fail = (e: CommandError): CommandFailure => ({
+  ok: false,
+  error: { code: e.code, message: e.message, ...(e.details === undefined ? {} : { details: e.details }) },
+});
+
+export async function execute<C extends AnyCommand>(
+  ctx: CommandContext,
+  cmd: C,
+  input: InputOf<C>,
+  opts: ExecuteOptions = {},
+): Promise<ExecuteResult<OutputOf<C>>> {
+  try {
+    return (await run(ctx, cmd, input, opts)) as ExecuteResult<OutputOf<C>>;
+  } catch (e) {
+    if (e instanceof CommandError) return fail(e);
+    throw e;
+  }
+}
+
+async function run(
+  ctx: CommandContext,
+  cmd: AnyCommand,
+  rawInput: unknown,
+  opts: ExecuteOptions,
+): Promise<ExecuteResult<unknown>> {
+  requireScope(ctx, cmd.scope, cmd.name);
+  const parsed = cmd.input.safeParse(rawInput);
+  if (!parsed.success)
+    throw new CommandError("invalid_input", z.prettifyError(parsed.error), { issues: parsed.error.issues });
+  const input: unknown = parsed.data;
+  const now = ctx.now ?? new Date();
+  const crew = await ctx.db.query.crews.findFirst({ where: eq(s.crews.id, ctx.crewId) });
+  if (!crew) throw new CommandError("not_found", "Crew not found.");
+  const rctx = (db: Queryable, activityId?: string): RunContext => ({
+    db,
+    crew,
+    crewId: crew.id,
+    actor: ctx.actor,
+    scopes: ctx.scopes,
+    now,
+    ...(activityId ? { activityId } : {}),
+  });
+
+  if (cmd.kind === "read") return { ok: true, status: "done", result: await cmd.run(rctx(ctx.db), input) };
+
+  if (opts.idempotencyKey) {
+    const prior = await replay(ctx, crew.id, cmd.name, input, opts.idempotencyKey);
+    if (prior) return prior;
+  }
+
+  if (cmd.kind === "consequential" && !opts.confirmToken) {
+    const plan = await cmd.plan(rctx(ctx.db), input);
+    return {
+      ok: true,
+      status: "preview",
+      summary: plan.summary,
+      changes: plan.changes,
+      confirmToken: createConfirmToken(confirmSecret(ctx), binding(ctx, cmd, input, plan.targetVersion), now.getTime()),
+      expiresAt: new Date(now.getTime() + CONFIRM_TTL_MS).toISOString(),
+    };
+  }
+
+  try {
+    return await ctx.db.transaction(async (tx) => {
+      const activityId = crypto.randomUUID();
+      const r = rctx(tx, activityId);
+      let outcome: WriteOutcome<unknown>;
+      if (cmd.kind === "consequential") {
+        const plan = await cmd.plan(r, input);
+        const check = verifyConfirmToken(
+          confirmSecret(ctx),
+          opts.confirmToken ?? "",
+          binding(ctx, cmd, input, plan.targetVersion),
+          now.getTime(),
+        );
+        if (!check.ok) throw confirmError(check.reason);
+        outcome = await cmd.apply(r, input, plan);
+      } else {
+        outcome = await cmd.run(r, input);
+      }
+      const entry =
+        outcome.noop && !opts.idempotencyKey
+          ? undefined
+          : await recordActivity(r, cmd.name, input, outcome, opts.idempotencyKey);
+      return {
+        ok: true as const,
+        status: "done" as const,
+        result: outcome.result,
+        summary: outcome.summary,
+        ...(entry ? { activityId: entry } : {}),
+      };
+    });
+  } catch (e) {
+    // Two concurrent retries with one key: the loser replays the winner.
+    if (opts.idempotencyKey && isUniqueViolation(e)) {
+      const prior = await replay(ctx, crew.id, cmd.name, input, opts.idempotencyKey);
+      if (prior) return prior;
+    }
+    throw e;
+  }
+}
+
+function confirmSecret(ctx: CommandContext): string {
+  const secret = ctx.confirmSecret ?? process.env.CONFIRM_SECRET;
+  if (!secret) throw new Error("CONFIRM_SECRET is not set (see .env.example)");
+  return secret;
+}
+
+const binding = (ctx: CommandContext, cmd: AnyCommand, input: unknown, targetVersion: number | string) => ({
+  command: cmd.name,
+  params: input,
+  actorId: actorId(ctx.actor),
+  targetVersion,
+});
+
+function confirmError(reason: "malformed" | "bad_signature" | "expired" | "mismatch"): CommandError {
+  const msg = {
+    malformed: "That confirm token isn't valid. Call again without confirmToken to get a fresh preview.",
+    bad_signature: "That confirm token isn't valid. Call again without confirmToken to get a fresh preview.",
+    expired: "The preview expired (10 minutes). Call again without confirmToken to preview again.",
+    mismatch:
+      "Something changed since the preview (different input, actor, or someone edited it). Preview again and re-confirm.",
+  }[reason];
+  return new CommandError("confirm_invalid", msg, { reason });
+}
+
+async function replay(
+  ctx: CommandContext,
+  crewId: string,
+  command: string,
+  input: unknown,
+  key: string,
+): Promise<ExecuteResult<unknown> | null> {
+  const prior = await ctx.db.query.activity.findFirst({
+    where: and(eq(s.activity.crewId, crewId), eq(s.activity.idempotencyKey, key)),
+  });
+  if (!prior) return null;
+  // The stored result was shaped for its actor's scopes, so only that actor may replay it.
+  if (
+    prior.command !== command ||
+    canonicalJson(prior.input) !== canonicalJson(input) ||
+    actorIdOfEntry(prior) !== actorId(ctx.actor)
+  )
+    throw new CommandError(
+      "idempotency_mismatch",
+      `idempotencyKey "${key}" was already used for a different call (${prior.command}). Use a new key for a new action.`,
+    );
+  return {
+    ok: true,
+    status: "done",
+    result: prior.result,
+    summary: prior.summary,
+    activityId: prior.id,
+    replayed: true,
+  };
+}
+
+function actorIdOfEntry(e: typeof s.activity.$inferSelect): string {
+  switch (e.actorKind) {
+    case "user":
+      return actorId({ kind: "user", userId: e.actorUserId ?? "" });
+    case "agent":
+      return actorId({ kind: "agent", userId: e.actorUserId ?? "", clientName: e.clientName ?? "" });
+    case "player":
+      return actorId({ kind: "player", personId: e.actorPersonId ?? "" });
+    case "system":
+      return actorId({ kind: "system" });
+  }
+}
+
+async function recordActivity(
+  ctx: RunContext,
+  command: string,
+  input: unknown,
+  outcome: WriteOutcome<unknown>,
+  idempotencyKey: string | undefined,
+): Promise<string> {
+  const a = ctx.actor;
+  const [entry] = await ctx.db
+    .insert(s.activity)
+    .values({
+      id: ctx.activityId,
+      crewId: ctx.crewId,
+      actorKind: a.kind,
+      actorUserId: a.kind === "user" || a.kind === "agent" ? a.userId : null,
+      actorPersonId: a.kind === "player" ? a.personId : null,
+      clientName: a.kind === "agent" ? a.clientName : null,
+      command,
+      input,
+      summary: outcome.summary,
+      undo: outcome.undo ?? null,
+      idempotencyKey: idempotencyKey ?? null,
+      result: outcome.result ?? null,
+      createdAt: ctx.now,
+    })
+    .returning({ id: s.activity.id });
+  if (!entry) throw new Error("activity insert returned no row");
+  return entry.id;
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  for (let cur: unknown = e; cur instanceof Error; cur = cur.cause) {
+    if (/UNIQUE constraint failed: activity\./.test(cur.message)) return true;
+  }
+  return false;
+}

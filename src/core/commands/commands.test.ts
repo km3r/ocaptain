@@ -1,0 +1,357 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { execute } from "./execute";
+import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
+import { draftChatUpdate, getAttention, listActivity } from "./feed";
+import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
+import { setRsvps } from "./rsvps";
+import { createSeries, getSeries, listSeries, setSeriesRoster } from "./series";
+import { NOW, setup } from "./testing";
+import { undo } from "./undo";
+import { createVenue, listVenues } from "./venues";
+
+let t: Awaited<ReturnType<typeof setup>>;
+beforeEach(async () => {
+  t = await setup();
+});
+const thu = () => t.seeded.thursdayId;
+const statusOf = async (name: string) =>
+  (await t.ok(t.ctx(), getEvent, { eventId: thu() })).rsvps.find((r) => r.name === name)?.status;
+/** Id of the newest activity entry. */
+const lastActivity = async () => {
+  const { entries } = await t.ok(t.ctx(), listActivity, { limit: 1 });
+  if (!entries[0]) throw new Error("no activity");
+  return entries[0];
+};
+
+describe("set_rsvps", () => {
+  it("resolves names and nicknames, reports changes, and updates coverage", async () => {
+    await t.ok(t.ctx(), createPerson, { name: "Robert Smith", nickname: "Bobby", positions: ["MB"] });
+    const r = await t.ok(t.ctx(), setRsvps, {
+      eventId: thu(),
+      rsvps: [
+        { person: "ren", status: "in", note: "late, 7:30" },
+        { person: "Bobby", status: "in" },
+      ],
+    });
+    expect(r.changes.map((c) => `${c.name}:${c.from}->${c.to}`)).toEqual(["Ren:maybe->in", "Robert Smith:null->in"]);
+    expect(r.event.coverage?.short).toBe(false); // Bobby is a second middle
+    expect(r.event.rsvps.find((x) => x.name === "Ren")?.note).toBe("late, 7:30");
+    expect(r.event.version).toBe(2);
+  });
+
+  it("returns candidates for an ambiguous name and saves nothing", async () => {
+    await t.ok(t.ctx(), createPerson, { name: "Alexis" });
+    const e = await t.err(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Al", status: "in" }] });
+    expect(e.code).toBe("ambiguous");
+    expect(e.message).toMatch(/Alex .* or Alexis/);
+    expect(e.details).toMatchObject({
+      unresolved: [{ ref: "Al", candidates: [{ name: "Alex" }, { name: "Alexis" }] }],
+    });
+  });
+
+  it("keeps an existing note unless told to clear it", async () => {
+    await t.ok(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Ben", status: "maybe" }] });
+    let ev = await t.ok(t.ctx(), getEvent, { eventId: thu() });
+    expect(ev.rsvps.find((r) => r.name === "Ben")?.note).toBe("out of town");
+    await t.ok(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Ben", status: "maybe", note: null }] });
+    ev = await t.ok(t.ctx(), getEvent, { eventId: thu() });
+    expect(ev.rsvps.find((r) => r.name === "Ben")?.note).toBeNull();
+  });
+
+  it("refuses duplicates in one batch and RSVPs on a cancelled event", async () => {
+    const dup = await t.err(t.ctx(), setRsvps, {
+      eventId: thu(),
+      rsvps: [
+        { person: "Sam", status: "in" },
+        { person: "sam", status: "out" },
+      ],
+    });
+    expect(dup.code).toBe("invalid_input");
+    const p = await execute(t.ctx(), cancelEvent, { eventId: thu() });
+    if (!p.ok || p.status !== "preview") throw new Error("preview");
+    await t.ok(t.ctx(), cancelEvent, { eventId: thu() }, { confirmToken: p.confirmToken });
+    expect((await t.err(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Sam", status: "in" }] })).code).toBe(
+      "rejected",
+    );
+  });
+
+  it("lets a player set only their own RSVP", async () => {
+    const player = t.ctx({ actor: { kind: "player", personId: t.seeded.people.ren } });
+    await t.ok(player, setRsvps, { eventId: thu(), rsvps: [{ person: t.seeded.people.ren, status: "in" }] });
+    expect((await t.ok(t.ctx(), getEvent, { eventId: thu() })).rsvps.find((r) => r.name === "Ren")?.setBy).toBe(
+      "player",
+    );
+    expect((await t.err(player, setRsvps, { eventId: thu(), rsvps: [{ person: "Sam", status: "out" }] })).code).toBe(
+      "forbidden",
+    );
+  });
+
+  it("undo restores previous statuses, and refuses once they've moved on", async () => {
+    await t.ok(t.ctx(), setRsvps, {
+      eventId: thu(),
+      rsvps: [
+        { person: "Diego", status: "out" },
+        { person: "Omar", status: "in" },
+      ],
+    });
+    const first = await lastActivity();
+    expect(first.undoable).toBe(true);
+    await t.ok(t.ctx(), undo, { activityId: first.id });
+    expect(await statusOf("Diego")).toBe("in");
+    expect(await statusOf("Omar")).toBe("invited");
+    expect((await t.err(t.ctx(), undo, { activityId: first.id })).code).toBe("rejected"); // already undone
+
+    await t.ok(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Diego", status: "out" }] });
+    const second = await lastActivity();
+    await t.ok(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Diego", status: "maybe" }] });
+    expect((await t.err(t.ctx(), undo, { activityId: second.id })).code).toBe("conflict");
+  });
+
+  it("undo needs the original command's scope", async () => {
+    await t.ok(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Diego", status: "out" }] });
+    const e = await t.err(t.agent(["read"]), undo, { activityId: (await lastActivity()).id });
+    expect(e).toMatchObject({ code: "forbidden", details: { scope: "rsvp" } });
+  });
+});
+
+describe("events", () => {
+  it("lists the next two weeks in crew-local time with coverage", async () => {
+    const evs = await t.ok(t.ctx(), listEvents, {});
+    const week4 = evs.find((e) => e.id === thu());
+    expect(week4).toMatchObject({
+      when: "Thu 12/3 · 7:00 pm",
+      localDate: "2026-12-03",
+      chat: { label: "GroupMe" },
+      counts: { in: 7, maybe: 2, out: 1, invited: 2 },
+      coverage: { short: true, needs: ["1 MB"] },
+    });
+    expect(evs.map((e) => e.startsAt)).toEqual([...evs.map((e) => e.startsAt)].sort());
+    expect(evs.every((e) => e.localDate >= "2026-12-02" && e.localDate <= "2026-12-16")).toBe(true);
+  });
+
+  it("creates an event from a series, inheriting format, venue and chat", async () => {
+    const [league] = await t.ok(t.ctx(), listSeries, {}).then((xs) => xs.filter((x) => x.kind === "league"));
+    if (!league) throw new Error("no league");
+    const ev = await t.ok(t.ctx(), createEvent, {
+      seriesId: league.id,
+      title: "Playoff",
+      date: "2027-02-04",
+      time: "20:30",
+    });
+    expect(ev).toMatchObject({
+      title: "Playoff",
+      format: "6s_5-1",
+      kind: "league",
+      when: "Thu 2/4 · 8:30 pm",
+      venue: { name: "Rec Center" },
+      chat: { label: "GroupMe" },
+      endsAt: "2027-02-05T04:30:00.000Z",
+    });
+    // League regulars are implicitly invited.
+    expect(ev.counts.invited).toBe(10);
+  });
+
+  it("requires title, kind and format for ad-hoc events", async () => {
+    expect((await t.err(t.ctx(), createEvent, { title: "Beach", date: "2026-12-12", time: "10:00" })).code).toBe(
+      "invalid_input",
+    );
+    const ev = await t.ok(t.ctx(), createEvent, {
+      title: "Beach 2s",
+      kind: "pickup",
+      format: "2s",
+      venue: "sand dome",
+      date: "2026-12-12",
+      time: "10:00",
+      durationMinutes: 90,
+    });
+    expect(ev).toMatchObject({ venue: { name: "Westside Sand Dome" }, coverage: { onCourt: 2 } });
+  });
+
+  it("moving the time keeps the duration; undo puts it back", async () => {
+    const before = await t.ok(t.ctx(), getEvent, { eventId: thu() });
+    const moved = await t.ok(t.ctx(), updateEvent, { eventId: thu(), time: "20:00", court: "Court 1" });
+    expect(moved).toMatchObject({ when: "Thu 12/3 · 8:00 pm", court: "Court 1", version: 2 });
+    expect(Date.parse(moved.endsAt ?? "") - Date.parse(moved.startsAt)).toBe(2 * 3_600_000);
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    const back = await t.ok(t.ctx(), getEvent, { eventId: thu() });
+    expect([back.when, back.court, back.endsAt]).toEqual([before.when, before.court, before.endsAt]);
+  });
+
+  it("an update that changes nothing is a no-op", async () => {
+    const r = await execute(t.ctx(), updateEvent, { eventId: thu(), court: "Court 2" });
+    expect(r).toMatchObject({ ok: true, summary: "No changes to Week 4 vs Net Results" });
+  });
+
+  it("undoing a cancel restores the event", async () => {
+    const p = await execute(t.ctx(), cancelEvent, { eventId: thu(), reason: "gym flooded" });
+    if (!p.ok || p.status !== "preview") throw new Error("preview");
+    const cancelled = await t.ok(
+      t.ctx(),
+      cancelEvent,
+      { eventId: thu(), reason: "gym flooded" },
+      {
+        confirmToken: p.confirmToken,
+      },
+    );
+    expect(cancelled.notes).toMatch(/Cancelled: gym flooded/);
+    expect(await t.ok(t.ctx(), listEvents, {}).then((xs) => xs.some((x) => x.id === thu()))).toBe(false);
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    const back = await t.ok(t.ctx(), getEvent, { eventId: thu() });
+    expect(back.status).toBe("scheduled");
+    expect(back.notes).toBe("Dark jerseys. Ref fee paid by league.");
+  });
+
+  it("undoing a create deletes the event only while untouched", async () => {
+    const ev = await t.ok(t.ctx(), createEvent, {
+      title: "Sunday pickup",
+      kind: "pickup",
+      format: "6s_rec",
+      date: "2026-12-06",
+      time: "14:00",
+    });
+    const created = await lastActivity();
+    await t.ok(t.ctx(), setRsvps, { eventId: ev.id, rsvps: [{ person: "Maya", status: "in" }] });
+    expect((await t.err(t.ctx(), undo, { activityId: created.id })).code).toBe("conflict");
+  });
+});
+
+describe("series", () => {
+  it("creates a season with roster and weekly events, skipping holidays", async () => {
+    await t.ok(t.ctx(), createVenue, { name: "Northside Gym" });
+    const ser = await t.ok(t.ctx(), createSeries, {
+      kind: "league",
+      name: "Spring 6s",
+      format: "6s_6-2",
+      venue: "Northside Gym",
+      chatUrl: "https://chat.example.com/spring",
+      chatLabel: "Signal",
+      allowTypewriter: true,
+      roster: [{ person: "Maya" }, { person: "Diego" }, { person: "Omar", role: "sub" }],
+      schedule: { firstDate: "2026-12-07", time: "18:30", weeks: 3, skipDates: ["2026-12-21"] },
+    });
+    expect(ser).toMatchObject({ regulars: 2, subs: 1, venue: { name: "Northside Gym" }, chat: { label: "Signal" } });
+    expect(ser.upcoming.map((e) => `${e.title} ${e.localDate} ${e.localTime}`)).toEqual([
+      "Week 1 2026-12-07 18:30",
+      "Week 2 2026-12-14 18:30",
+      "Week 3 2026-12-28 18:30",
+    ]);
+    expect(ser.upcoming[0]?.counts.invited).toBe(2); // regulars only, not subs
+  });
+
+  it("rejects the typewriter house rule for formats without it", async () => {
+    const e = await t.err(t.ctx(), createSeries, { kind: "pickup", name: "4s", format: "4s", allowTypewriter: true });
+    expect(e.code).toBe("invalid_input");
+  });
+
+  it("roster changes are reported, idempotent and undoable", async () => {
+    const ser = await t.ok(t.ctx(), createSeries, { kind: "open_gym", name: "Fri gym", format: "open" });
+    const r1 = await execute(t.ctx(), setSeriesRoster, {
+      seriesId: ser.id,
+      add: [{ person: "Jess" }, { person: "Ben", role: "sub" }],
+    });
+    expect(r1).toMatchObject({ ok: true, summary: "Fri gym roster: +Jess, +Ben (sub)" });
+    const r2 = await execute(t.ctx(), setSeriesRoster, { seriesId: ser.id, add: [{ person: "Jess" }] });
+    expect(r2).toMatchObject({ ok: true, summary: "No roster changes for Fri gym" });
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    expect((await t.ok(t.ctx(), getSeries, { seriesId: ser.id })).roster).toEqual([]);
+  });
+
+  it("undoing a create removes the series and its untouched events", async () => {
+    await t.ok(t.ctx(), createSeries, {
+      kind: "open_gym",
+      name: "Tue gym",
+      format: "open",
+      schedule: { firstDate: "2026-12-08", time: "19:00", weeks: 2 },
+    });
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    expect((await t.ok(t.ctx(), listSeries, {})).some((x) => x.name === "Tue gym")).toBe(false);
+    expect((await t.ok(t.ctx(), listEvents, {})).some((x) => x.title === "Tue gym")).toBe(false);
+  });
+});
+
+describe("people", () => {
+  it("contact details need admin to read and to write", async () => {
+    const reader = t.agent(["read", "schedule"]);
+    const maya = await t.ok(reader, getPerson, { person: "Maya" });
+    expect(maya).not.toHaveProperty("contact");
+    expect((await t.ok(t.ctx(), getPerson, { person: "Maya" })).contact?.paymentHandle).toBe("Venmo @maya-sets");
+    const e = await t.err(reader, createPerson, { name: "Kim", phone: "555-0100" });
+    expect(e).toMatchObject({ code: "forbidden", details: { scope: "admin" } });
+    await t.ok(reader, createPerson, { name: "Kim", positions: ["DS", "L"] });
+  });
+
+  it("refuses a duplicate active name", async () => {
+    expect((await t.err(t.ctx(), createPerson, { name: "diego" })).code).toBe("conflict");
+  });
+
+  it("archive hides from lists and name matching; undo restores", async () => {
+    await t.ok(t.ctx(), archivePerson, { person: "Jess" });
+    expect((await t.ok(t.ctx(), listPeople, {})).some((p) => p.name === "Jess")).toBe(false);
+    expect((await t.err(t.ctx(), getPerson, { person: "Jess" })).code).toBe("not_found");
+    expect(await t.ok(t.ctx(), getPerson, { person: t.seeded.people.jess })).toMatchObject({ archived: true });
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    expect((await t.ok(t.ctx(), getPerson, { person: "Jess" })).archived).toBe(false);
+  });
+
+  it("update then undo restores only the changed fields", async () => {
+    await t.ok(t.ctx(), updatePerson, { person: "Diego", positions: ["MB", "OH"], nickname: "D" });
+    expect((await t.ok(t.ctx(), getPerson, { person: "D" })).positions).toEqual(["MB", "OH"]);
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    expect(await t.ok(t.ctx(), getPerson, { person: "Diego" })).toMatchObject({
+      positions: ["OH", "MB"],
+      nickname: null,
+    });
+  });
+
+  it("venues list alphabetically", async () => {
+    expect((await t.ok(t.ctx(), listVenues, {})).map((v) => v.name)).toEqual([
+      "Harbor Fieldhouse",
+      "Lincoln High",
+      "Rec Center",
+      "Westside Sand Dome",
+    ]);
+  });
+});
+
+describe("feed", () => {
+  it("get_attention flags tomorrow's short middle first", async () => {
+    const { items, generatedAt } = await t.ok(t.ctx(), getAttention, {});
+    expect(generatedAt).toBe(NOW.toISOString());
+    expect(items[0]).toMatchObject({
+      kind: "short_positions",
+      severity: "high",
+      eventId: thu(),
+      title: "Week 4 vs Net Results is short: 1 MB",
+      when: "Thu 12/3 · 7:00 pm",
+    });
+  });
+
+  it("draft_chat_update returns paste-ready text and the chat link", async () => {
+    const d = await t.ok(t.ctx(), draftChatUpdate, { eventId: thu() });
+    expect(d.chat).toEqual({ url: "https://groupme.com/join_group/example", label: "GroupMe" });
+    expect(d.text).toContain("Thu 12/3 · 7:00 pm · Rec Center Court 2 · Week 4 vs Net Results");
+    expect(d.text).toContain("IN (7):");
+    expect(d.text).toContain("NEED: 1 MB");
+  });
+
+  it("list_activity: newest first, then a cursor to catch up oldest first", async () => {
+    const c = t.agent(["read", "rsvp"]);
+    await t.ok(c, setRsvps, { eventId: thu(), rsvps: [{ person: "Ren", status: "in" }] });
+    const first = await t.ok(c, listActivity, {});
+    expect(first.entries.map((e) => [e.actor, e.summary])).toEqual([
+      ["An organizer via Claude", "Week 4 vs Net Results: Ren in"],
+    ]);
+    const later = t.agent(["read", "rsvp"], { now: new Date(NOW.getTime() + 60_000) });
+    await t.ok(later, setRsvps, { eventId: thu(), rsvps: [{ person: "Chloe", status: "in" }] });
+    await t.ok(later, setRsvps, { eventId: thu(), rsvps: [{ person: "Ben", status: "maybe" }] });
+    const page = await t.ok(c, listActivity, { since: first.cursor ?? "", limit: 1 });
+    expect(page.entries.map((e) => e.summary)).toHaveLength(1);
+    expect(page.hasMore).toBe(true);
+    const rest = await t.ok(c, listActivity, { since: page.cursor ?? "" });
+    expect([...page.entries, ...rest.entries].map((e) => e.summary).sort()).toEqual([
+      "Week 4 vs Net Results: Ben maybe",
+      "Week 4 vs Net Results: Chloe in",
+    ]);
+    expect(rest.hasMore).toBe(false);
+  });
+});

@@ -1,0 +1,124 @@
+/**
+ * The cross-cutting guarantees from DESIGN §11.7. These iterate over the
+ * registry, so a new command is covered automatically, and fails here until
+ * it has a sample input.
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import { annotationsFor, SCOPES, type AnyCommand, type Scope } from "./core";
+import { execute } from "./execute";
+import { allCommands } from "./registry";
+import { setup } from "./testing";
+
+let t: Awaited<ReturnType<typeof setup>>;
+beforeEach(async () => {
+  t = await setup();
+});
+
+/** A valid call for every command, against the demo crew. */
+const samples = (): Record<string, unknown> => ({
+  get_attention: {},
+  list_events: {},
+  get_event: { eventId: t.seeded.thursdayId },
+  list_people: { includeArchived: true },
+  get_person: { person: "Maya" },
+  list_series: {},
+  get_series: { seriesId: "__league__" },
+  list_venues: {},
+  list_activity: {},
+  draft_chat_update: { eventId: t.seeded.thursdayId },
+  set_rsvps: { eventId: t.seeded.thursdayId, rsvps: [{ person: "Ren", status: "in" }] },
+  create_event: { title: "Pickup", kind: "pickup", format: "6s_rec", date: "2026-12-13", time: "15:00" },
+  update_event: { eventId: t.seeded.thursdayId, court: "Court 4" },
+  cancel_event: { eventId: t.seeded.thursdayId },
+  create_series: { kind: "pickup", name: "Sun pickup", format: "6s_rec", roster: [{ person: "Maya" }] },
+  set_series_roster: { seriesId: "__league__", add: [{ person: "Jess" }] },
+  create_person: { name: "Kim" },
+  update_person: { person: "Diego", nickname: "D" },
+  archive_person: { person: "Jess" },
+  create_venue: { name: "Bayside" },
+  undo: { activityId: "__last__" },
+});
+
+async function sampleFor(name: string): Promise<unknown> {
+  const raw = JSON.stringify(samples()[name]);
+  if (raw === undefined) throw new Error(`No sample input for ${name}: add one to guarantees.test.ts`);
+  const league = (await t.db.query.series.findFirst({ where: (x, { eq }) => eq(x.kind, "league") }))?.id ?? "";
+  const last = (await t.db.query.activity.findFirst({ orderBy: (x, { desc }) => desc(x.createdAt) }))?.id ?? "";
+  return JSON.parse(raw.replaceAll("__league__", league).replaceAll("__last__", last)) as unknown;
+}
+
+const commands = allCommands();
+
+/** One undoable entry, so `undo`'s sample has something to reverse. */
+async function seedUndoable() {
+  await execute(t.ctx(), commands.find((c) => c.name === "set_rsvps") as AnyCommand, {
+    eventId: t.seeded.thursdayId,
+    rsvps: [{ person: "Chloe", status: "in" }],
+  });
+}
+
+describe("registry", () => {
+  it("has unique snake_case names, a description and a scope for every command", () => {
+    const names = commands.map((c) => c.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const c of commands) {
+      expect(c.name).toMatch(/^[a-z]+(_[a-z]+)*$/);
+      expect(c.description.length, c.name).toBeGreaterThan(30);
+      expect(SCOPES).toContain(c.scope);
+    }
+  });
+
+  it("derives MCP annotations from the command kind", () => {
+    for (const c of commands) {
+      const a = annotationsFor(c);
+      expect(a.openWorldHint).toBe(false);
+      expect(a.readOnlyHint, c.name).toBe(c.kind === "read");
+      if (c.kind === "read") expect(c.scope, `${c.name} is a read`).toBe("read");
+    }
+    expect(annotationsFor(commands.find((c) => c.name === "cancel_event") as AnyCommand)).toMatchObject({
+      destructiveHint: true,
+      idempotentHint: false,
+    });
+  });
+
+  it("has a sample input for every command", () => {
+    const missing = commands.map((c) => c.name).filter((n) => !(n in samples()));
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("scopes", () => {
+  it.each(commands.map((c) => [c.name, c] as const))("%s is refused without its scope", async (_n, cmd) => {
+    const others = SCOPES.filter((x) => x !== cmd.scope) as Scope[];
+    const r = await execute(t.agent(others), cmd, (await sampleFor(cmd.name)) as never);
+    expect(r).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  });
+
+  it.each(commands.map((c) => [c.name, c] as const))("%s works with the default organizer scopes", async (_n, cmd) => {
+    await seedUndoable();
+    const r = await execute(t.ctx(), cmd, (await sampleFor(cmd.name)) as never);
+    expect(r.ok ? "ok" : r.error).toBe("ok");
+  });
+});
+
+describe("privacy and output shape", () => {
+  const SECRETS = ["Venmo @maya-sets", "Zelle priya@example.com"];
+
+  it.each(commands.map((c) => [c.name, c] as const))(
+    "%s: plain JSON, no lineupCategory, no contact without admin",
+    async (_n, cmd) => {
+      await seedUndoable();
+      const noAdmin = t.agent(SCOPES.filter((x) => x !== "admin"));
+      const r = await execute(noAdmin, cmd, (await sampleFor(cmd.name)) as never);
+      if (!r.ok) {
+        // e.g. create_person is fine without admin; anything refused must say why.
+        expect(r.error.code).toBe("forbidden");
+        return;
+      }
+      const json = JSON.stringify(r);
+      expect(JSON.parse(json)).toEqual(r);
+      expect(json).not.toMatch(/lineupCategory|lineup_category/);
+      for (const secret of SECRETS) expect(json).not.toContain(secret);
+    },
+  );
+});

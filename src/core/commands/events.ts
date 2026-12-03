@@ -1,0 +1,330 @@
+/** Events: one occurrence of a league night, tournament, pickup or open gym. */
+import { and, count, eq } from "drizzle-orm";
+import { z } from "zod";
+import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
+import { localDate, localTime as toLocalTime, zonedToUtc } from "@/domain/time";
+import * as s from "@/db/schema";
+import { CommandError, defineConsequential, defineRead, defineWrite, notFound, type RunContext } from "./core";
+import { bumpEventVersion, loadEvent, loadSeries, resolveVenue, type EventRow } from "./resolve";
+import { eventId, expectedVersion, formatId, isoDate, localTime, optText, rsvpMode, seriesKind, url } from "./schemas";
+import { eventDetail, eventSummary, loadEventBundles, type EventDetail, type EventSummary } from "./views";
+
+const DAY = 86_400_000;
+const MINUTE = 60_000;
+export const DEFAULT_DURATION_MIN = 120;
+
+export async function eventDetailById(ctx: RunContext, id: string): Promise<EventDetail> {
+  const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [id], includeCancelled: true });
+  if (!b) throw notFound(`Event ${id}`, "Use list_events to find event ids.");
+  return eventDetail(b, ctx.crew);
+}
+
+export const listEvents = defineRead({
+  name: "list_events",
+  title: "List events",
+  description:
+    "Events in a date range (crew-local dates), soonest first, with RSVP counts, position coverage (what's short) and version. Defaults to today through the next 14 days.",
+  scope: "read",
+  input: z.object({
+    from: isoDate.optional().describe("First local date to include (default today)"),
+    to: isoDate.optional().describe("Last local date to include (default from + 14 days)"),
+    seriesId: z.string().optional(),
+    includeCancelled: z.boolean().default(false),
+    limit: z.number().int().min(1).max(200).default(50),
+  }),
+  async run(ctx, input): Promise<EventSummary[]> {
+    const tz = ctx.crew.timezone;
+    const from = input.from ?? localDate(ctx.now, tz);
+    const to = input.to ?? toIsoDate(parseIsoDate(from) + 14 * DAY);
+    if (to < from) throw new CommandError("invalid_input", "`to` is before `from`.");
+    const bundles = await loadEventBundles(ctx.db, ctx.crewId, {
+      from: zonedToUtc(from, "00:00", tz),
+      to: zonedToUtc(toIsoDate(parseIsoDate(to) + DAY), "00:00", tz),
+      seriesId: input.seriesId,
+      includeCancelled: input.includeCancelled,
+      limit: input.limit,
+    });
+    return bundles.map((b) => eventSummary(b, ctx.crew));
+  },
+});
+
+export const getEvent = defineRead({
+  name: "get_event",
+  title: "Get an event",
+  description:
+    "Everything about one event: when/where, chat link, RSVPs by status (roster regulars not yet asked count as invited), position coverage, lineups, charges with who's unpaid, house rules, and `version` for expectedVersion.",
+  scope: "read",
+  input: z.object({ eventId }),
+  run: (ctx, input) => eventDetailById(ctx, input.eventId),
+});
+
+const eventFields = {
+  venue: z.string().nullable().optional().describe("Venue id or name; null clears"),
+  court: optText(40),
+  opponent: optText(80),
+  notes: optText(2000),
+  chatUrl: url.nullable().optional().describe("Overrides the series chat link"),
+  chatLabel: optText(40).describe('e.g. "GroupMe"'),
+  capacity: z.number().int().min(1).max(500).nullable().optional(),
+  rsvpDeadline: z
+    .object({ date: isoDate, time: localTime })
+    .nullable()
+    .optional()
+    .describe("Local date and time RSVPs close"),
+  rsvpMode: rsvpMode.nullable().optional().describe("Null = inherit from the series, then the crew"),
+};
+
+export const createEvent = defineWrite({
+  name: "create_event",
+  title: "Create an event",
+  description:
+    "Create one event. With seriesId it inherits kind, format, venue and chat from the series (title defaults to the series name). Ad-hoc events (e.g. pickup) need title, kind and format. Times are crew-local.",
+  scope: "schedule",
+  idempotent: false,
+  destructive: false,
+  input: z.object({
+    seriesId: z.string().optional(),
+    title: z.string().trim().min(1).max(120).optional(),
+    kind: seriesKind.optional(),
+    format: formatId.optional(),
+    date: isoDate,
+    time: localTime,
+    durationMinutes: z
+      .number()
+      .int()
+      .min(15)
+      .max(24 * 60)
+      .default(DEFAULT_DURATION_MIN),
+    ...eventFields,
+  }),
+  async run(ctx, input) {
+    const series = input.seriesId ? await loadSeries(ctx.db, ctx.crewId, input.seriesId) : null;
+    const title = input.title ?? series?.name;
+    const kind = input.kind ?? series?.kind;
+    const format = input.format ?? series?.format;
+    if (!title || !kind || !format)
+      throw new CommandError("invalid_input", "Without a seriesId, pass title, kind and format.");
+    const venueId =
+      input.venue === undefined
+        ? (series?.defaultVenueId ?? null)
+        : input.venue && (await resolveVenue(ctx.db, ctx.crewId, input.venue)).id;
+    const startsAt = zonedToUtc(input.date, input.time, ctx.crew.timezone);
+    const [ev] = await ctx.db
+      .insert(s.events)
+      .values({
+        crewId: ctx.crewId,
+        seriesId: series?.id ?? null,
+        kind,
+        title,
+        format,
+        venueId: venueId ?? null,
+        court: input.court ?? null,
+        opponent: input.opponent ?? null,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + input.durationMinutes * MINUTE),
+        notes: input.notes ?? null,
+        chatUrl: input.chatUrl ?? null,
+        chatLabel: input.chatLabel ?? null,
+        capacity: input.capacity ?? null,
+        rsvpDeadline: input.rsvpDeadline
+          ? zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, ctx.crew.timezone)
+          : null,
+        rsvpMode: input.rsvpMode ?? null,
+      })
+      .returning();
+    if (!ev) throw new Error("insert returned no row");
+    const detail = await eventDetailById(ctx, ev.id);
+    return {
+      result: detail,
+      summary: `Created ${ev.title} (${detail.when})`,
+      undo: { eventId: ev.id, version: ev.version },
+    };
+  },
+  async undo(ctx, data) {
+    const { eventId: id, version } = z.object({ eventId: z.string(), version: z.number() }).parse(data);
+    const ev = await loadEvent(ctx.db, ctx.crewId, id);
+    await assertUntouched(ctx, ev, version);
+    await ctx.db.delete(s.events).where(eq(s.events.id, ev.id));
+    return { summary: `Deleted ${ev.title} (undo create)` };
+  },
+});
+
+/** Undo of a create may only delete an event nobody has touched since. */
+export async function assertUntouched(ctx: RunContext, ev: EventRow, version: number) {
+  const [r] = await ctx.db.select({ n: count() }).from(s.rsvps).where(eq(s.rsvps.eventId, ev.id));
+  const [l] = await ctx.db.select({ n: count() }).from(s.lineups).where(eq(s.lineups.eventId, ev.id));
+  const [c] = await ctx.db.select({ n: count() }).from(s.charges).where(eq(s.charges.eventId, ev.id));
+  if (ev.version !== version || (r?.n ?? 0) + (l?.n ?? 0) + (c?.n ?? 0) > 0)
+    throw new CommandError(
+      "conflict",
+      `${ev.title} has RSVPs, lineups, charges or edits since it was created. Cancel it with cancel_event instead.`,
+    );
+}
+
+/** Columns update_event may change; also what its undo restores. */
+type EventColumn =
+  | "title"
+  | "startsAt"
+  | "endsAt"
+  | "venueId"
+  | "court"
+  | "opponent"
+  | "notes"
+  | "chatUrl"
+  | "chatLabel"
+  | "capacity"
+  | "rsvpDeadline"
+  | "rsvpMode";
+type EventPatch = Partial<Pick<EventRow, EventColumn>>;
+
+/** Dates don't survive JSON; the undo data stores them as ms. */
+const toJsonPatch = (p: EventPatch) =>
+  Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v instanceof Date ? v.getTime() : v]));
+const fromJsonPatch = (p: Record<string, unknown>): EventPatch =>
+  Object.fromEntries(
+    Object.entries(p).map(([k, v]) => [
+      k,
+      (k === "startsAt" || k === "endsAt" || k === "rsvpDeadline") && typeof v === "number" ? new Date(v) : v,
+    ]),
+  );
+
+export const updateEvent = defineWrite({
+  name: "update_event",
+  title: "Edit an event",
+  description:
+    "Change an event's title, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline or RSVP mode. Pass only what changes; null clears. Moving the date or time keeps the duration.",
+  scope: "schedule",
+  idempotent: true,
+  destructive: false,
+  input: z.object({
+    eventId,
+    expectedVersion,
+    title: z.string().trim().min(1).max(120).optional(),
+    date: isoDate.optional(),
+    time: localTime.optional(),
+    durationMinutes: z
+      .number()
+      .int()
+      .min(15)
+      .max(24 * 60)
+      .optional(),
+    ...eventFields,
+  }),
+  async run(ctx, input) {
+    const ev = await loadEvent(ctx.db, ctx.crewId, input.eventId);
+    const tz = ctx.crew.timezone;
+    const patch: EventPatch = {};
+    if (input.title !== undefined) patch.title = input.title;
+    if (input.date !== undefined || input.time !== undefined || input.durationMinutes !== undefined) {
+      const startsAt = zonedToUtc(
+        input.date ?? localDate(ev.startsAt, tz),
+        input.time ?? toLocalTime(ev.startsAt, tz),
+        tz,
+      );
+      const duration =
+        input.durationMinutes !== undefined
+          ? input.durationMinutes * MINUTE
+          : (ev.endsAt?.getTime() ?? ev.startsAt.getTime() + DEFAULT_DURATION_MIN * MINUTE) - ev.startsAt.getTime();
+      patch.startsAt = startsAt;
+      patch.endsAt = new Date(startsAt.getTime() + duration);
+    }
+    if (input.venue !== undefined)
+      patch.venueId = input.venue && (await resolveVenue(ctx.db, ctx.crewId, input.venue)).id;
+    for (const k of ["court", "opponent", "notes", "chatUrl", "chatLabel", "capacity", "rsvpMode"] as const)
+      if (input[k] !== undefined) Object.assign(patch, { [k]: input[k] });
+    if (input.rsvpDeadline !== undefined)
+      patch.rsvpDeadline = input.rsvpDeadline && zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, tz);
+
+    const changed = Object.fromEntries(
+      Object.entries(patch).filter(
+        ([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(ev[k as keyof EventPatch] ?? null),
+      ),
+    ) as EventPatch;
+    if (!Object.keys(changed).length) {
+      if (input.expectedVersion !== undefined && input.expectedVersion !== ev.version)
+        await bumpEventVersion(ctx.db, ev, input.expectedVersion); // throws the conflict
+      return { result: await eventDetailById(ctx, ev.id), summary: `No changes to ${ev.title}`, noop: true };
+    }
+    const before = Object.fromEntries(Object.keys(changed).map((k) => [k, ev[k as keyof EventPatch]])) as EventPatch;
+    const version = await bumpEventVersion(ctx.db, ev, input.expectedVersion);
+    await ctx.db.update(s.events).set(changed).where(eq(s.events.id, ev.id));
+    const detail = await eventDetailById(ctx, ev.id);
+    return {
+      result: detail,
+      summary: `Updated ${detail.title} (${Object.keys(changed).join(", ")})`,
+      undo: { eventId: ev.id, version, before: toJsonPatch(before) },
+    };
+  },
+  async undo(ctx, data) {
+    const {
+      eventId: id,
+      version,
+      before,
+    } = z.object({ eventId: z.string(), version: z.number(), before: z.record(z.string(), z.unknown()) }).parse(data);
+    const ev = await loadEvent(ctx.db, ctx.crewId, id);
+    await bumpEventVersion(ctx.db, ev, version);
+    await ctx.db.update(s.events).set(fromJsonPatch(before)).where(eq(s.events.id, ev.id));
+    return { summary: `Restored ${ev.title}'s previous details` };
+  },
+});
+
+export interface CancelPreview {
+  eventId: string;
+  title: string;
+  when: string;
+  /** People who said they're in: they need telling. */
+  peopleIn: string[];
+  chat: { url: string; label: string } | null;
+}
+
+export const cancelEvent = defineConsequential({
+  name: "cancel_event",
+  title: "Cancel an event",
+  description:
+    "Cancel an event. Without confirmToken this previews (who's in and needs telling, the chat link) and returns a confirmToken; call again with it to cancel. ocaptain doesn't notify anyone: use draft_chat_update and your own messaging.",
+  scope: "schedule",
+  destructive: true,
+  input: z.object({ eventId, reason: optText(200) }),
+  async plan(ctx, input) {
+    const d = await eventDetailById(ctx, input.eventId);
+    if (d.status === "cancelled")
+      throw new CommandError(
+        "rejected",
+        `${d.title} is already cancelled. Use undo on the cancellation to restore it.`,
+      );
+    const peopleIn = d.rsvps.filter((r) => r.status === "in").map((r) => r.name);
+    const changes: CancelPreview = { eventId: d.id, title: d.title, when: d.when, peopleIn, chat: d.chat };
+    return {
+      targetVersion: d.version,
+      changes,
+      summary: `Cancel ${d.title} (${d.when}). ${peopleIn.length} ${peopleIn.length === 1 ? "person is" : "people are"} in${
+        d.chat ? ` — tell them in ${d.chat.label}` : ""
+      }.`,
+    };
+  },
+  async apply(ctx, input, plan) {
+    const ev = await loadEvent(ctx.db, ctx.crewId, input.eventId);
+    const version = await bumpEventVersion(ctx.db, ev);
+    const notes = input.reason ? [ev.notes, `Cancelled: ${input.reason}`].filter(Boolean).join("\n") : ev.notes;
+    await ctx.db.update(s.events).set({ status: "cancelled", notes }).where(eq(s.events.id, ev.id));
+    return {
+      result: await eventDetailById(ctx, ev.id),
+      summary: `Cancelled ${plan.changes.title} (${plan.changes.when})`,
+      undo: { eventId: ev.id, version, notes: ev.notes },
+    };
+  },
+  async undo(ctx, data) {
+    const {
+      eventId: id,
+      version,
+      notes,
+    } = z.object({ eventId: z.string(), version: z.number(), notes: z.string().nullable() }).parse(data);
+    const ev = await loadEvent(ctx.db, ctx.crewId, id);
+    await bumpEventVersion(ctx.db, ev, version);
+    await ctx.db
+      .update(s.events)
+      .set({ status: "scheduled", notes })
+      .where(and(eq(s.events.id, ev.id), eq(s.events.crewId, ctx.crewId)));
+    return { summary: `Restored ${ev.title} (undo cancel)` };
+  },
+});

@@ -314,6 +314,8 @@ export const activity = sqliteTable(
     undoneByActivityId: text("undone_by_activity_id"),
     /** Client-supplied key for safe retries; same key = same result, no second write. */
     idempotencyKey: text("idempotency_key"),
+    /** What the command returned, replayed for a retry with the same idempotency key. */
+    result: text("result", { mode: "json" }).$type<unknown>(),
     createdAt: createdAt(),
   },
   (t) => [

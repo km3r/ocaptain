@@ -1,0 +1,183 @@
+/** What an agent polls: the attention brief, the activity log, and paste-ready chat text. */
+import { and, asc, desc, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { computeAttention, type AttentionItem } from "@/domain/attention";
+import { buildUpdateText } from "@/domain/chatUpdate";
+import { computeCoverage } from "@/domain/coverage";
+import { getFormat } from "@/domain/formats";
+import { formatWhen } from "@/domain/time";
+import * as s from "@/db/schema";
+import { CommandError, defineRead, type RunContext } from "./core";
+import { eventDetailById } from "./events";
+import { eventId } from "./schemas";
+import { loadEventBundles, snapshot } from "./views";
+
+const DAY = 86_400_000;
+/** Past events stay relevant for unpaid shares and unfinalised charges this long. */
+const LOOKBACK_DAYS = 60;
+
+export interface AttentionView extends AttentionItem {
+  /** Crew-local time of the event, e.g. "Thu 12/3 · 7:00 pm". */
+  when: string;
+}
+
+export const getAttention = defineRead({
+  name: "get_attention",
+  title: "What needs attention",
+  description:
+    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares, unfinalised charges. Each item names the event and the tools that resolve it. Built for polling every few hours.",
+  scope: "read",
+  input: z.object({ horizonDays: z.number().int().min(1).max(60).default(10) }),
+  async run(ctx, input): Promise<{ generatedAt: string; items: AttentionView[] }> {
+    const bundles = await loadEventBundles(ctx.db, ctx.crewId, {
+      from: new Date(ctx.now.getTime() - LOOKBACK_DAYS * DAY),
+      to: new Date(ctx.now.getTime() + input.horizonDays * DAY),
+    });
+    const names = new Map<string, string>();
+    for (const b of bundles)
+      for (const sh of b.charges.flatMap((c) => c.shares)) names.set(sh.personId, b.nameOf(sh.personId));
+    const items = computeAttention(ctx.now, bundles.map(snapshot), {
+      horizonDays: input.horizonDays,
+      names: (id) => names.get(id) ?? "someone",
+    });
+    const when = new Map(bundles.map((b) => [b.ev.id, b.ev.startsAt]));
+    return {
+      generatedAt: ctx.now.toISOString(),
+      items: items.map((i) => {
+        const at = when.get(i.eventId);
+        return { ...i, when: at ? formatWhen(at, ctx.crew.timezone) : "" };
+      }),
+    };
+  },
+});
+
+export interface ActivityView {
+  id: string;
+  at: string;
+  /** "Maya", "Maya via Claude", "Diego (player link)", "ocaptain". */
+  actor: string;
+  actorKind: s.ActorKind;
+  command: string;
+  summary: string;
+  undoable: boolean;
+  undoneAt: string | null;
+}
+
+/**
+ * Activity is ordered by SQLite's rowid, which follows insertion order even
+ * when two entries share a millisecond. Rows are never deleted on their own,
+ * so rowids aren't reused. The cursor is that rowid, opaque to callers.
+ */
+const seq = sql<number>`${s.activity}.rowid`;
+type ActivityRow = typeof s.activity.$inferSelect & { seq: number };
+
+function decodeCursor(c: string): number {
+  if (!/^\d+$/.test(c))
+    throw new CommandError("invalid_input", "Bad cursor. Pass the `cursor` from a previous list_activity.");
+  return Number(c);
+}
+
+async function actorLabeler(ctx: RunContext, rows: ActivityRow[]) {
+  const personIds = [...new Set(rows.flatMap((r) => (r.actorPersonId ? [r.actorPersonId] : [])))];
+  const people = personIds.length
+    ? await ctx.db
+        .select({ id: s.people.id, name: s.people.name })
+        .from(s.people)
+        .where(inArray(s.people.id, personIds))
+    : [];
+  const userIds = [...new Set(rows.flatMap((r) => (r.actorUserId ? [r.actorUserId] : [])))];
+  const userNames = await organizerNames(ctx, userIds);
+  return (r: typeof s.activity.$inferSelect) => {
+    const user = (r.actorUserId && userNames.get(r.actorUserId)) || "An organizer";
+    switch (r.actorKind) {
+      case "user":
+        return user;
+      case "agent":
+        return `${user} via ${r.clientName ?? "an agent"}`;
+      case "player":
+        return `${people.find((p) => p.id === r.actorPersonId)?.name ?? "A player"} (player link)`;
+      case "system":
+        return "ocaptain";
+    }
+  };
+}
+
+/** Organizer display names. Replaced by a users lookup once auth lands. */
+let organizerNames: (ctx: RunContext, ids: string[]) => Promise<Map<string, string>> = async () => new Map();
+export function setOrganizerNameLookup(fn: typeof organizerNames) {
+  organizerNames = fn;
+}
+
+export const listActivity = defineRead({
+  name: "list_activity",
+  title: "Recent activity",
+  description:
+    "What changed and who did it (people and agents). Without `since`: the latest entries, newest first. With `since` (a cursor from a previous call): entries after it, oldest first, so a poller can catch up page by page while hasMore is true.",
+  scope: "read",
+  input: z.object({
+    since: z.string().optional().describe("Cursor from a previous list_activity"),
+    limit: z.number().int().min(1).max(200).default(30),
+  }),
+  async run(ctx, input): Promise<{ entries: ActivityView[]; cursor: string | null; hasMore: boolean }> {
+    const a = s.activity;
+    const base = ctx.db.select({ ...getTableColumns(a), seq }).from(a);
+    const rows0: ActivityRow[] = input.since
+      ? await base
+          .where(and(eq(a.crewId, ctx.crewId), gt(seq, decodeCursor(input.since))))
+          .orderBy(asc(seq))
+          .limit(input.limit + 1)
+      : await base
+          .where(eq(a.crewId, ctx.crewId))
+          .orderBy(desc(seq))
+          .limit(input.limit + 1);
+    let rows = rows0;
+    const hasMore = rows.length > input.limit;
+    rows = rows.slice(0, input.limit);
+    const label = await actorLabeler(ctx, rows);
+    const newest = input.since ? rows.at(-1) : rows[0];
+    return {
+      entries: rows.map((r) => ({
+        id: r.id,
+        at: r.createdAt.toISOString(),
+        actor: label(r),
+        actorKind: r.actorKind,
+        command: r.command,
+        summary: r.summary,
+        undoable: r.undo !== null && r.undoneAt === null,
+        undoneAt: r.undoneAt?.toISOString() ?? null,
+      })),
+      cursor: newest ? String(newest.seq) : (input.since ?? null),
+      hasMore: input.since ? hasMore : false,
+    };
+  },
+});
+
+export const draftChatUpdate = defineRead({
+  name: "draft_chat_update",
+  title: "Draft a chat update",
+  description:
+    "Paste-ready text for the event's group chat (who's in, maybes, what positions are needed) plus the chat link and label. ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
+  scope: "read",
+  input: z.object({ eventId }),
+  async run(ctx, input): Promise<{ eventId: string; text: string; chat: { url: string; label: string } | null }> {
+    const d = await eventDetailById(ctx, input.eventId);
+    const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [d.id], includeCancelled: true });
+    const format = getFormat(d.format);
+    const snap = b ? snapshot(b) : null;
+    const coverage =
+      snap && format.onCourt > 0 ? computeCoverage(format, snap.attendees, d.coverage?.system ?? "standard") : null;
+    const where = [d.venue?.name, d.court].filter(Boolean).join(" ") || undefined;
+    const text =
+      d.status === "cancelled"
+        ? `CANCELLED: ${d.when} · ${d.title}${where ? ` @ ${where}` : ""}`
+        : buildUpdateText({
+            when: d.when,
+            title: d.title,
+            where,
+            inNames: d.rsvps.filter((r) => r.status === "in").map((r) => r.name),
+            maybeNames: d.rsvps.filter((r) => r.status === "maybe").map((r) => r.name),
+            coverage,
+          });
+    return { eventId: d.id, text, chat: d.chat };
+  },
+});
