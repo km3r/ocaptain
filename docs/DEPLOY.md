@@ -51,7 +51,7 @@ With the GitHub CLI, from this folder: `gh secret set VERCEL_TOKEN --env product
 
 ## 4. Deploy
 
-Push to `main` (or re-run the workflow). The `deploy` job in `.github/workflows/ci.yml`:
+Push to `main`, or redeploy by hand: Actions → CI → Run workflow (on `main`). The `deploy` job in `.github/workflows/ci.yml`:
 
 1. checks the settings above are present;
 2. builds with the Vercel CLI (pinned), using the project's production settings;

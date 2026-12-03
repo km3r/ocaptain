@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual redeploy of main (Actions → CI → Run workflow).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,7 +46,7 @@ jobs:
   deploy:
     needs: check
     # Skipped until the repository variable PRODUCTION_URL is set (docs/DEPLOY.md step 3).
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_URL != ''
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.PRODUCTION_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
