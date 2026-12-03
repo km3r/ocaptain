@@ -118,6 +118,42 @@ export async function resolveVenue(db: Queryable, crewId: string, ref: string) {
  * Bump an event's version, enforcing `expectedVersion` when given.
  * Returns the new version. Every command that changes an event calls this.
  */
+/**
+ * Optimistic concurrency for people and series (as bumpEventVersion is for
+ * events): check the version the caller read, then bump it in the same
+ * guarded update. Two co-captains editing the same thing: the second gets a
+ * conflict instead of silently overwriting the first.
+ */
+export async function bumpRowVersion(
+  db: Queryable,
+  table: typeof s.people | typeof s.series,
+  row: { id: string; version: number },
+  what: { label: string; reread: string },
+  expectedVersion?: number,
+): Promise<number> {
+  if (expectedVersion !== undefined && expectedVersion !== row.version)
+    throw new CommandError(
+      "conflict",
+      `${what.label} changed since you opened it. Reload and try again.`,
+      { currentVersion: row.version },
+      `Version is ${row.version}, you had ${expectedVersion}. Call ${what.reread} and retry.`,
+    );
+  const next = row.version + 1;
+  const updated = await db
+    .update(table)
+    .set({ version: next })
+    .where(and(eq(table.id, row.id), eq(table.version, row.version)))
+    .returning({ v: table.version });
+  if (!updated.length)
+    throw new CommandError(
+      "conflict",
+      `${what.label} was changed by someone else just now. Reload and try again.`,
+      undefined,
+      `Call ${what.reread} and retry.`,
+    );
+  return next;
+}
+
 export async function bumpEventVersion(db: Queryable, ev: EventRow, expectedVersion?: number): Promise<number> {
   if (expectedVersion !== undefined && expectedVersion !== ev.version)
     throw new CommandError(

@@ -316,6 +316,7 @@ export async function updatePersonAction(_prev: FormState, fd: FormData): Promis
     paymentHandle: strOrNull(fd, "paymentHandle"),
     showPaymentHandle: bool(fd, "showPaymentHandle"),
     notes: strOrNull(fd, "notes"),
+    expectedVersion: int(fd, "version"),
   });
   return r.ok ? { ok: "Saved." } : { error: failMessage(r) };
 }
@@ -591,6 +592,7 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     chatLabel: strOrNull(fd, "chatLabel"),
     rsvpMode: modeOf(fd),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
+    expectedVersion: int(fd, "version"),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }

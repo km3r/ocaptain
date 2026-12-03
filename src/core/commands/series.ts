@@ -7,8 +7,18 @@ import { zonedToUtc } from "@/domain/time";
 import * as s from "@/db/schema";
 import { CommandError, defineRead, defineWrite, type RunContext } from "./core";
 import { assertUntouched, DEFAULT_DURATION_MIN } from "./events";
-import { loadEvent, loadSeries, resolvePeople, resolveVenue } from "./resolve";
-import { formatId, isoDate, localTime, optText, personRef, rsvpMode, seriesKind, url } from "./schemas";
+import { bumpRowVersion, loadEvent, loadSeries, resolvePeople, resolveVenue } from "./resolve";
+import {
+  expectedVersion,
+  formatId,
+  isoDate,
+  localTime,
+  optText,
+  personRef,
+  rsvpMode,
+  seriesKind,
+  url,
+} from "./schemas";
 import { eventSummary, loadEventBundles, personView, type EventSummary, type PersonView } from "./views";
 
 type SeriesRow = typeof s.series.$inferSelect;
@@ -26,6 +36,8 @@ export interface SeriesSummary {
   archived: boolean;
   regulars: number;
   subs: number;
+  /** Pass back as update_series's expectedVersion. */
+  version: number;
 }
 
 export interface SeriesDetail extends SeriesSummary {
@@ -56,6 +68,7 @@ async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSumm
       archived: r.archivedAt !== null,
       regulars: mine.filter((x) => x.role === "regular").length,
       subs: mine.filter((x) => x.role === "sub").length,
+      version: r.version,
     };
   });
 }
@@ -321,9 +334,12 @@ export const updateSeries = defineWrite({
     chatLabel: optText(40),
     rsvpMode: rsvpMode.nullable().optional().describe("Null = use the crew default"),
     allowTypewriter: z.boolean().optional(),
+    expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
   }),
-  async run(ctx, { seriesId, ...patch }) {
+  async run(ctx, { seriesId, expectedVersion: expected, ...patch }) {
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    const what = { label: row.name, reread: "get_series" };
+    if (expected !== undefined && expected !== row.version) await bumpRowVersion(ctx.db, s.series, row, what, expected);
     if (patch.allowTypewriter && !supportsSystem(getFormat(row.format), "typewriter"))
       throw new CommandError("invalid_input", `${getFormat(row.format).label} has no typewriter system.`);
     const changes = Object.fromEntries(
@@ -333,6 +349,7 @@ export const updateSeries = defineWrite({
     if (!keys.length)
       return { result: await seriesDetail(ctx, row.id), summary: `No changes to ${row.name}`, noop: true };
     const before = Object.fromEntries(keys.map((k) => [k, row[k]])) as SeriesPatch;
+    await bumpRowVersion(ctx.db, s.series, row, what, expected);
     await ctx.db.update(s.series).set(changes).where(eq(s.series.id, row.id));
     return {
       result: await seriesDetail(ctx, row.id),
@@ -346,6 +363,7 @@ export const updateSeries = defineWrite({
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
     if (Object.entries(after).some(([k, v]) => !sameValue(row[k as keyof SeriesPatch], v)))
       throw new CommandError("conflict", `${row.name} was edited again since. Edit it directly instead.`);
+    await bumpRowVersion(ctx.db, s.series, row, { label: row.name, reread: "get_series" });
     await ctx.db
       .update(s.series)
       .set(before as SeriesPatch)

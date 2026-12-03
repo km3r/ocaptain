@@ -138,6 +138,7 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
           <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Series settings</summary>
           <ActionForm action={updateSeriesAction} className="pb-4">
             <input type="hidden" name="seriesId" value={x.id} />
+            <input type="hidden" name="version" value={x.version} />
             <Field label="Name">
               <input name="name" required defaultValue={x.name} className={inputClass} />
             </Field>

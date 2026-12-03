@@ -64,6 +64,13 @@
       "when": 1796337457725,
       "tag": "0008_calendar_feeds",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796337681281,
+      "tag": "0009_people_series_versions",
+      "breakpoints": true
     }
   ]
 }

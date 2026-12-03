@@ -41,6 +41,8 @@ export interface PersonView {
   hasAccount: boolean;
   /** This person is the account that's asking (ADR 0011). */
   isYou: boolean;
+  /** Pass back as update_person's expectedVersion. */
+  version: number;
   /** Only with the `admin` scope. */
   contact?: { phone: string | null; paymentHandle: string | null; showPaymentHandle: boolean; notes: string | null };
 }
@@ -56,6 +58,7 @@ export function personView(p: PersonRow, ctx: Pick<RunContext, "scopes" | "actor
     hasPlayerLink: p.playerToken !== null,
     hasAccount: p.userId !== null,
     isYou: me !== null && p.userId === me,
+    version: p.version,
     ...(ctx.scopes.has("admin")
       ? {
           contact: {

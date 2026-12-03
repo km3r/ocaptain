@@ -15,7 +15,8 @@ import {
 import type { AnyCommand, CommandContext } from "./core";
 import { getCrew } from "./crew";
 import { execute, type InputOf, type OutputOf } from "./execute";
-import { getPerson, listPeople } from "./people";
+import { getPerson, listPeople, updatePerson } from "./people";
+import { updateSeries } from "./series";
 import { MAYA_USER, NOW, ROBIN_USER, setup } from "./testing";
 import { undo } from "./undo";
 
@@ -247,5 +248,36 @@ describe("transfer_ownership", () => {
   it("points a leaving owner at the handover", async () => {
     const e = await t.err(t.ctx(), removeCoCaptain, { organizer: MAYA_USER });
     expect(e.hint).toMatch(/transfer_ownership/);
+  });
+});
+
+describe("edit conflicts between co-captains", () => {
+  it("refuses a person edit made from a stale version, and bumps on every change", async () => {
+    const p = await t.ok(t.ctx(), getPerson, { person: "Diego" });
+    const first = await t.ok(robin, updatePerson, { person: p.id, nickname: "D", expectedVersion: p.version });
+    expect(first.version).toBe(p.version + 1);
+    const stale = await t.err(t.ctx(), updatePerson, { person: p.id, nickname: "Dee", expectedVersion: p.version });
+    expect(stale).toMatchObject({
+      code: "conflict",
+      message: expect.stringMatching(/Diego changed since you opened it/),
+    });
+    // Without expectedVersion it's last-write-wins, as before (agents may not pass it).
+    expect((await t.ok(t.ctx(), updatePerson, { person: p.id, nickname: "Dee" })).version).toBe(p.version + 2);
+    // A no-op save from a stale form still says so.
+    expect(
+      (await t.err(t.ctx(), updatePerson, { person: p.id, nickname: "Dee", expectedVersion: p.version })).code,
+    ).toBe("conflict");
+  });
+
+  it("does the same for series settings", async () => {
+    const league = await t.db.query.series.findFirst({ where: eq(s.series.kind, "league") });
+    const id = league?.id ?? "";
+    const v = league?.version ?? 0;
+    await t.ok(robin, updateSeries, { seriesId: id, chatLabel: "Group chat", expectedVersion: v });
+    const stale = await t.err(t.ctx(), updateSeries, { seriesId: id, name: "Renamed", expectedVersion: v });
+    expect(stale.code).toBe("conflict");
+    expect((await t.ok(t.ctx(), updateSeries, { seriesId: id, name: "Renamed", expectedVersion: v + 1 })).version).toBe(
+      v + 2,
+    );
   });
 });

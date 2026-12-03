@@ -4,8 +4,8 @@ import { z } from "zod";
 import * as s from "@/db/schema";
 import { CommandError, defineRead, defineWrite, requireScope, type RunContext } from "./core";
 import { personView, type PersonView } from "./views";
-import { crewPeople, resolvePerson, type PersonRow } from "./resolve";
-import { optText, personRef, positions } from "./schemas";
+import { bumpRowVersion, crewPeople, resolvePerson, type PersonRow } from "./resolve";
+import { expectedVersion, optText, personRef, positions } from "./schemas";
 
 /** Fields that need `admin` to set (contact details and the private coed category). */
 const ADMIN_FIELDS = ["phone", "paymentHandle", "showPaymentHandle", "notes", "lineupCategory"] as const;
@@ -118,14 +118,22 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 export const updatePerson = defineWrite({
   name: "update_person",
   title: "Edit a person",
-  description: "Change a person's name, nickname or positions (and, with admin, contact details). Null clears a field.",
+  description:
+    "Change a person's name, nickname or positions (and, with admin, contact details). Null clears a field. Pass expectedVersion (from get_person) to fail with `conflict` if someone edited them since.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
-  input: z.object({ person: personRef, name: z.string().trim().min(1).max(80).optional(), ...personFields }),
-  async run(ctx, { person, ...patch }) {
+  input: z.object({
+    person: personRef,
+    name: z.string().trim().min(1).max(80).optional(),
+    ...personFields,
+    expectedVersion: expectedVersion.describe("The person's version you read; fails with `conflict` if it changed"),
+  }),
+  async run(ctx, { person, expectedVersion: expected, ...patch }) {
     guardAdminFields(ctx, patch);
     const p = await resolvePerson(ctx.db, ctx.crewId, person);
+    const what = { label: p.name, reread: "get_person" };
+    if (expected !== undefined && expected !== p.version) await bumpRowVersion(ctx.db, s.people, p, what, expected);
     const given = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (!given.length) throw new CommandError("invalid_input", "Nothing to change. Pass at least one field.");
     // Forms send every field; only what actually differs is a change.
@@ -133,6 +141,7 @@ export const updatePerson = defineWrite({
     if (!Object.keys(changes).length)
       return { result: personView(p, ctx), summary: `No changes to ${p.name}`, noop: true };
     const before = Object.fromEntries(Object.keys(changes).map((k) => [k, p[k as Updatable]])) as PersonPatch;
+    await bumpRowVersion(ctx.db, s.people, p, what, expected);
     const [updated] = await ctx.db.update(s.people).set(changes).where(eq(s.people.id, p.id)).returning();
     if (!updated) throw new Error("update returned no row");
     return {
@@ -156,6 +165,7 @@ export const updatePerson = defineWrite({
         "conflict",
         `${p.name} was edited again since (${labels(moved.map(([k]) => k))}). Edit them directly instead.`,
       );
+    await bumpRowVersion(ctx.db, s.people, p, { label: p.name, reread: "get_person" });
     await ctx.db
       .update(s.people)
       .set(before as PersonPatch)
@@ -176,6 +186,7 @@ export const archivePerson = defineWrite({
   async run(ctx, input) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
     const was = p.archivedAt !== null;
+    if (was !== input.archived) await bumpRowVersion(ctx.db, s.people, p, { label: p.name, reread: "get_person" });
     const [updated] = await ctx.db
       .update(s.people)
       .set({ archivedAt: input.archived ? (p.archivedAt ?? ctx.now) : null })

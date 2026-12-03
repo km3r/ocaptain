@@ -43,6 +43,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
         <Card className="flex flex-col gap-3">
           <ActionForm action={updatePersonAction}>
             <input type="hidden" name="personId" value={p.id} />
+            <input type="hidden" name="version" value={p.version} />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Name">
                 <input name="name" required defaultValue={p.name} className={inputClass} />

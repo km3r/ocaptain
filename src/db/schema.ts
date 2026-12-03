@@ -420,6 +420,8 @@ export const people = sqliteTable(
     /** Nonce for the person's read-only calendar feed (src/core/player-links.ts). Null = none yet. */
     calendarToken: text("calendar_token"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    /** Bumped by edits to the person's details, so a stale form gets a conflict, not a silent overwrite. */
+    version: version(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -467,6 +469,8 @@ export const series = sqliteTable(
     /** House rule: lineups may use a single front-row-locked middle (typewriter). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    /** Bumped by edits to the series settings (update_series). */
+    version: version(),
     createdAt: createdAt(),
   },
   (t) => [index("series_crew_idx").on(t.crewId)],
