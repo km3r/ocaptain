@@ -40,14 +40,14 @@ The server checks these at start and refuses to run with a list of what's wrong 
 
 Repository → Settings → Environments → New environment `production`. Optionally add yourself as a required reviewer, so each deploy waits for a click. Then add:
 
-| Kind     | Name                                  | Value                                                                              |
-| -------- | ------------------------------------- | ---------------------------------------------------------------------------------- |
-| Secret   | `VERCEL_TOKEN`                        | vercel.com → Account Settings → Tokens (scope: your team)                          |
-| Secret   | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`  | `orgId` and `projectId` from `.vercel/project.json`                                |
-| Secret   | `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | Same as in Vercel. CI uses them only to run migrations.                            |
-| Variable | `PRODUCTION_URL`                      | Same as `BETTER_AUTH_URL`. The deploy health-checks `<PRODUCTION_URL>/api/health`. |
+| Kind     | Name                                  | Value                                                                                                                                                                                                                                     |
+| -------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Secret   | `VERCEL_TOKEN`                        | vercel.com → Account Settings → Tokens (scope: your team)                                                                                                                                                                                 |
+| Secret   | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`  | `orgId` and `projectId` from `.vercel/project.json`                                                                                                                                                                                       |
+| Secret   | `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | Same as in Vercel. CI uses them only to run migrations.                                                                                                                                                                                   |
+| Variable | `PRODUCTION_URL`                      | A **repository** variable (Settings → Secrets and variables → Actions → Variables), not on the environment. Same as `BETTER_AUTH_URL`. Deploys are skipped until it is set; then each deploy health-checks `<PRODUCTION_URL>/api/health`. |
 
-With the GitHub CLI, from this folder: `gh secret set VERCEL_TOKEN --env production` (it prompts for the value), and `gh variable set PRODUCTION_URL --env production --body https://…`.
+With the GitHub CLI, from this folder: `gh secret set VERCEL_TOKEN --env production` (it prompts for the value), and `gh variable set PRODUCTION_URL --body https://…` (repository level; set it last, since it switches deploys on).
 
 ## 4. Deploy
 
