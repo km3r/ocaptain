@@ -29,7 +29,8 @@ Today this lives across group chats, notes apps and Venmo requests. Recurring pa
 | **Agent** (e.g. Claude Duet) | Everything its organizer can, through MCP tools (§11)  | OAuth grant from an organizer, scoped and revocable  |
 
 - Player self-RSVP is **optional**, set per crew and overridable per series. When it's off, organizers record RSVPs themselves (usually copying from the group chat). **Every screen must work with player links off.**
-- Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions.
+- Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions. They're signed (`nonce.HMAC`; the DB stores only the nonce), so organizers can copy a link again without rotating it ([ADR 0008](decisions/0008-player-links.md)).
+- On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days.
 - A collector's payment handle shows on player links only if that person opted in (`showPaymentHandle`, default off).
 
 ## 3. Concepts (domain model)
@@ -163,8 +164,8 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 ## 9. Open questions
 
 1. Should waitlist auto-promote when someone drops? (MVP: manual, with a highlight.)
-2. Should player links let players set position availability per event ("can play middle tonight")? (Lean: yes, as an optional note.)
-3. Calendar export (.ics per player link)? Cheap and high value. Candidate for v1.1.
+2. ~~Should player links let players set position availability per event?~~ Yes, as the optional note on their RSVP (M4).
+3. ~~Calendar export (.ics per player link)?~~ Shipped in M4.
 
 ## 10. Milestones
 
@@ -173,7 +174,7 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 - **M1.5** ✅ MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
 - **M2** ✅ Lineups (builder, options, warnings, suggestions). Series lineup templates are deferred (TECH_DEBT).
 - **M3** ✅ Charges & paid tracking, Money page, copy-to-chat ([ADR 0003](decisions/0003-money-shares.md) addendum: re-split policy).
-- **M4** Player links (optional RSVP), settings.
+- **M4** ✅ Player links (optional self-RSVP, waitlist, calendar), crew and series settings, RSVP mode and deadline on events ([ADR 0008](decisions/0008-player-links.md)).
 - **M5** Hosting (Turso), auth hardening, PWA.
 - Each milestone ships its commands to **both** the UI and MCP (parity test, §11.7).
 
@@ -218,6 +219,8 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 **Added in M2** (scope `lineup` for writes): `get_lineup` and `suggest_lineup` (read); `upsert_lineup` (create or patch: `slots` maps spot keys to a person or null, `replaceSlots` for the whole court, `system`, `makePrimary`, `expectedVersion`), `set_primary_lineup`, and `delete_lineup` (all undoable). `get_event` lists each lineup with its checks.
 
 **Added in M3** (scope `money` for writes): `get_money_summary`, `get_charge`, `list_charges` and `draft_who_owes` (read); `add_charge`, `update_charge` and `delete_charge` (drafts; delete also works on finals nobody has paid toward); `finalize_charge`, `resplit_charge`, `mark_paid` and `unmark_paid` (consequential: preview, then confirm). All writes are undoable. Amounts are integer cents. `draft_chat_update` now adds a cost line ("Est. $16 each (court rental), Venmo @…").
+
+**Added in M4**: `get_crew` and `get_player_view` (read); `update_crew` (`admin`: name, default RSVP mode); `update_series` (`schedule`: name, chat link, RSVP mode, single-middle rule); `get_player_link` (read, needs `admin`), `issue_player_link` (create or rotate) and `revoke_player_link` (consequential, `admin`). `set_my_rsvp` exists for player links only and is not an agent tool: agents use `set_rsvps` ([ADR 0008](decisions/0008-player-links.md)).
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

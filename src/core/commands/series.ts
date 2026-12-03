@@ -295,3 +295,61 @@ export const setSeriesRoster = defineWrite({
     return { summary: `Restored ${row.name}'s previous roster` };
   },
 });
+
+type SeriesPatch = Partial<Pick<SeriesRow, "name" | "chatUrl" | "chatLabel" | "rsvpMode" | "allowTypewriter">>;
+const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
+  name: "name",
+  chatUrl: "chat link",
+  chatLabel: "chat label",
+  rsvpMode: "RSVP mode",
+  allowTypewriter: "single-middle rule",
+};
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+export const updateSeries = defineWrite({
+  name: "update_series",
+  title: "Edit a series",
+  description:
+    'Rename a series or change its chat link, RSVP mode or single-middle house rule. rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.',
+  scope: "schedule",
+  idempotent: true,
+  destructive: false,
+  input: z.object({
+    seriesId: z.string().min(1),
+    name: z.string().trim().min(1).max(80).optional(),
+    chatUrl: url.nullable().optional(),
+    chatLabel: optText(40),
+    rsvpMode: rsvpMode.nullable().optional().describe("Null = use the crew default"),
+    allowTypewriter: z.boolean().optional(),
+  }),
+  async run(ctx, { seriesId, ...patch }) {
+    const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    if (patch.allowTypewriter && !supportsSystem(getFormat(row.format), "typewriter"))
+      throw new CommandError("invalid_input", `${getFormat(row.format).label} has no typewriter system.`);
+    const changes = Object.fromEntries(
+      Object.entries(patch).filter(([k, v]) => v !== undefined && !sameValue(row[k as keyof SeriesPatch], v)),
+    ) as SeriesPatch;
+    const keys = Object.keys(changes) as (keyof SeriesPatch)[];
+    if (!keys.length)
+      return { result: await seriesDetail(ctx, row.id), summary: `No changes to ${row.name}`, noop: true };
+    const before = Object.fromEntries(keys.map((k) => [k, row[k]])) as SeriesPatch;
+    await ctx.db.update(s.series).set(changes).where(eq(s.series.id, row.id));
+    return {
+      result: await seriesDetail(ctx, row.id),
+      summary: `Updated ${changes.name ?? row.name} (${keys.map((k) => SERIES_FIELD_LABELS[k]).join(", ")})`,
+      undo: { seriesId: row.id, before, after: changes },
+    };
+  },
+  async undo(ctx, data) {
+    const patch = z.record(z.string(), z.unknown());
+    const { seriesId, before, after } = z.object({ seriesId: z.string(), before: patch, after: patch }).parse(data);
+    const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    if (Object.entries(after).some(([k, v]) => !sameValue(row[k as keyof SeriesPatch], v)))
+      throw new CommandError("conflict", `${row.name} was edited again since. Edit it directly instead.`);
+    await ctx.db
+      .update(s.series)
+      .set(before as SeriesPatch)
+      .where(and(eq(s.series.id, row.id), eq(s.series.crewId, ctx.crewId)));
+    return { summary: `Restored ${row.name}'s previous settings` };
+  },
+});

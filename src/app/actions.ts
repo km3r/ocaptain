@@ -19,7 +19,11 @@ import {
   deleteCharge,
   deleteLineup,
   finalizeCharge,
+  issuePlayerLink,
   markPaid,
+  revokePlayerLink,
+  updateCrew,
+  updateSeries,
   resplitCharge,
   unmarkPaid,
   updateCharge,
@@ -34,6 +38,7 @@ import {
 } from "@/core/commands";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { parseCents } from "@/domain/money";
+import type { RsvpMode } from "@/domain/selfRsvp";
 import type { RsvpStatus } from "@/domain/types";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
@@ -144,7 +149,10 @@ function eventFields(fd: FormData, clearable: boolean) {
   const t = (k: string) => (clearable ? strOrNull(fd, k) : str(fd, k));
   const deadlineDate = str(fd, "rsvpDeadlineDate");
   const deadlineTime = str(fd, "rsvpDeadlineTime");
+  const m = str(fd, "rsvpMode");
+  const mode: RsvpMode | undefined = m === "organizer" || m === "players" ? m : undefined;
   return {
+    rsvpMode: mode ?? (clearable && fd.has("rsvpMode") ? null : undefined),
     venue: t("venue"),
     court: t("court"),
     opponent: t("opponent"),
@@ -465,6 +473,53 @@ export async function setPaidAction(fd: FormData): Promise<void> {
   if (preview.status !== "preview") return;
   const done = await run(preview.confirmToken);
   if (!done.ok) throw new Error(failMessage(done));
+}
+
+// ── Player links and settings (M4) ───────────────────────────────────────
+
+/** Create or replace a link: preview, then confirm with the token (ConfirmForm). */
+export async function issuePlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(
+    issuePlayerLink,
+    { person: str(fd, "personId") ?? "" },
+    { confirmToken: str(fd, "confirmToken") },
+  );
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  return { ok: r.summary };
+}
+
+export async function revokePlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(
+    revokePlayerLink,
+    { person: str(fd, "personId") ?? "" },
+    { confirmToken: str(fd, "confirmToken") },
+  );
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  return { ok: r.summary };
+}
+
+const modeOf = (fd: FormData): RsvpMode | null => {
+  const m = str(fd, "rsvpMode");
+  return m === "organizer" || m === "players" ? m : null;
+};
+
+export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(updateCrew, { name: str(fd, "name"), rsvpMode: modeOf(fd) ?? undefined });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+export async function updateSeriesAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(updateSeries, {
+    seriesId: str(fd, "seriesId") ?? "",
+    name: str(fd, "name"),
+    chatUrl: strOrNull(fd, "chatUrl"),
+    chatLabel: strOrNull(fd, "chatLabel"),
+    rsvpMode: modeOf(fd),
+    ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
 // ── Activity ─────────────────────────────────────────────────────────────

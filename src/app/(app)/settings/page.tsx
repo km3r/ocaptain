@@ -1,12 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { createVenueAction, signOutAction } from "@/app/actions";
+import { createVenueAction, signOutAction, updateCrewAction } from "@/app/actions";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
-import { btn, Card, Chevron, Empty, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { listActivity, listVenues } from "@/core/commands";
+import {
+  btn,
+  Card,
+  Chevron,
+  Empty,
+  Field,
+  inputClass,
+  PageHeader,
+  SectionTitle,
+  selectClass,
+  Skeleton,
+} from "@/app/_ui/ui";
+import { getCrew, listActivity, listVenues } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
@@ -25,18 +36,47 @@ export default function Settings() {
 
 async function SettingsContent() {
   const { ctx, user, crew } = await requireCrew();
-  const [venues, activity] = await Promise.all([read(ctx, listVenues, {}), read(ctx, listActivity, { limit: 40 })]);
+  const [venues, activity, info] = await Promise.all([
+    read(ctx, listVenues, {}),
+    read(ctx, listActivity, { limit: 40 }),
+    read(ctx, getCrew, {}),
+  ]);
   return (
     <div className="flex flex-col gap-4 px-4">
-      <Card className="flex flex-col gap-1 text-sm">
-        <SectionTitle>{crew.name}</SectionTitle>
+      <Card aria-labelledby="crew" className="flex flex-col gap-3 text-sm">
+        <SectionTitle id="crew" aside={`you're the ${crew.role}`}>
+          Crew
+        </SectionTitle>
+        <ActionForm action={updateCrewAction}>
+          <Field label="Name">
+            <input name="name" required defaultValue={info.name} className={inputClass} />
+          </Field>
+          <Field
+            label="Who answers RSVPs by default"
+            hint="Series and events can override this. Organizers can always set anyone's RSVP."
+          >
+            <select name="rsvpMode" defaultValue={info.rsvpMode} className={selectClass}>
+              <option value="organizer">Organizers record RSVPs</option>
+              <option value="players">Players answer on their links</option>
+            </select>
+          </Field>
+          <SubmitButton className={btn.secondary}>Save crew settings</SubmitButton>
+        </ActionForm>
         <p className="text-ink-2">
-          Times in {crew.timezone.replaceAll("_", " ")} · you&apos;re the {crew.role}
+          Times in {info.timezone.replaceAll("_", " ")} · {info.currency} · {info.playerLinks} of {info.people} people
+          have a player link (manage on each{" "}
+          <Link href="/people" className="underline underline-offset-4">
+            person
+          </Link>
+          ).
         </p>
         <p className="text-ink-2">
+          Organizers: {info.organizers.map((o) => `${o.name}${o.role === "owner" ? " (owner)" : ""}`).join(", ")}
+        </p>
+        <p className="border-t border-line pt-3 text-ink-2">
           Signed in as {user.name} ({user.email})
         </p>
-        <form action={signOutAction} className="mt-2">
+        <form action={signOutAction}>
           <button className={btn.secondary}>Sign out</button>
         </form>
       </Card>

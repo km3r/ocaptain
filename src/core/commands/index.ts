@@ -1,11 +1,13 @@
 export * from "./core";
 export { execute, type ExecuteOptions, type ExecuteResult, type CommandFailure } from "./execute";
-export { allCommands, getCommand } from "./registry";
+export { allCommands, getCommand, playerOnlyCommands } from "./registry";
+export * from "./crew";
 export * from "./events";
 export * from "./feed";
 export * from "./lineups";
 export * from "./money";
 export * from "./people";
+export * from "./players";
 export * from "./rsvps";
 export * from "./series";
 export * from "./undo";

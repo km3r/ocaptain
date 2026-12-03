@@ -7,7 +7,7 @@ Lineups, RSVPs and costs for a volleyball crew that plays everywhere: weekly lea
 - **Who still owes?** Split a cost, then track who's paid.
 - **Which chat is this in?** Every event links to its group chat, and "Copy update" writes the message for you.
 
-Status: **M3**. Organizers sign in and run events, series, people, RSVPs, lineups (tap-to-place court, options, rotations, single middle, checks) and money (split costs, lock shares, tick off who's paid, copy "who owes" for the chat). Agents such as Claude can do the same through the MCP server at `/mcp`: connect one in Settings → Agents. Every action goes through one command layer, so people and agents follow the same rules. See [docs/DESIGN.md](docs/DESIGN.md) and the milestones there.
+Status: **M4**. Organizers sign in and run events, series, people, RSVPs, lineups (tap-to-place court, options, rotations, single middle, checks) and money (split costs, lock shares, tick off who's paid, copy "who owes" for the chat). Optional player links give each person a private page with their games, what they owe and a calendar feed, and let them answer for themselves where the crew, series or event allows it. Agents such as Claude can do the same through the MCP server at `/mcp`: connect one in Settings → Agents. Every action goes through one command layer, so people and agents follow the same rules. See [docs/DESIGN.md](docs/DESIGN.md) and the milestones there.
 
 ## Getting started
 

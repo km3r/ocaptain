@@ -52,6 +52,13 @@ const samples = (): Record<string, unknown> => ({
   update_person: { person: "Diego", nickname: "D" },
   archive_person: { person: "Jess" },
   create_venue: { name: "Bayside" },
+  get_crew: {},
+  get_player_view: { person: "Jordan" },
+  get_player_link: {},
+  update_series: { seriesId: "__league__", rsvpMode: "players" },
+  update_crew: { rsvpMode: "players" },
+  issue_player_link: { person: "Omar" },
+  revoke_player_link: { person: "Jordan" },
   undo: { activityId: "__last__" },
 });
 
@@ -137,7 +144,14 @@ describe("privacy and output shape", () => {
   const SECRETS = ["Zelle priya@example.com"];
   const OPTED_IN = "Venmo @maya-sets";
   const money = new Set(commands.filter((c) => c.scope === "money").map((c) => c.name));
-  for (const n of ["get_money_summary", "get_charge", "list_charges", "draft_who_owes", "draft_chat_update"])
+  for (const n of [
+    "get_money_summary",
+    "get_charge",
+    "list_charges",
+    "draft_who_owes",
+    "draft_chat_update",
+    "get_player_view",
+  ])
     money.add(n);
 
   it.each(commands.map((c) => [c.name, c] as const))(

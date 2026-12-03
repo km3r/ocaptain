@@ -70,6 +70,25 @@ describe("tool list", () => {
   });
 });
 
+describe("player links over MCP", () => {
+  it("an admin agent previews, confirms and reads a link; player-only tools stay hidden", async () => {
+    const client = await connect(t.agent(["read", "rsvp", "schedule", "admin"]));
+    const { tools } = await client.listTools();
+    expect(tools.map((x) => x.name)).not.toContain("set_my_rsvp");
+    const preview = (await call(client, "issue_player_link", { person: "Omar" })).structuredContent as {
+      status: string;
+      summary: string;
+      confirmToken: string;
+    };
+    expect(preview).toMatchObject({ status: "preview", summary: "Create a player link for Omar." });
+    done(await call(client, "issue_player_link", { person: "Omar", confirmToken: preview.confirmToken }));
+    const r = done(await call(client, "get_player_link", { person: "Omar" }));
+    expect(JSON.stringify(r.result)).toMatch(/\/p\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{22}/);
+    const view = done(await call(client, "get_player_view", { person: "Omar" }));
+    expect(view.result).toMatchObject({ person: { name: "Omar" } });
+  });
+});
+
 describe("calls", () => {
   it("reads return structured results", async () => {
     const client = await connect(t.agent(["read"]));

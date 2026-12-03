@@ -3,13 +3,14 @@ import { createDb, type Db } from "@/db/client";
 import { migrateDb } from "@/db/migrate";
 import * as s from "@/db/schema";
 import { seedDemo } from "@/db/seed";
-import { ALL_SCOPES, type Actor, type AnyCommand, type CommandContext, type Scope } from "./core";
+import { ALL_SCOPES, PLAYER_SCOPES, type Actor, type AnyCommand, type CommandContext, type Scope } from "./core";
 import { execute, type ExecuteOptions, type ExecuteResult, type InputOf, type OutputOf } from "./execute";
 
 /** A Wednesday in Chicago; the seeded "Week 4 vs Net Results" is tomorrow at 7pm. */
 export const NOW = new Date("2026-12-02T18:00:00Z");
 export const SECRET = "test-confirm-secret-test-confirm-secret";
 export const MAYA_USER = "user-maya";
+export const LINK_SECRET = "test-player-link-secret-test-player-link";
 
 export async function setup() {
   const db: Db = createDb(":memory:");
@@ -24,6 +25,7 @@ export async function setup() {
     scopes: ALL_SCOPES,
     now: NOW,
     confirmSecret: SECRET,
+    playerLinkSecret: LINK_SECRET,
     ...over,
   });
   const agent = (scopes: Scope[], over: Partial<CommandContext> = {}) =>
@@ -32,6 +34,10 @@ export async function setup() {
       scopes: new Set(scopes),
       ...over,
     });
+
+  /** What a player link runs as (see src/lib/player.ts). */
+  const player = (personId: string, over: Partial<CommandContext> = {}) =>
+    ctx({ actor: { kind: "player", personId }, scopes: PLAYER_SCOPES, ...over });
 
   /** Run and assert success; returns the result. */
   async function ok<C extends AnyCommand>(
@@ -55,5 +61,5 @@ export async function setup() {
 
   const activityRows = () => db.select().from(s.activity);
 
-  return { db, seeded, ctx, agent, ok, err, activityRows };
+  return { db, seeded, ctx, agent, player, ok, err, activityRows };
 }

@@ -75,15 +75,10 @@ describe("set_rsvps", () => {
     );
   });
 
-  it("lets a player set only their own RSVP", async () => {
-    const player = t.ctx({ actor: { kind: "player", personId: t.seeded.people.ren } });
-    await t.ok(player, setRsvps, { eventId: thu(), rsvps: [{ person: t.seeded.people.ren, status: "in" }] });
-    expect((await t.ok(t.ctx(), getEvent, { eventId: thu() })).rsvps.find((r) => r.name === "Ren")?.setBy).toBe(
-      "player",
-    );
-    expect((await t.err(player, setRsvps, { eventId: thu(), rsvps: [{ person: "Sam", status: "out" }] })).code).toBe(
-      "forbidden",
-    );
+  it("refuses player links: they answer with set_my_rsvp", async () => {
+    const player = t.player(t.seeded.people.ren);
+    const r = await t.err(player, setRsvps, { eventId: thu(), rsvps: [{ person: t.seeded.people.ren, status: "in" }] });
+    expect(r.code).toBe("forbidden");
   });
 
   it("undo restores previous statuses, and refuses once they've moved on", async () => {

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { archivePersonAction, updatePersonAction } from "@/app/actions";
+import { archivePersonAction, issuePlayerLinkAction, revokePlayerLinkAction, updatePersonAction } from "@/app/actions";
+import { ConfirmForm } from "@/app/_ui/ConfirmForm";
+import { CopyText } from "@/app/_ui/CopyText";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
 import { btn, Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getPerson } from "@/core/commands";
+import { getCrew, getPerson, getPlayerLink, type PersonView } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
@@ -65,6 +67,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
             <SubmitButton>Save</SubmitButton>
           </ActionForm>
         </Card>
+        {!p.archived && <PlayerLinkCard p={p} />}
         <form action={archivePersonAction} className="px-1">
           <input type="hidden" name="personId" value={p.id} />
           <input type="hidden" name="archived" value={p.archived ? "false" : "true"} />
@@ -75,5 +78,73 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
         </form>
       </div>
     </>
+  );
+}
+
+/** Player link (DESIGN §4): optional; every screen works without one. */
+async function PlayerLinkCard({ p }: { p: PersonView }) {
+  const { ctx } = await requireCrew();
+  const [crew, link] = await Promise.all([
+    read(ctx, getCrew, {}),
+    p.hasPlayerLink ? read(ctx, getPlayerLink, { person: p.id }) : null,
+  ]);
+  const url = link?.links[0]?.url;
+  const answers =
+    crew.rsvpMode === "players"
+      ? `${p.name} can answer for any event unless a series or event says organizers record RSVPs.`
+      : `${p.name} can answer only where a series or event is set to “players answer on their links”. Elsewhere it shows what you’ve recorded.`;
+  return (
+    <Card aria-labelledby="player-link" className="flex flex-col gap-3">
+      <SectionTitle id="player-link" aside={url ? "On" : "Off"}>
+        Player link
+      </SectionTitle>
+      <p className="text-sm text-ink-2">
+        A private page with {p.name}’s games and what they owe. No login. {answers}
+      </p>
+      {url ? (
+        <>
+          <CopyText text={url} label={`${p.name}’s player link`} copyLabel="Copy link" rows={3} />
+          <p className="text-sm">
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-accent underline-offset-4 hover:underline"
+            >
+              See what {p.name} sees
+            </a>
+            <span className="text-muted"> · send it only to {p.name}; anyone with it can answer for them.</span>
+          </p>
+          <details className="flex flex-col gap-3 border-t border-line pt-2">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
+              Replace or turn off
+            </summary>
+            <div className="flex flex-col gap-3">
+              <ConfirmForm
+                action={issuePlayerLinkAction}
+                hidden={{ personId: p.id }}
+                startLabel="Replace link…"
+                confirmLabel="Replace link"
+                note="Send them the new one; ocaptain won’t message anyone."
+              />
+              <ConfirmForm
+                action={revokePlayerLinkAction}
+                hidden={{ personId: p.id }}
+                startLabel="Turn off link…"
+                confirmLabel="Turn off link"
+                tone="warn"
+              />
+            </div>
+          </details>
+        </>
+      ) : (
+        <ConfirmForm
+          action={issuePlayerLinkAction}
+          hidden={{ personId: p.id }}
+          startLabel="Create player link…"
+          confirmLabel="Create link"
+        />
+      )}
+    </Card>
   );
 }

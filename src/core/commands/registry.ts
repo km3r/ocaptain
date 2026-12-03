@@ -3,6 +3,7 @@
  * and the parity test checks it, so a command added here is an agent tool.
  */
 import type { AnyCommand } from "./core";
+import { getCrew, updateCrew } from "./crew";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
 import { draftChatUpdate, getAttention, listActivity } from "./feed";
 import {
@@ -20,8 +21,9 @@ import {
 } from "./money";
 import { deleteLineup, getLineup, setPrimaryLineup, suggestLineupCommand, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
+import { getPlayerLink, getPlayerView, issuePlayerLink, revokePlayerLink, setMyRsvp } from "./players";
 import { setRsvps } from "./rsvps";
-import { createSeries, getSeries, listSeries, setSeriesRoster } from "./series";
+import { createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
 import { undo } from "./undo";
 import { createVenue, listVenues } from "./venues";
 
@@ -45,6 +47,9 @@ const list = (): readonly AnyCommand[] => [
   getCharge,
   listCharges,
   draftWhoOwes,
+  getCrew,
+  getPlayerView,
+  getPlayerLink,
   // writes
   setRsvps,
   createEvent,
@@ -66,10 +71,21 @@ const list = (): readonly AnyCommand[] => [
   resplitCharge,
   markPaid,
   unmarkPaid,
+  updateSeries,
+  updateCrew,
+  issuePlayerLink,
+  revokePlayerLink,
   undo,
 ];
 
+/**
+ * Commands only a player link runs. Not MCP tools: agents act for an
+ * organizer and use set_rsvps. Still looked up by name (for undo).
+ */
+const playerOnly = (): readonly AnyCommand[] => [setMyRsvp];
+
 let all: readonly AnyCommand[] | undefined;
+let players: readonly AnyCommand[] | undefined;
 let byName: Map<string, AnyCommand> | undefined;
 
 export function allCommands(): readonly AnyCommand[] {
@@ -77,7 +93,13 @@ export function allCommands(): readonly AnyCommand[] {
   return all;
 }
 
+export function playerOnlyCommands(): readonly AnyCommand[] {
+  players ??= playerOnly();
+  return players;
+}
+
+/** Any command by name, player-only ones included. */
 export function getCommand(name: string): AnyCommand | undefined {
-  byName ??= new Map(allCommands().map((c) => [c.name, c]));
+  byName ??= new Map([...allCommands(), ...playerOnlyCommands()].map((c) => [c.name, c]));
   return byName.get(name);
 }

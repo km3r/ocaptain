@@ -9,6 +9,7 @@ import type { Position } from "@/domain/formats";
 import type { RsvpStatus } from "@/domain/types";
 import type { Db } from "./client";
 import * as s from "./schema";
+import { newLinkNonce } from "@/core/player-links";
 import { row } from "./util";
 
 type Venue = typeof s.venues.$inferSelect;
@@ -88,7 +89,8 @@ export async function seedDemo(db: Db, now = new Date()) {
         lineupCategory: p.cat ?? null,
         paymentHandle: p.handle ?? null,
         showPaymentHandle: !!p.show,
-        playerToken: crypto.randomUUID().replaceAll("-", ""),
+        // Subs Omar and Lena have no link yet, so the "no link" state shows too.
+        playerToken: p.key === "omar" || p.key === "lena" ? null : newLinkNonce(),
       })),
     )
     .returning();

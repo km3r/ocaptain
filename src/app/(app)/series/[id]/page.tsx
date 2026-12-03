@@ -1,12 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { setRosterAction } from "@/app/actions";
+import { setRosterAction, updateSeriesAction } from "@/app/actions";
 import { EventCard } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
-import { btn, Card, Empty, Field, kindLabel, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
-import { getSeries, listPeople } from "@/core/commands";
-import { FORMATS, type FormatId } from "@/domain/formats";
+import {
+  btn,
+  Card,
+  Empty,
+  Field,
+  inputClass,
+  kindLabel,
+  PageHeader,
+  SectionTitle,
+  selectClass,
+  Skeleton,
+} from "@/app/_ui/ui";
+import { getCrew, getSeries, listPeople } from "@/core/commands";
+import { FORMATS, getFormat, supportsSystem, type FormatId } from "@/domain/formats";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
@@ -23,7 +34,11 @@ export default function SeriesPage({ params }: PageProps<"/series/[id]">) {
 async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params">) {
   const { id } = await params;
   const { ctx } = await requireCrew();
-  const [x, people] = await Promise.all([read(ctx, getSeries, { seriesId: id }), read(ctx, listPeople, {})]);
+  const [x, people, crew] = await Promise.all([
+    read(ctx, getSeries, { seriesId: id }),
+    read(ctx, listPeople, {}),
+    read(ctx, getCrew, {}),
+  ]);
   const onRoster = new Set(x.roster.map((r) => r.id));
   const addable = people.filter((p) => !onRoster.has(p.id));
   const rules = [
@@ -31,7 +46,9 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
     x.venue?.name,
     x.allowTypewriter ? "single middle allowed" : null,
     x.coed ? `coed: ${x.coed.minOnCourt}+ ${x.coed.category} on court` : null,
+    (x.rsvpMode ?? crew.rsvpMode) === "players" ? "players answer on their links" : "organizers record RSVPs",
   ].filter(Boolean);
+  const typewriter = supportsSystem(getFormat(x.format as FormatId), "typewriter");
 
   return (
     <>
@@ -116,6 +133,55 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
             </ActionForm>
           )}
         </Card>
+
+        <details className="rounded-2xl border border-line bg-surface px-4 py-1">
+          <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Series settings</summary>
+          <ActionForm action={updateSeriesAction} className="pb-4">
+            <input type="hidden" name="seriesId" value={x.id} />
+            <Field label="Name">
+              <input name="name" required defaultValue={x.name} className={inputClass} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Chat link">
+                <input
+                  name="chatUrl"
+                  type="url"
+                  defaultValue={x.chat?.url ?? ""}
+                  placeholder="https://"
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Chat name">
+                <input
+                  name="chatLabel"
+                  defaultValue={x.chat?.label ?? ""}
+                  placeholder="GroupMe"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+            <Field label="Who answers RSVPs" hint="Events can override this.">
+              <select name="rsvpMode" defaultValue={x.rsvpMode ?? ""} className={selectClass}>
+                <option value="">Crew default ({crew.rsvpMode === "players" ? "players" : "organizers"})</option>
+                <option value="organizer">Organizers record RSVPs</option>
+                <option value="players">Players answer on their links</option>
+              </select>
+            </Field>
+            {typewriter && (
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="hidden" name="allowTypewriterShown" value="1" />
+                <input
+                  type="checkbox"
+                  name="allowTypewriter"
+                  defaultChecked={x.allowTypewriter}
+                  className="h-5 w-5 accent-accent"
+                />
+                Allow a single middle (typewriter) in lineups
+              </label>
+            )}
+            <SubmitButton className={btn.secondary}>Save series settings</SubmitButton>
+          </ActionForm>
+        </details>
 
         <SectionTitle>Upcoming</SectionTitle>
         <div className="flex flex-col gap-3">

@@ -1,8 +1,10 @@
 /** Fields shared by the new-event and edit-event forms. */
 import type { EventDetail, VenueView } from "@/core/commands";
+import { localDate, localTime } from "@/domain/time";
 import { Field, inputClass, selectClass } from "./ui";
 
-export function EventFields({ venues, e }: { venues: VenueView[]; e?: EventDetail }) {
+export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: EventDetail; timeZone: string }) {
+  const deadline = e?.rsvpDeadline ? new Date(e.rsvpDeadline) : null;
   const duration = e?.endsAt ? Math.round((Date.parse(e.endsAt) - Date.parse(e.startsAt)) / 60_000) : 120;
   return (
     <>
@@ -72,6 +74,36 @@ export function EventFields({ venues, e }: { venues: VenueView[]; e?: EventDetai
           className={inputClass}
         />
       </Field>
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-1 text-sm font-semibold">RSVPs</legend>
+        <Field label="Who answers" hint="Players answer on their own links; organizers can always set anyone.">
+          <select name="rsvpMode" defaultValue={e?.rsvpModeOverride ?? ""} className={selectClass}>
+            <option value="">
+              Same as the series or crew{e ? ` (${e.rsvpMode === "players" ? "players" : "organizers"})` : ""}
+            </option>
+            <option value="organizer">Organizers record RSVPs</option>
+            <option value="players">Players answer on their links</option>
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="RSVPs close" hint="Players can't change after.">
+            <input
+              name="rsvpDeadlineDate"
+              type="date"
+              defaultValue={deadline ? localDate(deadline, timeZone) : ""}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="At">
+            <input
+              name="rsvpDeadlineTime"
+              type="time"
+              defaultValue={deadline ? localTime(deadline, timeZone) : "18:00"}
+              className={inputClass}
+            />
+          </Field>
+        </div>
+      </fieldset>
       <Field label="Notes">
         <textarea name="notes" rows={3} defaultValue={e?.notes ?? ""} className={`${inputClass} py-2`} />
       </Field>

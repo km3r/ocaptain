@@ -4,11 +4,15 @@
  * already has crews unless --reset is given (which deletes the local file DB).
  */
 import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { eq } from "drizzle-orm";
+import { playerLinkSecret, playerLinkUrl } from "../src/core/player-links";
 import { createDb } from "../src/db/client";
 import { migrateDb } from "../src/db/migrate";
-import { crews } from "../src/db/schema";
+import { crews, people } from "../src/db/schema";
 import { DEMO_LOGIN, seedDemo, seedDemoOrganizer } from "../src/db/seed";
 
+// Same env as `next dev`, so the printed player link works there.
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 const url = process.env.DATABASE_URL ?? "file:./data/dev.db";
 const reset = process.argv.includes("--reset");
 
@@ -31,3 +35,6 @@ const out = await seedDemo(db);
 await seedDemoOrganizer(db, out.crewId);
 console.log(`Seeded crew ${out.crewId} into ${path}`);
 console.log(`Sign in as ${DEMO_LOGIN.email} (password in src/db/seed.ts, DEMO_LOGIN).`);
+const jordan = await db.query.people.findFirst({ where: eq(people.id, out.people.jordan) });
+if (jordan?.playerToken && process.env.PLAYER_LINK_SECRET)
+  console.log(`Jordan's player link: ${playerLinkUrl(playerLinkSecret(), jordan.playerToken)}`);

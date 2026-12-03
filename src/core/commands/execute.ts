@@ -98,6 +98,8 @@ async function run(
   rawInput: unknown,
   opts: ExecuteOptions,
 ): Promise<ExecuteResult<unknown>> {
+  if (ctx.actor.kind === "player" && !cmd.forPlayers)
+    throw new CommandError("forbidden", "A player link can't do that. Ask an organizer.");
   requireScope(ctx, cmd.scope, cmd.name);
   const parsed = cmd.input.safeParse(rawInput);
   if (!parsed.success)
@@ -114,6 +116,7 @@ async function run(
     scopes: ctx.scopes,
     now,
     ...(activityId ? { activityId } : {}),
+    ...(ctx.playerLinkSecret ? { playerLinkSecret: ctx.playerLinkSecret } : {}),
   });
 
   if (cmd.kind === "read") return { ok: true, status: "done", result: await cmd.run(rctx(ctx.db), input) };

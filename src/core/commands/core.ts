@@ -18,6 +18,8 @@ export const SCOPES = ["read", "rsvp", "lineup", "schedule", "money", "admin"] a
 export type Scope = (typeof SCOPES)[number];
 /** What an organizer gets in the UI. */
 export const ALL_SCOPES: ReadonlySet<Scope> = new Set(SCOPES);
+/** What a player link can do, at most; commands must also be marked `forPlayers`. */
+export const PLAYER_SCOPES: ReadonlySet<Scope> = new Set(["read", "rsvp"]);
 /** Default grant for a newly connected agent (DESIGN §11.2). */
 export const DEFAULT_AGENT_SCOPES: readonly Scope[] = ["read", "rsvp", "lineup", "schedule"];
 
@@ -56,6 +58,8 @@ export interface CommandContext {
   now?: Date;
   /** HMAC secret for confirm tokens; defaults to env CONFIRM_SECRET. */
   confirmSecret?: string;
+  /** HMAC secret for player links; defaults to env PLAYER_LINK_SECRET. */
+  playerLinkSecret?: string;
 }
 
 /** What a handler receives: the crew row is loaded and `db` may be a transaction. */
@@ -68,6 +72,8 @@ export interface RunContext {
   now: Date;
   /** Writes only: the id the activity row will get, so a command can reference its own entry. */
   activityId?: string;
+  /** Passed through from CommandContext; read it with playerLinkSecret(). */
+  playerLinkSecret?: string;
 }
 
 export const ERROR_CODES = [
@@ -137,6 +143,11 @@ interface Base<I extends z.ZodType> {
   description: string;
   scope: Scope;
   input: I;
+  /**
+   * A player may run this through their link (actor kind "player").
+   * Every other command refuses players, whatever their scopes.
+   */
+  forPlayers?: boolean;
 }
 
 export interface ReadCommand<I extends z.ZodType = z.ZodType, O = unknown> extends Base<I> {

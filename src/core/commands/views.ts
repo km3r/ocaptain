@@ -20,6 +20,7 @@ import {
 } from "@/domain/formats";
 import { checkLineup, describeWarning, type Assignments } from "@/domain/lineup";
 import { summarizeShares, formatCents } from "@/domain/money";
+import { resolveRsvpMode } from "@/domain/selfRsvp";
 import { formatWhen, localDate, localTime } from "@/domain/time";
 import type { EventSnapshot } from "@/domain/attention";
 import { RSVP_STATUSES, type Attendee, type RsvpStatus } from "@/domain/types";
@@ -342,7 +343,10 @@ export interface EventDetail extends EventSummary {
   chatOverride: { url: string | null; label: string | null };
   notes: string | null;
   rsvpDeadline: string | null;
+  /** Resolved: event, then series, then crew. */
   rsvpMode: s.RsvpMode;
+  /** The event's own setting (null = inherits), for edit forms. */
+  rsvpModeOverride: s.RsvpMode | null;
   venueAddress: string | null;
   mapUrl: string | null;
   /** Grouped in status order; "invited" includes roster regulars not yet asked (`setBy` organizer). */
@@ -381,7 +385,8 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     chatOverride: { url: ev.chatUrl, label: ev.chatLabel },
     notes: ev.notes,
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
-    rsvpMode: ev.rsvpMode ?? series?.rsvpMode ?? crew.rsvpMode,
+    rsvpMode: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode),
+    rsvpModeOverride: ev.rsvpMode,
     venueAddress: b.venue?.address ?? null,
     mapUrl: b.venue?.mapUrl ?? null,
     rsvps,

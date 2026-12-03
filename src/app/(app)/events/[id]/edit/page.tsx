@@ -21,7 +21,7 @@ export default function EditEvent({ params }: PageProps<"/events/[id]/edit">) {
 
 async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">, "params">) {
   const { id } = await params;
-  const { ctx } = await requireCrew();
+  const { ctx, crew } = await requireCrew();
   const [e, venues] = await Promise.all([read(ctx, getEvent, { eventId: id }), read(ctx, listVenues, {})]);
   return (
     <>
@@ -33,7 +33,7 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
           <Field label="Title">
             <input name="title" required defaultValue={e.title} className={inputClass} />
           </Field>
-          <EventFields venues={venues} e={e} />
+          <EventFields venues={venues} e={e} timeZone={crew.timezone} />
           <SubmitButton>Save changes</SubmitButton>
         </ActionForm>
         {e.status === "scheduled" && (

@@ -8,11 +8,14 @@ export function CopyText({
   chat = null,
   label = "Update text",
   copyLabel = "Copy update",
+  rows,
 }: {
   text: string;
   chat?: { url: string; label: string } | null;
   label?: string;
   copyLabel?: string;
+  /** Visible lines; defaults to the text's own line count. */
+  rows?: number;
 }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -20,7 +23,7 @@ export function CopyText({
       <textarea
         readOnly
         value={text}
-        rows={Math.min(8, text.split("\n").length + 1)}
+        rows={rows ?? Math.min(8, text.split("\n").length + 1)}
         aria-label={label}
         className="w-full resize-none rounded-xl border border-line bg-ground p-3 font-mono text-[13px] leading-relaxed"
         onFocus={(e) => e.currentTarget.select()}

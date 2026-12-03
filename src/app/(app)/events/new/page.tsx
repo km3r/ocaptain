@@ -24,7 +24,7 @@ export default function NewEvent({ searchParams }: PageProps<"/events/new">) {
 }
 
 async function NewEventForm({ searchParams }: Pick<PageProps<"/events/new">, "searchParams">) {
-  const { ctx } = await requireCrew();
+  const { ctx, crew } = await requireCrew();
   const preselect = (await searchParams).series;
   const [series, venues] = await Promise.all([read(ctx, listSeries, {}), read(ctx, listVenues, {})]);
   return (
@@ -64,7 +64,7 @@ async function NewEventForm({ searchParams }: Pick<PageProps<"/events/new">, "se
           </select>
         </Field>
       </div>
-      <EventFields venues={venues} />
+      <EventFields venues={venues} timeZone={crew.timezone} />
       <SubmitButton pendingLabel="Creating…">Create event</SubmitButton>
     </ActionForm>
   );
