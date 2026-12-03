@@ -27,7 +27,7 @@ export const getAttention = defineRead({
   name: "get_attention",
   title: "What needs attention",
   description:
-    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares, unfinalised charges. Each item names the event and the tools that resolve it. Built for polling every few hours.",
+    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), unfinalised charges. Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
   scope: "read",
   input: z.object({ horizonDays: z.number().int().min(1).max(60).default(10) }),
   async run(ctx, input): Promise<{ generatedAt: string; items: AttentionView[] }> {
@@ -38,25 +38,64 @@ export const getAttention = defineRead({
     const names = new Map<string, string>();
     for (const b of bundles)
       for (const sh of b.charges.flatMap((c) => c.shares)) names.set(sh.personId, b.nameOf(sh.personId));
+    const seasonFees = await seriesChargeSnapshots(ctx);
+    for (const sh of seasonFees.flatMap((c) => c.shares)) if (sh.name) names.set(sh.personId, sh.name);
     const items = computeAttention(ctx.now, bundles.map(snapshot), {
       horizonDays: input.horizonDays,
       names: (id) => names.get(id) ?? "someone",
+      seriesCharges: seasonFees,
     });
     const when = new Map(bundles.map((b) => [b.ev.id, b.ev.startsAt]));
+    const since = new Map(seasonFees.map((c) => [c.id, c.finalizedAt]));
     return {
       generatedAt: ctx.now.toISOString(),
       items: items.map((i) => {
-        const at = when.get(i.eventId);
+        const at = i.eventId ? when.get(i.eventId) : undefined;
+        const fee = !i.eventId && i.chargeId ? since.get(i.chargeId) : undefined;
         return {
           ...i,
           // The domain names the ideal tools; only offer the ones that exist yet (lineups M2, money M3).
           suggestedTools: i.suggestedTools.filter((name) => getCommand(name)),
-          when: at ? formatWhen(at, ctx.crew.timezone) : "",
+          when: at
+            ? formatWhen(at, ctx.crew.timezone)
+            : fee
+              ? `Season fee since ${fee.toLocaleDateString("en-US", { month: "numeric", day: "numeric", timeZone: ctx.crew.timezone })}`
+              : "Season fee",
         };
       }),
     };
   },
 });
+
+/** Finalized season charges (on a series) with their shares and people's names. */
+async function seriesChargeSnapshots(ctx: RunContext) {
+  const rows = await ctx.db
+    .select({ c: s.charges, seriesName: s.series.name })
+    .from(s.charges)
+    .innerJoin(s.series, eq(s.series.id, s.charges.seriesId))
+    .where(and(eq(s.charges.crewId, ctx.crewId), eq(s.charges.status, "final")));
+  if (!rows.length) return [];
+  const shares = await ctx.db
+    .select({ sh: s.chargeShares, name: s.people.name })
+    .from(s.chargeShares)
+    .innerJoin(s.people, eq(s.people.id, s.chargeShares.personId))
+    .where(
+      inArray(
+        s.chargeShares.chargeId,
+        rows.map((r) => r.c.id),
+      ),
+    );
+  return rows.map(({ c, seriesName }) => ({
+    id: c.id,
+    seriesId: c.seriesId ?? "",
+    seriesName,
+    label: c.label,
+    finalizedAt: c.finalizedAt,
+    shares: shares
+      .filter((x) => x.sh.chargeId === c.id)
+      .map((x) => ({ personId: x.sh.personId, amountCents: x.sh.amountCents, paidAt: x.sh.paidAt, name: x.name })),
+  }));
+}
 
 export interface ActivityView {
   id: string;

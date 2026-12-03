@@ -89,8 +89,8 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
             </h2>
             {attention.items.map((a) => (
               <Link
-                key={`${a.kind}:${a.eventId}:${a.chargeId ?? ""}`}
-                href={`/events/${a.eventId}`}
+                key={`${a.kind}:${a.eventId ?? a.seriesId}:${a.chargeId ?? ""}`}
+                href={a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`}
                 className="flex min-h-11 items-start gap-2.5 text-sm leading-snug hover:text-accent"
               >
                 <span

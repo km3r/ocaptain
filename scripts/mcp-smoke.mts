@@ -7,8 +7,9 @@
  *   With OAuth (registers a client, prints a URL to open, waits for the redirect):
  *     npm run mcp:smoke -- --oauth
  *
- * It lists tools, reads get_attention, sets one RSVP and undoes it, and
- * previews (never confirms) a cancel. Dev data only: refuses non-local URLs.
+ * It lists tools, reads get_attention, sets one RSVP and undoes it, previews
+ * (never confirms) a cancel and a co-captain invite, and reads the crew and a
+ * series. Dev data only: refuses non-local URLs.
  */
 import { createServer } from "node:http";
 import {
@@ -123,6 +124,13 @@ async function smoke(token: string) {
 
   show("cancel_event (preview only)", await call("cancel_event", { eventId: ev.id }));
   show("update_person contact without admin", await call("update_person", { person: "Maya", phone: "555-0100" }));
+
+  // M6+: captains, templates. Reads and previews only; nothing is confirmed.
+  show("get_crew", await call("get_crew"));
+  show("invite_co_captain (preview only; needs admin)", await call("invite_co_captain"));
+  const series = (await call("list_series")).structuredContent as { result: { id: string; name: string }[] };
+  const first = series.result[0];
+  if (first) show(`get_series ${first.name} (lineupTemplates)`, await call("get_series", { seriesId: first.id }));
 
   // --recheck N: wait N seconds (e.g. while you disconnect the agent in Settings → Agents), then call again.
   const recheck = Number(arg("--recheck") ?? 0);

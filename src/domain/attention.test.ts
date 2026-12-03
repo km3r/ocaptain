@@ -136,3 +136,29 @@ describe("computeAttention", () => {
     expect(items.map((i) => i.eventId)).toEqual(["soon", "later"]);
   });
 });
+
+describe("season fees", () => {
+  const fee = (finalizedDaysAgo: number, paid: boolean[]) => ({
+    id: "fee",
+    seriesId: "league",
+    seriesName: "Coed 6s Winter",
+    label: "Season fee",
+    finalizedAt: h(-24 * finalizedDaysAgo),
+    shares: paid.map((p, i) => ({ personId: `p${i}`, amountCents: 9000, paidAt: p ? h(-1) : null })),
+  });
+
+  it("flags unpaid season fees on the series, urgent after two weeks", () => {
+    const [recent] = computeAttention(now, [], { seriesCharges: [fee(3, [true, false])] });
+    expect(recent).toMatchObject({
+      kind: "unpaid",
+      severity: "medium",
+      eventId: null,
+      seriesId: "league",
+      chargeId: "fee",
+      title: "Coed 6s Winter season fee: 1 unpaid",
+      detail: "p1 still owes.",
+    });
+    expect(computeAttention(now, [], { seriesCharges: [fee(20, [false])] })[0]?.severity).toBe("high");
+    expect(computeAttention(now, [], { seriesCharges: [fee(20, [true, true])] })).toEqual([]);
+  });
+});

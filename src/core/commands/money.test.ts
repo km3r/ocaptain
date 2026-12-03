@@ -226,3 +226,18 @@ describe("resplit_charge", () => {
     expect((await t.err(t.ctx(), resplitCharge, { chargeId: court })).code).toBe("rejected");
   });
 });
+
+describe("season fees in get_attention", () => {
+  it("lists unpaid season fees with the series, not an event", async () => {
+    const t = await setup();
+    const { items } = await t.ok(t.ctx(), getAttention, {});
+    const fee = items.find((i) => i.seriesId && i.kind === "unpaid");
+    expect(fee).toMatchObject({
+      eventId: null,
+      title: expect.stringMatching(/unpaid$/),
+      detail: expect.stringContaining("Ben"),
+    });
+    expect(fee?.when).toMatch(/^Season fee/);
+    expect(fee?.suggestedTools).toContain("mark_paid");
+  });
+});

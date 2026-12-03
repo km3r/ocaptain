@@ -38,10 +38,22 @@ export interface EventSnapshot {
   }[];
 }
 
+/** A finalized season charge (on a series, not an event), e.g. a league fee. */
+export interface SeriesChargeSnapshot {
+  id: string;
+  seriesId: string;
+  seriesName: string;
+  label: string;
+  finalizedAt: Date | null;
+  shares: readonly ShareState[];
+}
+
 export interface AttentionItem {
   kind: AttentionKind;
   severity: Severity;
-  eventId: string;
+  /** The event it's about; null for a season charge (then seriesId is set). */
+  eventId: string | null;
+  seriesId?: string;
   chargeId?: string;
   /** One sentence a person (or a morning brief) can read as-is. */
   title: string;
@@ -57,15 +69,39 @@ const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
 export interface AttentionOptions {
   horizonDays?: number;
   names?: (personId: string) => string;
+  /** Finalized season charges, checked for unpaid shares. */
+  seriesCharges?: readonly SeriesChargeSnapshot[];
 }
+
+/** Unpaid season fees turn urgent after this long. */
+const SEASON_FEE_GRACE_DAYS = 14;
 
 export function computeAttention(
   now: Date,
   events: readonly EventSnapshot[],
-  { horizonDays = 10, names = (id) => id }: AttentionOptions = {},
+  { horizonDays = 10, names = (id) => id, seriesCharges = [] }: AttentionOptions = {},
 ): AttentionItem[] {
   const t = now.getTime();
   const items: { item: AttentionItem; sortAt: number }[] = [];
+
+  for (const ch of seriesCharges) {
+    const sum = summarizeShares(ch.shares);
+    if (!sum.unpaid.length) continue;
+    const since = ch.finalizedAt?.getTime() ?? t;
+    items.push({
+      item: {
+        kind: "unpaid",
+        severity: t - since > SEASON_FEE_GRACE_DAYS * DAY ? "high" : "medium",
+        eventId: null,
+        seriesId: ch.seriesId,
+        chargeId: ch.id,
+        title: `${ch.seriesName} ${ch.label.toLowerCase()}: ${sum.unpaid.length} unpaid`,
+        detail: `${sum.unpaid.map(names).join(", ")} still ${sum.unpaid.length === 1 ? "owes" : "owe"}.`,
+        suggestedTools: ["get_charge", "draft_who_owes", "mark_paid"],
+      },
+      sortAt: since,
+    });
+  }
 
   for (const ev of events) {
     if (ev.status === "cancelled") continue;
