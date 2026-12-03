@@ -77,6 +77,17 @@ jobs:
             if [ -z "${!v}" ]; then echo "::error::$v is not set on the production environment (docs/DEPLOY.md)"; missing=1; fi
           done
           exit $missing
+      - name: Vercel token can reach the project
+        run: |
+          token="$(printf '%s' "$VERCEL_TOKEN" | tr -d '[:space:]')"
+          if [ "$token" != "$VERCEL_TOKEN" ]; then echo "::warning::VERCEL_TOKEN has spaces or line breaks around it; re-set it without them."; fi
+          user=$(curl -s -o user.json -w '%{http_code}' -H "Authorization: Bearer $token" https://api.vercel.com/v2/user)
+          echo "GET /v2/user: HTTP $user ($(grep -o '"username":"[^"]*"' user.json || true))"
+          [ "$user" = 200 ] || { echo "::error::Vercel rejects VERCEL_TOKEN (HTTP $user): it's wrong or expired."; exit 1; }
+          project=$(curl -s -o project.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
+          echo "GET project: HTTP $project $(grep -o '"code":"[^"]*"' project.json || true)"
+          rm -f user.json project.json
+          [ "$project" = 200 ] || { echo "::error::VERCEL_TOKEN can't see the project (HTTP $project). Check the token's scope and the ids."; exit 1; }
       - run: npm ci
       - name: Pull Vercel project settings
         run: npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
