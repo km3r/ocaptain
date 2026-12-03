@@ -15,7 +15,7 @@ export const DEFAULT_DURATION_MIN = 120;
 
 export async function eventDetailById(ctx: RunContext, id: string): Promise<EventDetail> {
   const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [id], includeCancelled: true });
-  if (!b) throw notFound(`Event ${id}`, "Use list_events to find event ids.");
+  if (!b) throw notFound("Event", "Use list_events to find event ids.");
   return eventDetail(b, ctx.crew);
 }
 
@@ -103,7 +103,10 @@ export const createEvent = defineWrite({
     const kind = input.kind ?? series?.kind;
     const format = input.format ?? series?.format;
     if (!title || !kind || !format)
-      throw new CommandError("invalid_input", "Without a seriesId, pass title, kind and format.");
+      throw new CommandError(
+        "invalid_input",
+        "Pick a series (seriesId), or give a one-off event a title, kind and format.",
+      );
     const venueId =
       input.venue === undefined
         ? (series?.defaultVenueId ?? null)
@@ -145,7 +148,7 @@ export const createEvent = defineWrite({
     const ev = await loadEvent(ctx.db, ctx.crewId, id);
     await assertUntouched(ctx, ev, version);
     await ctx.db.delete(s.events).where(eq(s.events.id, ev.id));
-    return { summary: `Deleted ${ev.title} (undo create)` };
+    return { summary: `Deleted ${ev.title}` };
   },
 });
 
@@ -157,7 +160,9 @@ export async function assertUntouched(ctx: RunContext, ev: EventRow, version: nu
   if (ev.version !== version || (r?.n ?? 0) + (l?.n ?? 0) + (c?.n ?? 0) > 0)
     throw new CommandError(
       "conflict",
-      `${ev.title} has RSVPs, lineups, charges or edits since it was created. Cancel it with cancel_event instead.`,
+      `${ev.title} has RSVPs, lineups, charges or edits since it was created. Cancel it instead.`,
+      undefined,
+      "Use cancel_event.",
     );
 }
 
@@ -325,6 +330,6 @@ export const cancelEvent = defineConsequential({
       .update(s.events)
       .set({ status: "scheduled", notes })
       .where(and(eq(s.events.id, ev.id), eq(s.events.crewId, ctx.crewId)));
-    return { summary: `Restored ${ev.title} (undo cancel)` };
+    return { summary: `Restored ${ev.title}` };
   },
 });

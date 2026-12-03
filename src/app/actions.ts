@@ -1,0 +1,284 @@
+"use server";
+/**
+ * Server actions: thin adapters from forms to commands (ADR 0005). Each one
+ * parses FormData into a command input and calls write(), which authorizes
+ * the caller itself. No rules live here.
+ */
+import { APIError } from "better-auth/api";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { createCrew, newCrewInput } from "@/core/account";
+import {
+  archivePerson,
+  cancelEvent,
+  createEvent,
+  createPerson,
+  createSeries,
+  createVenue,
+  setRsvps,
+  setSeriesRoster,
+  undo,
+  updateEvent,
+  updatePerson,
+} from "@/core/commands";
+import type { Position } from "@/domain/formats";
+import type { RsvpStatus } from "@/domain/types";
+import { db } from "@/db/client";
+import { auth } from "@/lib/auth";
+import { all, bool, int, intOrNull, str, strOrNull, type FormState } from "@/lib/forms";
+import { failMessage, write } from "@/lib/run";
+import { CREW_COOKIE, requireCrew, requireUser } from "@/lib/session";
+
+// ── Account ──────────────────────────────────────────────────────────────
+
+function authError(e: unknown): FormState {
+  if (e instanceof APIError) return { error: e.body?.message ?? "That didn't work. Check your details." };
+  throw e;
+}
+
+export async function signInAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  try {
+    await auth.api.signInEmail({
+      body: { email: str(fd, "email") ?? "", password: String(fd.get("password") ?? "") },
+      headers: await headers(),
+    });
+  } catch (e) {
+    return authError(e);
+  }
+  redirect(safeNext(str(fd, "next")));
+}
+
+export async function signUpAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  try {
+    await auth.api.signUpEmail({
+      body: { name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: String(fd.get("password") ?? "") },
+      headers: await headers(),
+    });
+  } catch (e) {
+    return authError(e);
+  }
+  redirect("/welcome");
+}
+
+export async function signOutAction(): Promise<void> {
+  await auth.api.signOut({ headers: await headers() });
+  redirect("/sign-in");
+}
+
+/** Only same-site paths, so a crafted ?next= can't bounce people elsewhere. */
+function safeNext(next: string | undefined): string {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+}
+
+export async function createCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const parsed = newCrewInput.safeParse({ name: str(fd, "name") ?? "", timezone: str(fd, "timezone") ?? "" });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const crew = await createCrew(db(), user.id, parsed.data);
+  (await cookies()).set(CREW_COOKIE, crew.crewId, { httpOnly: true, sameSite: "lax", path: "/" });
+  redirect("/");
+}
+
+export async function switchCrewAction(fd: FormData): Promise<void> {
+  const { memberships } = await requireCrew();
+  const id = str(fd, "crewId");
+  if (id && memberships.some((m) => m.crewId === id))
+    (await cookies()).set(CREW_COOKIE, id, { httpOnly: true, sameSite: "lax", path: "/" });
+  redirect("/");
+}
+
+// ── RSVPs ────────────────────────────────────────────────────────────────
+
+/** The inline In / Maybe / Out / ? choice on an event page. */
+export async function setRsvpAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(setRsvps, {
+    eventId: str(fd, "eventId") ?? "",
+    rsvps: [{ person: str(fd, "personId") ?? "", status: (str(fd, "status") ?? "") as RsvpStatus }],
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/** "Add people": several names at once, comma or newline separated, one status. */
+export async function addRsvpsAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const names = [...all(fd, "personId"), ...(str(fd, "names") ?? "").split(/[,\n]/)]
+    .map((n) => n.trim())
+    .filter(Boolean);
+  if (!names.length) return { error: "Pick or type at least one person." };
+  const status = (str(fd, "status") ?? "in") as RsvpStatus;
+  const r = await write(setRsvps, {
+    eventId: str(fd, "eventId") ?? "",
+    rsvps: names.map((person) => ({ person, status })),
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+// ── Events ───────────────────────────────────────────────────────────────
+
+function eventFields(fd: FormData, clearable: boolean) {
+  const t = (k: string) => (clearable ? strOrNull(fd, k) : str(fd, k));
+  const deadlineDate = str(fd, "rsvpDeadlineDate");
+  const deadlineTime = str(fd, "rsvpDeadlineTime");
+  return {
+    venue: t("venue"),
+    court: t("court"),
+    opponent: t("opponent"),
+    notes: t("notes"),
+    chatUrl: t("chatUrl"),
+    chatLabel: t("chatLabel"),
+    capacity: clearable ? intOrNull(fd, "capacity") : int(fd, "capacity"),
+    rsvpDeadline:
+      deadlineDate && deadlineTime
+        ? { date: deadlineDate, time: deadlineTime }
+        : clearable && fd.has("rsvpDeadlineDate")
+          ? null
+          : undefined,
+  };
+}
+
+export async function createEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(createEvent, {
+    seriesId: str(fd, "seriesId"),
+    title: str(fd, "title"),
+    kind: str(fd, "kind") as never,
+    format: str(fd, "format") as never,
+    date: str(fd, "date") ?? "",
+    time: str(fd, "time") ?? "",
+    durationMinutes: int(fd, "durationMinutes"),
+    ...eventFields(fd, false),
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  redirect(r.status === "done" ? `/events/${r.result.id}` : "/events");
+}
+
+export async function updateEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const eventId = str(fd, "eventId") ?? "";
+  const r = await write(updateEvent, {
+    eventId,
+    expectedVersion: int(fd, "version"),
+    title: str(fd, "title"),
+    date: str(fd, "date"),
+    time: str(fd, "time"),
+    durationMinutes: int(fd, "durationMinutes"),
+    ...eventFields(fd, true),
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  redirect(`/events/${eventId}`);
+}
+
+/** Two steps: the first submit previews (and returns a token); the second, with the token, cancels. */
+export async function cancelEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const input = { eventId: str(fd, "eventId") ?? "", reason: str(fd, "reason") };
+  const r = await write(cancelEvent, input, { confirmToken: str(fd, "confirmToken") });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") {
+    const changes = r.changes as { peopleIn: string[] };
+    return {
+      preview: {
+        summary: r.summary,
+        token: r.confirmToken,
+        lines: changes.peopleIn.length ? [`In: ${changes.peopleIn.join(", ")}`] : [],
+        echo: { reason: input.reason ?? "" },
+      },
+    };
+  }
+  redirect(`/events/${input.eventId}`);
+}
+
+// ── People ───────────────────────────────────────────────────────────────
+
+const positionsOf = (fd: FormData) => all(fd, "positions") as Position[];
+
+export async function createPersonAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(createPerson, {
+    name: str(fd, "name") ?? "",
+    nickname: str(fd, "nickname"),
+    positions: positionsOf(fd),
+    phone: str(fd, "phone"),
+    paymentHandle: str(fd, "paymentHandle"),
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+export async function updatePersonAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(updatePerson, {
+    person: str(fd, "personId") ?? "",
+    name: str(fd, "name"),
+    nickname: strOrNull(fd, "nickname"),
+    positions: positionsOf(fd),
+    phone: strOrNull(fd, "phone"),
+    paymentHandle: strOrNull(fd, "paymentHandle"),
+    showPaymentHandle: bool(fd, "showPaymentHandle"),
+    notes: strOrNull(fd, "notes"),
+  });
+  return r.ok ? { ok: "Saved." } : { error: failMessage(r) };
+}
+
+export async function archivePersonAction(fd: FormData): Promise<void> {
+  const archived = str(fd, "archived") !== "false";
+  const r = await write(archivePerson, { person: str(fd, "personId") ?? "", archived });
+  if (!r.ok) throw new Error(failMessage(r));
+  if (archived) redirect("/people");
+}
+
+// ── Series & venues ──────────────────────────────────────────────────────
+
+export async function createSeriesAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const weeks = int(fd, "weeks");
+  const firstDate = str(fd, "firstDate");
+  const time = str(fd, "time");
+  const coedCategory = str(fd, "coedCategory");
+  const coedMin = int(fd, "coedMinOnCourt");
+  const r = await write(createSeries, {
+    kind: str(fd, "kind") as never,
+    name: str(fd, "name") ?? "",
+    format: str(fd, "format") as never,
+    venue: str(fd, "venue"),
+    chatUrl: str(fd, "chatUrl"),
+    chatLabel: str(fd, "chatLabel"),
+    allowTypewriter: bool(fd, "allowTypewriter"),
+    coed: coedCategory && coedMin ? { category: coedCategory, minOnCourt: coedMin } : undefined,
+    roster: [
+      ...all(fd, "regulars").map((person) => ({ person, role: "regular" as const })),
+      ...all(fd, "subs").map((person) => ({ person, role: "sub" as const })),
+    ],
+    schedule:
+      firstDate && time && weeks
+        ? {
+            firstDate,
+            time,
+            weeks,
+            durationMinutes: int(fd, "durationMinutes"),
+            skipDates: (str(fd, "skipDates") ?? "").split(/[\s,]+/).filter(Boolean),
+          }
+        : undefined,
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  redirect(r.status === "done" ? `/series/${r.result.id}` : "/series");
+}
+
+export async function setRosterAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const role = str(fd, "role") === "sub" ? ("sub" as const) : ("regular" as const);
+  const r = await write(setSeriesRoster, {
+    seriesId: str(fd, "seriesId") ?? "",
+    add: all(fd, "add").map((person) => ({ person, role })),
+    remove: all(fd, "remove"),
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+export async function createVenueAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(createVenue, {
+    name: str(fd, "name") ?? "",
+    address: str(fd, "address"),
+    mapUrl: str(fd, "mapUrl"),
+    notes: str(fd, "notes"),
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+// ── Activity ─────────────────────────────────────────────────────────────
+
+export async function undoAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(undo, { activityId: str(fd, "activityId") ?? "" });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}

@@ -1,0 +1,126 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { setRosterAction } from "@/app/actions";
+import { EventCard } from "@/app/_ui/EventCard";
+import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { btn, Card, Empty, Field, kindLabel, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
+import { getSeries, listPeople } from "@/core/commands";
+import { FORMATS, type FormatId } from "@/domain/formats";
+import { read } from "@/lib/run";
+import { requireCrew } from "@/lib/session";
+
+export const metadata: Metadata = { title: "Series" };
+
+export default function SeriesPage({ params }: PageProps<"/series/[id]">) {
+  return (
+    <Suspense fallback={<Skeleton rows={3} />}>
+      <SeriesContent params={params} />
+    </Suspense>
+  );
+}
+
+async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params">) {
+  const { id } = await params;
+  const { ctx } = await requireCrew();
+  const [x, people] = await Promise.all([read(ctx, getSeries, { seriesId: id }), read(ctx, listPeople, {})]);
+  const onRoster = new Set(x.roster.map((r) => r.id));
+  const addable = people.filter((p) => !onRoster.has(p.id));
+  const rules = [
+    FORMATS[x.format as FormatId]?.label,
+    x.venue?.name,
+    x.allowTypewriter ? "single middle allowed" : null,
+    x.coed ? `coed: ${x.coed.minOnCourt}+ ${x.coed.category} on court` : null,
+  ].filter(Boolean);
+
+  return (
+    <>
+      <PageHeader
+        title={x.name}
+        back={{ href: "/events", label: "Events" }}
+        eyebrow={kindLabel(x.kind)}
+        actions={
+          <Link href={`/events/new?series=${x.id}`} className={btn.secondary}>
+            Add event
+          </Link>
+        }
+      />
+      <div className="flex flex-col gap-4 px-4">
+        <p className="px-1 text-sm text-ink-2">
+          {rules.join(" · ")}
+          {x.chat && (
+            <>
+              {" · "}
+              <a href={x.chat.url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                {x.chat.label}
+              </a>
+            </>
+          )}
+        </p>
+
+        <Card aria-labelledby="roster" className="flex flex-col gap-2">
+          <SectionTitle
+            id="roster"
+            aside={`${x.regulars} regular${x.regulars === 1 ? "" : "s"} · ${x.subs} sub${x.subs === 1 ? "" : "s"}`}
+          >
+            Roster
+          </SectionTitle>
+          {x.roster.length ? (
+            <ul className="flex flex-col">
+              {x.roster.map((r) => (
+                <li key={r.id} className="flex min-h-11 items-center gap-2 text-sm">
+                  <Link href={`/people/${r.id}`} className="flex-1 font-semibold hover:text-accent">
+                    {r.name}
+                  </Link>
+                  <span className="text-muted">{r.role === "sub" ? "Sub" : "Regular"}</span>
+                  <ActionForm action={setRosterAction}>
+                    <input type="hidden" name="seriesId" value={x.id} />
+                    <input type="hidden" name="remove" value={r.id} />
+                    <SubmitButton className={btn.quiet} pendingLabel="…">
+                      Remove<span className="sr-only"> {r.name}</span>
+                    </SubmitButton>
+                  </ActionForm>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No one on the roster yet.</p>
+          )}
+          {addable.length > 0 && (
+            <ActionForm action={setRosterAction} resetOnOk className="border-t border-line pt-3">
+              <input type="hidden" name="seriesId" value={x.id} />
+              <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                <Field label="Add to roster">
+                  <select name="add" defaultValue="" required className={selectClass}>
+                    <option value="">Choose…</option>
+                    {addable.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="As">
+                  <select name="role" defaultValue="regular" className={selectClass}>
+                    <option value="regular">Regular</option>
+                    <option value="sub">Sub</option>
+                  </select>
+                </Field>
+              </div>
+              <SubmitButton className={btn.secondary}>Add</SubmitButton>
+            </ActionForm>
+          )}
+        </Card>
+
+        <SectionTitle>Upcoming</SectionTitle>
+        <div className="flex flex-col gap-3">
+          {x.upcoming.length ? (
+            x.upcoming.map((e) => <EventCard key={e.id} e={e} />)
+          ) : (
+            <Empty>No upcoming events.</Empty>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

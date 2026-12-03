@@ -47,6 +47,15 @@ describe("execute: validation, scope, crew", () => {
     expect(e.code).toBe("not_found");
   });
 
+  it("keeps tool names out of the human message and puts them in the agent hint", async () => {
+    const e = await t.err(t.ctx(), setRsvps, {
+      eventId: t.seeded.thursdayId,
+      rsvps: [{ person: "Bobby", status: "in" }],
+    });
+    expect(e.message).toBe(`"Bobby" isn't in this crew. Nothing was saved.`);
+    expect(e.hint).toMatch(/list_people/);
+  });
+
   it("returns plain JSON (what an MCP client or the activity log will see)", async () => {
     const ev = await t.ok(t.ctx(), getEvent, { eventId: t.seeded.thursdayId });
     expect(JSON.parse(JSON.stringify(ev))).toEqual(ev);

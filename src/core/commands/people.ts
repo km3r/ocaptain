@@ -79,8 +79,9 @@ export const createPerson = defineWrite({
     if (existing)
       throw new CommandError(
         "conflict",
-        `${existing.name} is already in the crew (${existing.id}). Use update_person, or add a nickname or last initial to tell them apart.`,
+        `${existing.name} is already in the crew. Edit them, or add a last initial to tell two people apart.`,
         { existingId: existing.id },
+        `Use update_person with person "${existing.id}".`,
       );
     const [p] = await ctx.db
       .insert(s.people)
@@ -93,7 +94,7 @@ export const createPerson = defineWrite({
     const { personId } = z.object({ personId: z.string() }).parse(data);
     const p = await resolvePerson(ctx.db, ctx.crewId, personId);
     await ctx.db.update(s.people).set({ archivedAt: ctx.now }).where(eq(s.people.id, p.id));
-    return { summary: `Archived ${p.name} (undo add)` };
+    return { summary: `Archived ${p.name}` };
   },
 });
 
@@ -177,6 +178,6 @@ export const archivePerson = defineWrite({
       .update(s.people)
       .set({ archivedAt: archived ? ctx.now : null })
       .where(eq(s.people.id, p.id));
-    return { summary: `${archived ? "Archived" : "Restored"} ${p.name} (undo)` };
+    return { summary: `${archived ? "Archived" : "Restored"} ${p.name}` };
   },
 });

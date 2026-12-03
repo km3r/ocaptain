@@ -19,7 +19,7 @@ export const undo = defineWrite({
     const entry = await ctx.db.query.activity.findFirst({
       where: and(eq(s.activity.id, input.activityId), eq(s.activity.crewId, ctx.crewId)),
     });
-    if (!entry) throw notFound(`Activity ${input.activityId}`, "Use list_activity to find ids.");
+    if (!entry) throw notFound("That activity entry", "Use list_activity to find ids.");
     if (entry.undoneAt) throw new CommandError("rejected", `"${entry.summary}" was already undone.`);
     const cmd = getCommand(entry.command);
     if (!cmd || cmd.kind === "read" || !cmd.undo || entry.undo === null)
@@ -30,6 +30,6 @@ export const undo = defineWrite({
       .update(s.activity)
       .set({ undoneAt: ctx.now, undoneByActivityId: ctx.activityId ?? null })
       .where(eq(s.activity.id, entry.id));
-    return { result: { undone: entry.id, summary }, summary: `Undo: ${summary}` };
+    return { result: { undone: entry.id, summary }, summary: `Undid “${entry.summary}”` };
   },
 });

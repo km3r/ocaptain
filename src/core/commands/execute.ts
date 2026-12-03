@@ -30,7 +30,10 @@ export interface ExecuteOptions {
   confirmToken?: string;
 }
 
-export type CommandFailure = { ok: false; error: { code: ErrorCode; message: string; details?: unknown } };
+export type CommandFailure = {
+  ok: false;
+  error: { code: ErrorCode; message: string; hint?: string; details?: unknown };
+};
 
 export type ExecuteResult<O> =
   | {
@@ -67,7 +70,12 @@ export type InputOf<C> = C extends { input: infer I extends z.ZodType } ? z.inpu
 
 const fail = (e: CommandError): CommandFailure => ({
   ok: false,
-  error: { code: e.code, message: e.message, ...(e.details === undefined ? {} : { details: e.details }) },
+  error: {
+    code: e.code,
+    message: e.message,
+    ...(e.hint ? { hint: e.hint } : {}),
+    ...(e.details === undefined ? {} : { details: e.details }),
+  },
 });
 
 export async function execute<C extends AnyCommand>(
@@ -182,13 +190,12 @@ const binding = (ctx: CommandContext, cmd: AnyCommand, input: unknown, targetVer
 
 function confirmError(reason: "malformed" | "bad_signature" | "expired" | "mismatch"): CommandError {
   const msg = {
-    malformed: "That confirm token isn't valid. Call again without confirmToken to get a fresh preview.",
-    bad_signature: "That confirm token isn't valid. Call again without confirmToken to get a fresh preview.",
-    expired: "The preview expired (10 minutes). Call again without confirmToken to preview again.",
-    mismatch:
-      "Something changed since the preview (different input, actor, or someone edited it). Preview again and re-confirm.",
+    malformed: "That confirmation isn't valid. Preview again.",
+    bad_signature: "That confirmation isn't valid. Preview again.",
+    expired: "The preview expired after 10 minutes. Preview again.",
+    mismatch: "Something changed since the preview (different input, or someone edited it). Preview again.",
   }[reason];
-  return new CommandError("confirm_invalid", msg, { reason });
+  return new CommandError("confirm_invalid", msg, { reason }, "Call again without confirmToken for a fresh preview.");
 }
 
 async function replay(
@@ -210,7 +217,9 @@ async function replay(
   )
     throw new CommandError(
       "idempotency_mismatch",
-      `idempotencyKey "${key}" was already used for a different call (${prior.command}). Use a new key for a new action.`,
+      `That retry key was already used for a different action (${prior.command}).`,
+      undefined,
+      `idempotencyKey "${key}" is taken; use a new key for a new action.`,
     );
   return {
     ok: true,

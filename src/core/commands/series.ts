@@ -223,7 +223,7 @@ export const createSeries = defineWrite({
       throw new CommandError("conflict", `${row.name} has events added since. Archive it instead.`);
     if (eventIds.length) await ctx.db.delete(s.events).where(inArray(s.events.id, eventIds));
     await ctx.db.delete(s.series).where(eq(s.series.id, seriesId));
-    return { summary: `Deleted ${row.name} (undo create)` };
+    return { summary: `Deleted ${row.name}` };
   },
 });
 

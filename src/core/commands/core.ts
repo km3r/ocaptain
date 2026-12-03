@@ -83,22 +83,24 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /**
- * An expected failure with a message that says what to do next (DESIGN §11.1
- * principle 5). Anything else thrown from a handler is a bug.
+ * An expected failure (DESIGN §11.1 principle 5). `message` is for people and
+ * shows in the UI; `hint` says what an agent should call next (tool names,
+ * ids) and is added to MCP errors only. Anything else thrown is a bug.
  */
 export class CommandError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
     readonly details?: unknown,
+    readonly hint?: string,
   ) {
     super(message);
     this.name = "CommandError";
   }
 }
 
-export const notFound = (what: string, hint = "") =>
-  new CommandError("not_found", `${what} not found in this crew.${hint ? ` ${hint}` : ""}`);
+export const notFound = (what: string, hint?: string) =>
+  new CommandError("not_found", `${what} not found in this crew.`, undefined, hint);
 
 export function requireScope(ctx: Pick<RunContext, "scopes">, scope: Scope, why = "") {
   if (!ctx.scopes.has(scope))

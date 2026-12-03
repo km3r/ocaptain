@@ -77,15 +77,25 @@ export function computeAttention(
 
     if (upcoming && ev.format.onCourt > 0) {
       const cov = computeCoverage(ev.format, ev.attendees, ev.system);
-      if (cov.short) {
-        const needs = describeNeeds(cov);
+      // Further out than 3 days, only flag a definite shortage: still short even
+      // if everyone who hasn't answered says yes. "Nobody's answered yet" isn't short.
+      const soon = within(3 * DAY);
+      const ifAllCome = computeCoverage(
+        ev.format,
+        ev.attendees.map((a) => (a.status === "invited" ? { ...a, status: "in" as const } : a)),
+        ev.system,
+      );
+      if (cov.short && (soon || ifAllCome.short)) {
+        const needs = describeNeeds(soon ? cov : ifAllCome);
         items.push({
           item: {
             kind: "short_positions",
             severity: sev(within(2 * DAY)),
             eventId: ev.id,
             title: `${ev.title} is short: ${needs.join(", ") || "not enough players"}`,
-            detail: `${cov.inCount} in of ${cov.onCourt} on court.`,
+            detail: `${cov.inCount} in of ${cov.onCourt} on court.${
+              soon ? "" : " Short even if everyone who hasn't answered comes."
+            }`,
             suggestedTools: ["get_event", "set_rsvps", "suggest_lineup", "draft_chat_update"],
           },
           sortAt: start,

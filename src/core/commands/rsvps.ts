@@ -141,6 +141,6 @@ export const setRsvps = defineWrite({
       else await ctx.db.delete(s.rsvps).where(where);
     }
     await bumpEventVersion(ctx.db, ev);
-    return { summary: `${ev.title}: restored ${changes.length} RSVP${changes.length === 1 ? "" : "s"} (undo)` };
+    return { summary: `${ev.title}: restored ${changes.length} RSVP${changes.length === 1 ? "" : "s"}` };
   },
 });

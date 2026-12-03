@@ -73,7 +73,12 @@ type ActivityRow = typeof s.activity.$inferSelect & { seq: number };
 
 function decodeCursor(c: string): number {
   if (!/^\d+$/.test(c))
-    throw new CommandError("invalid_input", "Bad cursor. Pass the `cursor` from a previous list_activity.");
+    throw new CommandError(
+      "invalid_input",
+      "Bad cursor.",
+      undefined,
+      "Pass the `cursor` from a previous list_activity.",
+    );
   return Number(c);
 }
 
@@ -102,10 +107,15 @@ async function actorLabeler(ctx: RunContext, rows: ActivityRow[]) {
   };
 }
 
-/** Organizer display names. Replaced by a users lookup once auth lands. */
-let organizerNames: (ctx: RunContext, ids: string[]) => Promise<Map<string, string>> = async () => new Map();
-export function setOrganizerNameLookup(fn: typeof organizerNames) {
-  organizerNames = fn;
+/** Display names of organizers who are members of this crew (never other crews' users). */
+async function organizerNames(ctx: RunContext, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await ctx.db
+    .select({ id: s.user.id, name: s.user.name })
+    .from(s.user)
+    .innerJoin(s.crewMembers, and(eq(s.crewMembers.userId, s.user.id), eq(s.crewMembers.crewId, ctx.crewId)))
+    .where(inArray(s.user.id, ids));
+  return new Map(rows.map((r) => [r.id, r.name]));
 }
 
 export const listActivity = defineRead({
@@ -118,7 +128,7 @@ export const listActivity = defineRead({
     since: z.string().optional().describe("Cursor from a previous list_activity"),
     limit: z.number().int().min(1).max(200).default(30),
   }),
-  async run(ctx, input): Promise<{ entries: ActivityView[]; cursor: string | null; hasMore: boolean }> {
+  async run(ctx, input): Promise<{ asOf: string; entries: ActivityView[]; cursor: string | null; hasMore: boolean }> {
     const a = s.activity;
     const base = ctx.db.select({ ...getTableColumns(a), seq }).from(a);
     const rows0: ActivityRow[] = input.since
@@ -136,6 +146,7 @@ export const listActivity = defineRead({
     const label = await actorLabeler(ctx, rows);
     const newest = input.since ? rows.at(-1) : rows[0];
     return {
+      asOf: ctx.now.toISOString(),
       entries: rows.map((r) => ({
         id: r.id,
         at: r.createdAt.toISOString(),

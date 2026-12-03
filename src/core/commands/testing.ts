@@ -15,6 +15,8 @@ export async function setup() {
   const db: Db = createDb(":memory:");
   await migrateDb(db);
   const seeded = await seedDemo(db, NOW);
+  await db.insert(s.user).values({ id: MAYA_USER, name: "Maya", email: "maya@example.test" });
+  await db.insert(s.crewMembers).values({ crewId: seeded.crewId, userId: MAYA_USER, role: "owner" });
   const ctx = (over: Partial<CommandContext> = {}): CommandContext => ({
     db,
     crewId: seeded.crewId,

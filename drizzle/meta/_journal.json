@@ -29,6 +29,13 @@
       "when": 1796287478924,
       "tag": "0003_activity_result",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796288240364,
+      "tag": "0004_auth",
+      "breakpoints": true
     }
   ]
 }

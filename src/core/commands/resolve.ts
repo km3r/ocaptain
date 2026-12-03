@@ -47,16 +47,17 @@ export const isUnresolved = (x: PersonRow | Unresolved): x is Unresolved => "pro
 export function unresolvedError(problems: readonly Unresolved[]): CommandError {
   const parts = problems.map((p) =>
     p.problem === "ambiguous"
-      ? `"${p.ref}" could be ${p.candidates?.map((c) => `${c.name} (${c.id})`).join(" or ")}`
+      ? `"${p.ref}" could be ${p.candidates?.map((c) => c.name).join(" or ")}`
       : `"${p.ref}" isn't in this crew`,
   );
   const anyAmbiguous = problems.some((p) => p.problem === "ambiguous");
   return new CommandError(
     anyAmbiguous ? "ambiguous" : "not_found",
-    `${parts.join("; ")}. Pass the person's id, or use list_people to check names${
-      anyAmbiguous ? "" : " (create_person adds someone new)"
-    }.`,
+    `${parts.join("; ")}. Nothing was saved.`,
     { unresolved: problems },
+    `Pass the person's id (candidates are in details), or use list_people to check names${
+      anyAmbiguous ? "" : "; create_person adds someone new"
+    }.`,
   );
 }
 
@@ -85,13 +86,13 @@ export async function resolvePerson(db: Queryable, crewId: string, ref: string):
 
 export async function loadEvent(db: Queryable, crewId: string, eventId: string): Promise<EventRow> {
   const ev = await db.query.events.findFirst({ where: and(eq(s.events.id, eventId), eq(s.events.crewId, crewId)) });
-  if (!ev) throw notFound(`Event ${eventId}`, "Use list_events to find event ids.");
+  if (!ev) throw notFound("Event", "Use list_events to find event ids.");
   return ev;
 }
 
 export async function loadSeries(db: Queryable, crewId: string, seriesId: string) {
   const row = await db.query.series.findFirst({ where: and(eq(s.series.id, seriesId), eq(s.series.crewId, crewId)) });
-  if (!row) throw notFound(`Series ${seriesId}`, "Use list_series to find series ids.");
+  if (!row) throw notFound("Series", "Use list_series to find series ids.");
   return row;
 }
 
@@ -106,8 +107,9 @@ export async function resolveVenue(db: Queryable, crewId: string, ref: string) {
   if (loose.length > 1)
     throw new CommandError(
       "ambiguous",
-      `Venue "${ref}" could be ${loose.map((v) => `${v.name} (${v.id})`).join(" or ")}. Pass the venue id.`,
+      `Venue "${ref}" could be ${loose.map((v) => v.name).join(" or ")}.`,
       { candidates: loose.map((v) => ({ id: v.id, name: v.name })) },
+      "Pass the venue id (candidates are in details).",
     );
   throw notFound(`Venue "${ref}"`, "Use list_venues, or create_venue to add it.");
 }
@@ -120,8 +122,9 @@ export async function bumpEventVersion(db: Queryable, ev: EventRow, expectedVers
   if (expectedVersion !== undefined && expectedVersion !== ev.version)
     throw new CommandError(
       "conflict",
-      `${ev.title} changed since you read it (version ${ev.version}, you had ${expectedVersion}). Call get_event and retry.`,
+      `${ev.title} changed since you opened it. Reload and try again.`,
       { currentVersion: ev.version },
+      `Version is ${ev.version}, you had ${expectedVersion}. Call get_event and retry.`,
     );
   const next = ev.version + 1;
   const updated = await db
@@ -130,6 +133,11 @@ export async function bumpEventVersion(db: Queryable, ev: EventRow, expectedVers
     .where(and(eq(s.events.id, ev.id), eq(s.events.version, ev.version)))
     .returning({ v: s.events.version });
   if (!updated.length)
-    throw new CommandError("conflict", `${ev.title} was changed by someone else just now. Call get_event and retry.`);
+    throw new CommandError(
+      "conflict",
+      `${ev.title} was changed by someone else just now. Reload and try again.`,
+      undefined,
+      "Call get_event and retry.",
+    );
   return next;
 }

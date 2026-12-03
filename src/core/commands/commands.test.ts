@@ -43,7 +43,7 @@ describe("set_rsvps", () => {
     await t.ok(t.ctx(), createPerson, { name: "Alexis" });
     const e = await t.err(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Al", status: "in" }] });
     expect(e.code).toBe("ambiguous");
-    expect(e.message).toMatch(/Alex .* or Alexis/);
+    expect(e.message).toBe(`"Al" could be Alex or Alexis. Nothing was saved.`);
     expect(e.details).toMatchObject({
       unresolved: [{ ref: "Al", candidates: [{ name: "Alex" }, { name: "Alexis" }] }],
     });
@@ -339,7 +339,7 @@ describe("feed", () => {
     await t.ok(c, setRsvps, { eventId: thu(), rsvps: [{ person: "Ren", status: "in" }] });
     const first = await t.ok(c, listActivity, {});
     expect(first.entries.map((e) => [e.actor, e.summary])).toEqual([
-      ["An organizer via Claude", "Week 4 vs Net Results: Ren in"],
+      ["Maya via Claude", "Week 4 vs Net Results: Ren in"],
     ]);
     const later = t.agent(["read", "rsvp"], { now: new Date(NOW.getTime() + 60_000) });
     await t.ok(later, setRsvps, { eventId: thu(), rsvps: [{ person: "Chloe", status: "in" }] });

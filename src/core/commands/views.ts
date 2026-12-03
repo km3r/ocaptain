@@ -201,6 +201,8 @@ export interface CoverageView {
   /** e.g. ["1 MB", "2 more players"]; empty when covered. */
   needs: string[];
   positions: { position: Position; need: number; have: number; short: boolean; optional: boolean }[];
+  /** Slots anyone can fill (4s hitters, rec, beach): players beyond the positional slots. */
+  anySlots: { need: number; have: number; short: boolean } | null;
   /** The system coverage was computed for (from the primary lineup). */
   system: LineupSystem;
 }
@@ -218,6 +220,7 @@ export function coverageView(c: Coverage, system: LineupSystem): CoverageView {
       short: p.short,
       optional: p.optional,
     })),
+    anySlots: c.anySlots,
     system,
   };
 }
@@ -309,6 +312,8 @@ export interface ChargeLine {
 }
 
 export interface EventDetail extends EventSummary {
+  /** The event's own chat link, if it overrides the series (for edit forms). */
+  chatOverride: { url: string | null; label: string | null };
   notes: string | null;
   rsvpDeadline: string | null;
   rsvpMode: s.RsvpMode;
@@ -346,6 +351,7 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
   ].sort((a, z) => order(a.status) - order(z.status) || a.name.localeCompare(z.name));
   return {
     ...eventSummary(b, crew),
+    chatOverride: { url: ev.chatUrl, label: ev.chatLabel },
     notes: ev.notes,
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
     rsvpMode: ev.rsvpMode ?? series?.rsvpMode ?? crew.rsvpMode,

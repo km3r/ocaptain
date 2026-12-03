@@ -48,6 +48,29 @@ describe("computeAttention", () => {
     expect(kinds(computeAttention(now, [base({ system: "typewriter" })]))).toEqual([]);
   });
 
+  it("further out than 3 days, unanswered invites don't make an event short", () => {
+    const pending = [...thursdayRoster, a("mb2", ["MB"])].map((x) =>
+      x.id === "maya" ? x : { ...x, status: "invited" as const },
+    );
+    expect(computeAttention(now, [base({ startsAt: h(24 * 6), attendees: pending })])).toEqual([]);
+  });
+
+  it("further out, flags a definite shortage (short even if everyone says yes)", () => {
+    const noMiddles = thursdayRoster.filter((x) => x.id !== "sam").map((x) => ({ ...x, status: "invited" as const }));
+    const [item] = computeAttention(now, [base({ startsAt: h(24 * 6), attendees: noMiddles })]);
+    expect(item).toMatchObject({
+      kind: "short_positions",
+      severity: "medium",
+      title: "Thu vs Net Results is short: 2 MB",
+    });
+    expect(item?.detail).toMatch(/even if everyone who hasn't answered comes/);
+  });
+
+  it("within 3 days, short is short (people need chasing)", () => {
+    const pending = thursdayRoster.map((x) => ({ ...x, status: "invited" as const }));
+    expect(computeAttention(now, [base({ startsAt: h(60), attendees: pending })])[0]?.kind).toBe("short_positions");
+  });
+
   it("ignores events beyond the horizon, in the past, or cancelled", () => {
     expect(computeAttention(now, [base({ startsAt: h(24 * 11) })])).toEqual([]);
     expect(computeAttention(now, [base({ startsAt: h(-30) })])).toEqual([]);

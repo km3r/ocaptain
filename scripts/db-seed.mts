@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createDb } from "../src/db/client";
 import { migrateDb } from "../src/db/migrate";
 import { crews } from "../src/db/schema";
-import { seedDemo } from "../src/db/seed";
+import { DEMO_LOGIN, seedDemo, seedDemoOrganizer } from "../src/db/seed";
 
 const url = process.env.DATABASE_URL ?? "file:./data/dev.db";
 const reset = process.argv.includes("--reset");
@@ -28,4 +28,6 @@ if (existing.length) {
   process.exit(1);
 }
 const out = await seedDemo(db);
+await seedDemoOrganizer(db, out.crewId);
 console.log(`Seeded crew ${out.crewId} into ${path}`);
+console.log(`Sign in as ${DEMO_LOGIN.email} (password in src/db/seed.ts, DEMO_LOGIN).`);

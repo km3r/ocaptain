@@ -1,0 +1,175 @@
+/** Shared presentational pieces, matching the mockups canvas ("Courtside"). */
+import Link from "next/link";
+import type { ComponentProps, ReactNode } from "react";
+import type { CoverageView, EventSummary } from "@/core/commands";
+
+export const cx = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
+
+const base =
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 text-[15px] font-semibold transition-colors disabled:opacity-50";
+export const btn = {
+  primary: cx(base, "bg-ink text-white hover:bg-ink-2"),
+  secondary: cx(base, "border border-line-strong bg-surface text-ink hover:border-ink"),
+  accent: cx(base, "bg-accent text-white hover:bg-accent-ink"),
+  warn: cx(base, "border border-warn bg-surface text-warn-ink hover:bg-warn-tint"),
+  quiet: cx(base, "px-2 text-ink-2 underline underline-offset-4 hover:text-accent"),
+};
+
+export function Card({ className, ...p }: ComponentProps<"section">) {
+  return <section className={cx("rounded-2xl border border-line bg-surface p-4", className)} {...p} />;
+}
+
+export function PageHeader({
+  title,
+  back,
+  eyebrow,
+  actions,
+}: {
+  title: ReactNode;
+  back?: { href: string; label: string };
+  eyebrow?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-col gap-3 px-5 pt-5 pb-3">
+      {(back || actions) && (
+        <div className="flex min-h-11 items-center justify-between gap-2">
+          {back ? (
+            <Link
+              href={back.href}
+              className="-ml-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-2"
+            >
+              <Chevron dir="left" /> {back.label}
+            </Link>
+          ) : (
+            <span />
+          )}
+          {actions}
+        </div>
+      )}
+      {eyebrow && <div className="text-sm font-semibold text-ink-2">{eyebrow}</div>}
+      <h1 className="font-display text-[34px] leading-[1.05] font-bold tracking-tight">{title}</h1>
+    </header>
+  );
+}
+
+export function SectionTitle({ children, id, aside }: { children: ReactNode; id?: string; aside?: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <h2 id={id} className="font-display text-xl font-semibold">
+        {children}
+      </h2>
+      {aside && <span className="text-[13px] text-muted">{aside}</span>}
+    </div>
+  );
+}
+
+export function Chevron({ dir = "right" }: { dir?: "right" | "left" | "down" }) {
+  const d = { right: "M9 6l6 6-6 6", left: "M15 6l-6 6 6 6", down: "M6 9l6 6 6-6" }[dir];
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+const KIND_LABEL: Record<EventSummary["kind"], string> = {
+  league: "League",
+  tournament: "Tournament",
+  pickup: "Pickup",
+  open_gym: "Open gym",
+};
+export const kindLabel = (k: EventSummary["kind"]) => KIND_LABEL[k];
+
+export function KindBadge({ kind }: { kind: EventSummary["kind"] }) {
+  return (
+    <span className="rounded-md border border-line-strong px-1.5 py-0.5 text-[11px] font-bold tracking-wider text-ink-2 uppercase">
+      {KIND_LABEL[kind]}
+    </span>
+  );
+}
+
+/** Status = text + colour (+ icon), blue for covered, orange for short. Never colour alone. */
+export function Chip({ ok, children }: { ok: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={cx(
+        "inline-flex h-[26px] items-center gap-1 rounded-full px-2.5 text-xs",
+        ok ? "bg-accent-tint font-semibold text-accent-ink" : "bg-[#ffe4cc] font-bold text-[#7c2d12]",
+      )}
+    >
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+        aria-hidden="true"
+      >
+        <path d={ok ? "M5 12l5 5 9-10" : "M12 7v6M12 17h.01"} />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+export function CoverageChips({ coverage }: { coverage: CoverageView }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {coverage.positions
+        .filter((p) => !p.optional || p.have > 0)
+        .map((p) => (
+          <Chip key={p.position} ok={!p.short}>
+            {p.position} {p.short ? `${p.have}/${p.need} · short` : `${p.have}/${p.need}`}
+          </Chip>
+        ))}
+      {coverage.anySlots && (
+        <Chip ok={!coverage.anySlots.short}>
+          {coverage.positions.length ? "Others" : "Players"} {coverage.anySlots.have}/{coverage.anySlots.need}
+          {coverage.anySlots.short ? " · short" : ""}
+        </Chip>
+      )}
+    </div>
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-2xl border border-dashed border-line-strong p-5 text-center text-sm text-muted">{children}</p>
+  );
+}
+
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="flex flex-col gap-3 px-4 pt-6" aria-busy="true" aria-label="Loading">
+      <div className="mx-1 h-9 w-2/3 animate-pulse rounded-lg bg-line" />
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-28 animate-pulse rounded-2xl bg-line/60" />
+      ))}
+    </div>
+  );
+}
+
+const field =
+  "min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3 text-[15px] focus:border-accent focus:outline-2 focus:outline-accent/30";
+export const inputClass = field;
+export const selectClass = cx(field, "pr-8");
+
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-sm font-semibold text-ink-2">{label}</span>
+      {children}
+      {hint && <span className="text-xs text-muted">{hint}</span>}
+    </label>
+  );
+}

@@ -1,0 +1,49 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { updateEventAction } from "@/app/actions";
+import { CancelEvent } from "@/app/_ui/CancelEvent";
+import { EventFields } from "@/app/_ui/EventFields";
+import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
+import { getEvent, listVenues } from "@/core/commands";
+import { read } from "@/lib/run";
+import { requireCrew } from "@/lib/session";
+
+export const metadata: Metadata = { title: "Edit event" };
+
+export default function EditEvent({ params }: PageProps<"/events/[id]/edit">) {
+  return (
+    <Suspense fallback={<Skeleton rows={2} />}>
+      <EditEventContent params={params} />
+    </Suspense>
+  );
+}
+
+async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">, "params">) {
+  const { id } = await params;
+  const { ctx } = await requireCrew();
+  const [e, venues] = await Promise.all([read(ctx, getEvent, { eventId: id }), read(ctx, listVenues, {})]);
+  return (
+    <>
+      <PageHeader title={`Edit ${e.title}`} back={{ href: `/events/${e.id}`, label: e.title }} />
+      <div className="flex flex-col gap-6 px-5">
+        <ActionForm action={updateEventAction}>
+          <input type="hidden" name="eventId" value={e.id} />
+          <input type="hidden" name="version" value={e.version} />
+          <Field label="Title">
+            <input name="title" required defaultValue={e.title} className={inputClass} />
+          </Field>
+          <EventFields venues={venues} e={e} />
+          <SubmitButton>Save changes</SubmitButton>
+        </ActionForm>
+        {e.status === "scheduled" && (
+          <Card className="flex flex-col gap-3 border-warn/40">
+            <SectionTitle>Cancel this event</SectionTitle>
+            <p className="text-sm text-ink-2">Keeps the RSVPs and history. You can undo it from the activity log.</p>
+            <CancelEvent eventId={e.id} />
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}

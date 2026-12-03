@@ -445,3 +445,24 @@ async function addCharge(
   );
   return charge;
 }
+
+/**
+ * Local-dev organizer login for the demo crew. Test values only: the seed
+ * script refuses non-local databases, so this account never reaches hosting.
+ */
+export const DEMO_LOGIN = { name: "Maya", email: "maya@ocaptain.test", password: "spike-it-home-42" } as const;
+
+export async function seedDemoOrganizer(db: Db, crewId: string): Promise<string> {
+  const { hashPassword } = await import("better-auth/crypto");
+  const userId = crypto.randomUUID();
+  await db.insert(s.user).values({ id: userId, name: DEMO_LOGIN.name, email: DEMO_LOGIN.email, emailVerified: true });
+  await db.insert(s.account).values({
+    id: crypto.randomUUID(),
+    accountId: userId,
+    providerId: "credential",
+    userId,
+    password: await hashPassword(DEMO_LOGIN.password),
+  });
+  await db.insert(s.crewMembers).values({ crewId, userId, role: "owner" });
+  return userId;
+}
