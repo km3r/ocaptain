@@ -26,6 +26,11 @@ const samples = (): Record<string, unknown> => ({
   list_venues: {},
   list_activity: {},
   draft_chat_update: { eventId: t.seeded.thursdayId },
+  get_lineup: { lineupId: "__lineup__" },
+  suggest_lineup: { eventId: t.seeded.thursdayId },
+  upsert_lineup: { lineupId: "__lineup__", slots: { OPP: "Jordan" } },
+  set_primary_lineup: { lineupId: "__lineup2__" },
+  delete_lineup: { lineupId: "__lineup2__" },
   set_rsvps: { eventId: t.seeded.thursdayId, rsvps: [{ person: "Ren", status: "in" }] },
   create_event: { title: "Pickup", kind: "pickup", format: "6s_rec", date: "2026-12-13", time: "15:00" },
   update_event: { eventId: t.seeded.thursdayId, court: "Court 4" },
@@ -44,7 +49,17 @@ async function sampleFor(name: string): Promise<unknown> {
   if (raw === undefined) throw new Error(`No sample input for ${name}: add one to guarantees.test.ts`);
   const league = (await t.db.query.series.findFirst({ where: (x, { eq }) => eq(x.kind, "league") }))?.id ?? "";
   const last = (await t.db.query.activity.findFirst({ orderBy: (x, { desc }) => desc(x.createdAt) }))?.id ?? "";
-  return JSON.parse(raw.replaceAll("__league__", league).replaceAll("__last__", last)) as unknown;
+  const plans = await t.db.query.lineups.findMany({
+    where: (x, { eq }) => eq(x.eventId, t.seeded.thursdayId),
+    orderBy: (x, { asc }) => asc(x.name),
+  });
+  return JSON.parse(
+    raw
+      .replaceAll("__league__", league)
+      .replaceAll("__last__", last)
+      .replaceAll("__lineup2__", plans[1]?.id ?? "")
+      .replaceAll("__lineup__", plans[0]?.id ?? ""),
+  ) as unknown;
 }
 
 const commands = allCommands();

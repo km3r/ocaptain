@@ -5,6 +5,7 @@
 import type { AnyCommand } from "./core";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
 import { draftChatUpdate, getAttention, listActivity } from "./feed";
+import { deleteLineup, getLineup, setPrimaryLineup, suggestLineupCommand, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
 import { setRsvps } from "./rsvps";
 import { createSeries, getSeries, listSeries, setSeriesRoster } from "./series";
@@ -25,6 +26,8 @@ const list = (): readonly AnyCommand[] => [
   listVenues,
   listActivity,
   draftChatUpdate,
+  getLineup,
+  suggestLineupCommand,
   // writes
   setRsvps,
   createEvent,
@@ -36,6 +39,9 @@ const list = (): readonly AnyCommand[] => [
   updatePerson,
   archivePerson,
   createVenue,
+  upsertLineup,
+  setPrimaryLineup,
+  deleteLineup,
   undo,
 ];
 

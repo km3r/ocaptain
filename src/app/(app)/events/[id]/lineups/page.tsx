@@ -1,0 +1,55 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { newLineupAction } from "@/app/actions";
+import { btn, Card, PageHeader, Skeleton } from "@/app/_ui/ui";
+import { getEvent } from "@/core/commands";
+import { read } from "@/lib/run";
+import { requireCrew } from "@/lib/session";
+
+export const metadata: Metadata = { title: "Lineups" };
+
+/** Opens the primary option (or the first); with none yet, offers to start one. */
+export default function Lineups({ params }: PageProps<"/events/[id]/lineups">) {
+  return (
+    <Suspense fallback={<Skeleton rows={2} />}>
+      <LineupsContent params={params} />
+    </Suspense>
+  );
+}
+
+async function LineupsContent({ params }: Pick<PageProps<"/events/[id]/lineups">, "params">) {
+  const { id } = await params;
+  const { ctx } = await requireCrew();
+  const e = await read(ctx, getEvent, { eventId: id });
+  const open = e.lineups.find((l) => l.isPrimary) ?? e.lineups[0];
+  if (open) redirect(`/events/${e.id}/lineups/${open.id}`);
+  const positional = e.coverage !== null && e.format !== "open";
+
+  return (
+    <>
+      <PageHeader back={{ href: `/events/${e.id}`, label: e.title }} title="Lineups" />
+      <div className="px-4">
+        <Card className="flex flex-col gap-3">
+          {positional ? (
+            <>
+              <p className="text-ink-2">
+                No lineups yet. Start from a suggestion built from who&apos;s in and their positions, or from an empty
+                court.
+              </p>
+              <form action={newLineupAction} className="flex flex-wrap gap-2">
+                <input type="hidden" name="eventId" value={e.id} />
+                <button className={btn.primary}>Suggest a lineup</button>
+                <button name="start" value="empty" className={btn.secondary}>
+                  Start empty
+                </button>
+              </form>
+            </>
+          ) : (
+            <p className="text-ink-2">This is a headcount-only event: there are no positions to line up.</p>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}

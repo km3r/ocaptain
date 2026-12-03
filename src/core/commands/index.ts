@@ -3,6 +3,7 @@ export { execute, type ExecuteOptions, type ExecuteResult, type CommandFailure }
 export { allCommands, getCommand } from "./registry";
 export * from "./events";
 export * from "./feed";
+export * from "./lineups";
 export * from "./people";
 export * from "./rsvps";
 export * from "./series";

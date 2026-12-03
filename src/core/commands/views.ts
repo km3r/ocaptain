@@ -10,7 +10,15 @@
 import { and, asc, eq, gte, inArray, lt, type SQL } from "drizzle-orm";
 import { describeNeeds } from "@/domain/chatUpdate";
 import { computeCoverage, type Coverage } from "@/domain/coverage";
-import { getFormat, type FormatId, type LineupSystem, type Position } from "@/domain/formats";
+import {
+  getFormat,
+  lineupSlots,
+  supportsSystem,
+  type FormatId,
+  type LineupSystem,
+  type Position,
+} from "@/domain/formats";
+import { checkLineup, describeWarning, type Assignments } from "@/domain/lineup";
 import { summarizeShares, formatCents } from "@/domain/money";
 import { formatWhen, localDate, localTime } from "@/domain/time";
 import type { EventSnapshot } from "@/domain/attention";
@@ -58,7 +66,8 @@ export function personView(p: PersonRow, ctx: Pick<RunContext, "scopes">): Perso
 type Venue = typeof s.venues.$inferSelect;
 type Series = typeof s.series.$inferSelect;
 type Rsvp = typeof s.rsvps.$inferSelect;
-type Lineup = typeof s.lineups.$inferSelect;
+/** A lineup row with its slots (slotKey → personId). */
+export type LineupWithSlots = typeof s.lineups.$inferSelect & { slots: Record<string, string> };
 type Charge = typeof s.charges.$inferSelect;
 type Share = typeof s.chargeShares.$inferSelect;
 
@@ -70,7 +79,7 @@ export interface EventBundle {
   rsvps: (Rsvp & { person: PersonRow })[];
   /** Series regulars with no RSVP row yet ("not asked"). */
   rosterWithoutRsvp: PersonRow[];
-  lineups: Lineup[];
+  lineups: LineupWithSlots[];
   charges: (Charge & { shares: Share[] })[];
   /** Any crew member's display name by id (for share lists). */
   nameOf: (personId: string) => string;
@@ -128,6 +137,17 @@ export async function loadEventBundles(db: Queryable, crewId: string, q: EventQu
           ),
         )
     : [];
+  const slotRows = lineups.length
+    ? await db
+        .select()
+        .from(s.lineupSlots)
+        .where(
+          inArray(
+            s.lineupSlots.lineupId,
+            lineups.map((l) => l.id),
+          ),
+        )
+    : [];
   const personById = new Map(people.map((p) => [p.id, p]));
   const nameOf = (id: string) => personById.get(id)?.name ?? "someone";
 
@@ -148,7 +168,13 @@ export async function loadEventBundles(db: Queryable, crewId: string, q: EventQu
           ? [p]
           : [];
       }),
-      lineups: lineups.filter((l) => l.eventId === ev.id),
+      lineups: lineups
+        .filter((l) => l.eventId === ev.id)
+        .sort((a, z) => a.createdAt.getTime() - z.createdAt.getTime() || a.name.localeCompare(z.name))
+        .map((l) => ({
+          ...l,
+          slots: Object.fromEntries(slotRows.filter((x) => x.lineupId === l.id).map((x) => [x.slotKey, x.personId])),
+        })),
       charges: charges
         .filter((c) => c.eventId === ev.id)
         .map((c) => ({ ...c, shares: shares.filter((x) => x.chargeId === c.id) })),
@@ -321,7 +347,8 @@ export interface EventDetail extends EventSummary {
   mapUrl: string | null;
   /** Grouped in status order; "invited" includes roster regulars not yet asked (`setBy` organizer). */
   rsvps: RsvpView[];
-  lineups: { id: string; name: string; system: LineupSystem; isPrimary: boolean }[];
+  /** Each option with its checks in plain words (empty = nothing to flag). Details: get_lineup. */
+  lineups: { id: string; name: string; system: LineupSystem; isPrimary: boolean; checks: string[] }[];
   charges: ChargeLine[];
   houseRules: { allowTypewriter: boolean; coed: { category: string; minOnCourt: number } | null };
 }
@@ -358,7 +385,13 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     venueAddress: b.venue?.address ?? null,
     mapUrl: b.venue?.mapUrl ?? null,
     rsvps,
-    lineups: b.lineups.map((l) => ({ id: l.id, name: l.name, system: l.system, isPrimary: l.isPrimary })),
+    lineups: b.lineups.map((l) => ({
+      id: l.id,
+      name: l.name,
+      system: l.system,
+      isPrimary: l.isPrimary,
+      checks: lineupChecks(b, l.system, l.slots),
+    })),
     charges: b.charges.map((c) => {
       const sum = summarizeShares(c.shares);
       return {
@@ -379,5 +412,98 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
           ? { category: series.coedCategory, minOnCourt: series.coedMinOnCourt }
           : null,
     },
+  };
+}
+
+// ── Lineups ──────────────────────────────────────────────────────────────
+
+/** Everyone the checks know about: RSVPs plus roster regulars not yet asked. Categories stay in here. */
+function checkAttendees(b: EventBundle): Attendee[] {
+  return [
+    ...b.rsvps.map(attendee),
+    ...b.rosterWithoutRsvp.map((p) => ({
+      id: p.id,
+      name: p.name,
+      positions: p.positions,
+      lineupCategory: p.lineupCategory,
+      status: "invited" as const,
+    })),
+  ];
+}
+
+/** A lineup's checks in plain words. Coed results are counts only. */
+export function lineupChecks(b: EventBundle, system: LineupSystem, assignments: Assignments): string[] {
+  const format = getFormat(b.ev.format);
+  const series = b.series;
+  const warnings = checkLineup(format, assignments, checkAttendees(b), {
+    system,
+    allowTypewriter: series?.allowTypewriter ?? false,
+    coedRule:
+      series?.coedCategory && series.coedMinOnCourt
+        ? { category: series.coedCategory, minOnCourt: series.coedMinOnCourt }
+        : null,
+  });
+  return warnings.map((w) => describeWarning(w, { nameOf: b.nameOf, format, system }));
+}
+
+export interface LineupSlotView {
+  key: string;
+  label: string;
+  position: Position | null;
+  optional: boolean;
+  offRotation: boolean;
+  /** Typewriter middle: stays in the front row. */
+  frontRowLock: boolean;
+  person: { id: string; name: string } | null;
+}
+
+export interface LineupView {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  name: string;
+  system: LineupSystem;
+  isPrimary: boolean;
+  version: number;
+  format: FormatId;
+  formatLabel: string;
+  /** The format has a single-middle variant… */
+  supportsTypewriter: boolean;
+  /** …and the series' house rule allows it. */
+  allowTypewriter: boolean;
+  /** Serve order first, then off-rotation slots (libero). */
+  slots: LineupSlotView[];
+  /** Plain words; empty means nothing to flag. */
+  checks: string[];
+}
+
+export function lineupView(b: EventBundle, l: LineupWithSlots): LineupView {
+  const format = getFormat(b.ev.format);
+  const system = supportsSystem(format, l.system) ? l.system : "standard";
+  return {
+    id: l.id,
+    eventId: b.ev.id,
+    eventTitle: b.ev.title,
+    name: l.name,
+    system: l.system,
+    isPrimary: l.isPrimary,
+    version: l.version,
+    format: format.id,
+    formatLabel: format.label,
+    supportsTypewriter: !!format.typewriter,
+    allowTypewriter: b.series?.allowTypewriter ?? false,
+    slots: lineupSlots(format, system).map((sl) => {
+      const pid = l.slots[sl.key];
+      return {
+        key: sl.key,
+        label: sl.label,
+        position: sl.position,
+        optional: !!sl.optional,
+        offRotation: !!sl.offRotation,
+        frontRowLock: !!sl.frontRowLock,
+        person: pid ? { id: pid, name: b.nameOf(pid) } : null,
+      };
+    }),
+    checks: lineupChecks(b, l.system, l.slots),
   };
 }

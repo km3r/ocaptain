@@ -1,6 +1,7 @@
 import {
   FLEX_KEY,
   lineupSlots,
+  POSITION_LABELS,
   rotationSlots,
   supportsSystem,
   type FormatDef,
@@ -132,5 +133,78 @@ export function switchLineupSystem(
   const who = next[from];
   delete next[from];
   if (who) next[dest] = who;
+  return next;
+}
+
+export interface WarningContext {
+  /** Display name for a person id (falls back to "Someone"). */
+  nameOf: (personId: string) => string | undefined;
+  format: FormatDef;
+  system?: LineupSystem;
+}
+
+const STATUS_WORDS: Record<Attendee["status"], string> = {
+  in: "is in",
+  maybe: "is only a maybe",
+  out: "said they're out",
+  invited: "hasn't answered",
+  waitlist: "is on the waitlist",
+};
+
+/**
+ * One plain sentence per warning, shared by the builder and agents. Coed
+ * warnings carry counts only (privacy: never who is in which category).
+ */
+export function describeWarning(w: LineupWarning, { nameOf, format, system = "standard" }: WarningContext): string {
+  const who = (id: string) => nameOf(id) ?? "Someone";
+  const label = (key: string) =>
+    lineupSlots(format, supportsSystem(format, system) ? system : "standard").find((s) => s.key === key)?.label ?? key;
+  const pos = (p: Position) => POSITION_LABELS[p].toLowerCase();
+  switch (w.kind) {
+    case "system_unsupported":
+      return `${format.label} doesn't support single-middle lineups.`;
+    case "system_not_allowed":
+      return "Single middle isn't allowed in this series. Turn on the house rule in the series, or switch to standard.";
+    case "empty_slot":
+      return w.optional
+        ? `No ${label(w.slot) === "L" ? "libero" : label(w.slot)} (optional).`
+        : `${label(w.slot)} is empty.`;
+    case "unknown_slot":
+      return `${w.slot} isn't a spot in ${format.label}.`;
+    case "unknown_player":
+      return `${who(w.personId)} isn't on the RSVP list for this event.`;
+    case "duplicate_player":
+      return `${who(w.personId)} is in more than one spot (${w.slots.map(label).join(", ")}).`;
+    case "not_confirmed":
+      return `${who(w.personId)} ${STATUS_WORDS[w.status]}.`;
+    case "second_choice":
+      return `${who(w.personId)} at ${pos(w.position)} isn't their first choice.`;
+    case "off_position":
+      return `${who(w.personId)} doesn't list ${pos(w.position)}.`;
+    case "coed_short":
+      return `Coed rule: ${w.onCourt} on court, needs at least ${w.min}.`;
+  }
+}
+
+/** True for warnings that are worth a look but don't make a lineup unplayable. */
+export const isMinor = (w: LineupWarning) => w.kind === "second_choice" || (w.kind === "empty_slot" && w.optional);
+
+/**
+ * Tap-to-place with swaps: put `personId` in `slot`. If they were already in
+ * another slot and `slot` was taken, the two trade places; otherwise whoever
+ * held `slot` goes to the bench.
+ */
+export function moveToSlot(assignments: Assignments, slot: string, personId: string): Record<string, string> {
+  const from = Object.keys(assignments).find((k) => assignments[k] === personId);
+  const displaced = assignments[slot];
+  const next = placePlayer(assignments, slot, personId);
+  if (from && from !== slot && displaced && displaced !== personId) next[from] = displaced;
+  return next;
+}
+
+/** Take whoever is in `slot` off the court. */
+export function clearSlot(assignments: Assignments, slot: string): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [k, v] of Object.entries(assignments)) if (v && k !== slot) next[k] = v;
   return next;
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { addRsvpsAction } from "@/app/actions";
+import { addRsvpsAction, newLineupAction } from "@/app/actions";
 import { CopyText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
@@ -9,6 +9,7 @@ import { RsvpChoice } from "@/app/_ui/RsvpChoice";
 import {
   btn,
   Card,
+  Chevron,
   Chip,
   Empty,
   Field,
@@ -176,25 +177,52 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           <CopyText text={update.text} chat={update.chat} />
         </Card>
 
-        <Card aria-labelledby="lineups" className="flex flex-col gap-2">
-          <SectionTitle id="lineups">Lineups</SectionTitle>
-          {e.lineups.length ? (
-            <ul className="text-sm">
-              {e.lineups.map((l) => (
-                <li key={l.id} className="flex min-h-11 items-center justify-between gap-2">
-                  <span className="font-semibold">{l.name}</span>
-                  <span className="text-muted">
-                    {l.system === "typewriter" ? "single middle" : "standard"}
-                    {l.isPrimary ? " · primary" : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted">No lineups yet.</p>
-          )}
-          <p className="text-xs text-muted">The lineup builder arrives in the next milestone.</p>
-        </Card>
+        {e.coverage && (
+          <Card aria-labelledby="lineups" className="flex flex-col gap-2">
+            <SectionTitle id="lineups" aside={e.lineups.length ? "Tap to open the court" : undefined}>
+              Lineups
+            </SectionTitle>
+            {e.lineups.length ? (
+              <ul className="flex flex-col">
+                {e.lineups.map((l) => {
+                  const flagged = l.checks.filter((c) => !c.includes("(optional)")).length;
+                  return (
+                    <li key={l.id}>
+                      <Link
+                        href={`/events/${e.id}/lineups/${l.id}`}
+                        className="-mx-2 flex min-h-12 items-center justify-between gap-2 rounded-xl px-2 hover:bg-ground"
+                      >
+                        <span className="flex flex-col">
+                          <span className="font-semibold">
+                            {l.name}
+                            {l.isPrimary && <span className="text-accent"> ★ primary</span>}
+                          </span>
+                          <span className="text-[13px] text-muted">
+                            {l.system === "typewriter" ? "Single middle" : "Standard"}
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-2">
+                          <Chip ok={flagged === 0}>{flagged === 0 ? "Checks OK" : `${flagged} to check`}</Chip>
+                          <Chevron />
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No lineups yet.</p>
+            )}
+            {e.status === "scheduled" && (
+              <form action={newLineupAction} className="flex flex-wrap gap-2">
+                <input type="hidden" name="eventId" value={e.id} />
+                <button className={e.lineups.length ? btn.secondary : btn.primary}>
+                  {e.lineups.length ? "+ New option" : "Suggest a lineup"}
+                </button>
+              </form>
+            )}
+          </Card>
+        )}
 
         {e.charges.length > 0 && (
           <Card aria-labelledby="money" className="flex flex-col gap-2">

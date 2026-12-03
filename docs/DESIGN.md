@@ -93,6 +93,8 @@ Crew ──< Person ──< PersonPosition
 - **Positions** (person preference): `S, OH, MB, OPP, L, DS`, ranked with the first preferred. An empty list means "plays anywhere" and never triggers off-position warnings.
 - **Coverage** = for an event, the count of `in` players whose **first choice** is each position, against the format's need. Players who list it as a later choice show as **flex** (informational). Optional slots (libero) are never "short". This is a deliberately simple heuristic, not optimal matching. It drives the chips. Needs follow the **primary lineup's system**: a typewriter primary needs 1 MB + 1 FLEX instead of 2 MB. When MB is short and the series allows typewriter, the coverage hint suggests it.
 - **Coed rules** (optional per series): e.g. "≥ 2 of category F on court" or "reverse coed: men can't attack from front row" (just a note for MVP). The person's _lineup category_ is optional, only used for these checks, never shown to players and never required.
+- **Suggested lineups** (`suggest_lineup`, "Suggest a lineup" in the app): the positional spots get the **best overall fit** from who's in (as many filled as possible, then the lowest total preference rank: first choice before plays-anywhere before second choice before off-position). It's an exact assignment over at most 7 spots, so a player who can play middle isn't spent at outside when they're the only one. Then the libero from people who list it, then the "anyone" spots in name order. With no system given, it picks single middle when the series allows it and exactly one middle is in.
+- **Builder**: tap a player, then a spot. Tapping someone on court selects them: tap another spot to move or swap, or send them to the bench. Edits are local until **Save**, which is one activity entry with Undo. The coed check needs lineup categories, which never reach the browser, so it runs on save.
 - **Rotation view**: the court diagram shows zones 1–6 for the selected rotation, with ← / → buttons to rotate. Serve order = slot order. Standard lineups repeat every 6 rotations, typewriter lineups every 15.
 
 ### 5.1 Single-middle "typewriter" (house rule)
@@ -119,7 +121,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /                       Home: upcoming events, needs-attention, quick add
 /events                 List/calendar, filter by kind
 /events/[id]            Event: header · RSVPs · Lineups · Money
-/events/[id]/lineup/[l] Lineup builder (full-screen court)
+/events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
 /series/[id]            Series: schedule, roster, settings, season charges
 /people                 Roster pool: positions, attendance %, balance
 /people/[id]            Person detail, history, owed
@@ -165,7 +167,7 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 - **M0** ✅ Scaffold, CI, schema, seed data, domain logic + tests.
 - **M1** ✅ Command layer + activity log, auth ([ADR 0006](decisions/0006-auth-better-auth.md)), People, Series, Events, organizer RSVPs, Home with coverage.
 - **M1.5** ✅ MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
-- **M2** Lineups (builder, options, warnings).
+- **M2** ✅ Lineups (builder, options, warnings, suggestions). Series lineup templates are deferred (TECH_DEBT).
 - **M3** Charges & paid tracking, Money page, copy-to-chat.
 - **M4** Player links (optional RSVP), settings.
 - **M5** Hosting (Turso), auth hardening, PWA.
@@ -208,6 +210,9 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 - Read: `get_attention`, `list_events`, `get_event`, `list_people`, `get_person`, `list_series`, `get_series`, `list_venues`, `list_activity`, `draft_chat_update`.
 - Write: `set_rsvps` (scope `rsvp`); `create_event`, `update_event`, `create_series`, `set_series_roster`, `create_person`, `update_person`, `archive_person` and `create_venue` (scope `schedule`); `undo` (needs the original action's scope).
 - Consequential: `cancel_event` (`schedule`).
+
+**Added in M2** (scope `lineup` for writes): `get_lineup` and `suggest_lineup` (read); `upsert_lineup` (create or patch: `slots` maps spot keys to a person or null, `replaceSlots` for the whole court, `system`, `makePrimary`, `expectedVersion`), `set_primary_lineup`, and `delete_lineup` (all undoable). `get_event` lists each lineup with its checks.
+
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 
 The table below is the full v1 set, including what M2–M4 add.
@@ -221,7 +226,7 @@ The table below is the full v1 set, including what M2–M4 add.
 | `list_activity`                                                                                                          | read              | `since` cursor, so a polling agent reads only what changed.                                                         |
 | `set_rsvps`                                                                                                              | write, idempotent | Batch: `[{person, status, note}]`. The main "copy from the group chat" flow.                                        |
 | `create_event`, `update_event`                                                                                           | write             | `create_series` takes a recurrence (`weeklyDates`).                                                                 |
-| `upsert_lineup`, `set_primary_lineup`                                                                                    | write, idempotent | Returns `checkLineup` warnings in plain words.                                                                      |
+| `get_lineup`, `upsert_lineup`, `set_primary_lineup`, `delete_lineup`                                                     | read / write      | Return `checkLineup` warnings in plain words. Upsert and set-primary are idempotent.                                |
 | `suggest_lineup`                                                                                                         | read              | Fills a lineup from who's in (system-aware: standard or typewriter). Doesn't save.                                  |
 | `draft_chat_update`                                                                                                      | read              | Returns paste-ready text **plus the event's chat link and label**, so the agent can send it with its own connector. |
 | `add_charge`                                                                                                             | write             | Draft only. Estimates computed live.                                                                                |

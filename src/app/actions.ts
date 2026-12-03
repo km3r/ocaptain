@@ -15,13 +15,17 @@ import {
   createPerson,
   createSeries,
   createVenue,
+  deleteLineup,
+  setPrimaryLineup,
   setRsvps,
+  suggestLineupCommand,
+  upsertLineup,
   setSeriesRoster,
   undo,
   updateEvent,
   updatePerson,
 } from "@/core/commands";
-import type { Position } from "@/domain/formats";
+import type { LineupSystem, Position } from "@/domain/formats";
 import type { RsvpStatus } from "@/domain/types";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
@@ -288,6 +292,62 @@ export async function createVenueAction(_prev: FormState, fd: FormData): Promise
     notes: str(fd, "notes"),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+// ── Lineups ──────────────────────────────────────────────────────────────
+
+/** "+" on the builder, or "Build a lineup" on an event: start from a suggestion (or empty), then open it. */
+export async function newLineupAction(fd: FormData): Promise<void> {
+  const eventId = str(fd, "eventId") ?? "";
+  const empty = str(fd, "start") === "empty";
+  let slots: Record<string, string> = {};
+  let system: LineupSystem | undefined;
+  if (!empty) {
+    const sug = await write(suggestLineupCommand, { eventId });
+    if (!sug.ok) throw new Error(failMessage(sug));
+    if (sug.status === "done") ({ saveAs: slots, system } = sug.result);
+  }
+  const r = await write(upsertLineup, { eventId, slots, system });
+  if (!r.ok) throw new Error(failMessage(r));
+  redirect(r.status === "done" ? `/events/${eventId}/lineups/${r.result.id}` : `/events/${eventId}`);
+}
+
+export interface SaveLineupResult {
+  error?: string;
+  version?: number;
+  checks?: string[];
+}
+
+/** The builder's Save: the whole lineup at once, guarded by the version it was opened at. */
+export async function saveLineupAction(input: {
+  lineupId: string;
+  version: number;
+  name: string;
+  system: LineupSystem;
+  slots: Record<string, string>;
+}): Promise<SaveLineupResult> {
+  const r = await write(upsertLineup, {
+    lineupId: input.lineupId,
+    expectedVersion: input.version,
+    name: input.name,
+    system: input.system,
+    slots: input.slots,
+    replaceSlots: true,
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  return r.status === "done" ? { version: r.result.version, checks: r.result.checks } : {};
+}
+
+export async function makePrimaryLineupAction(fd: FormData): Promise<void> {
+  const r = await write(setPrimaryLineup, { lineupId: str(fd, "lineupId") ?? "" });
+  if (!r.ok) throw new Error(failMessage(r));
+}
+
+export async function deleteLineupAction(fd: FormData): Promise<void> {
+  const eventId = str(fd, "eventId") ?? "";
+  const r = await write(deleteLineup, { lineupId: str(fd, "lineupId") ?? "" });
+  if (!r.ok) throw new Error(failMessage(r));
+  redirect(`/events/${eventId}/lineups`);
 }
 
 // ── Activity ─────────────────────────────────────────────────────────────
