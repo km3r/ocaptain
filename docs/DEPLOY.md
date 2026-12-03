@@ -21,18 +21,18 @@ Don't run `npm run db:seed` against production. It refuses non-`file:` URLs anyw
 ## 2. Vercel project and runtime settings
 
 1. In this folder: `vercel login`, then `vercel link` (create a project called `ocaptain`; Framework Next.js). That writes `.vercel/project.json` (git-ignored) with the org and project ids.
-2. In the Vercel dashboard, Project → Settings → General: Node.js 24. Don't connect the Git repository (CI deploys; `vercel.json` turns Git deploys off anyway).
+2. Node 24 comes from `engines` in package.json. Functions run in `pdx1` (Portland, `vercel.json`), next to the Turso database in `aws-us-west-2`: move both together, or every query crosses the country. Don't connect the Git repository (CI deploys; `vercel.json` turns Git deploys off anyway).
 3. Project → Settings → Environment Variables, **Production** only. These are runtime settings and live only in Vercel. Generate each secret separately with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`:
 
-| Variable                              | What                                                                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | From step 1                                                                                                                |
-| `BETTER_AUTH_URL`                     | The public origin, e.g. `https://ocaptain.vercel.app`. No path. OAuth for agents, player links and reset links all use it. |
-| `BETTER_AUTH_SECRET`                  | Sessions and OAuth signing                                                                                                 |
-| `CONFIRM_SECRET`                      | Preview → confirm tokens                                                                                                   |
-| `PLAYER_LINK_SECRET`                  | Player links. Changing it turns off every link.                                                                            |
-| `CRON_SECRET`                         | Daily housekeeping (`/api/maintenance`). Vercel Cron sends it automatically.                                               |
-| `RESEND_API_KEY`, `EMAIL_FROM`        | Password reset emails (optional, but without them nobody can reset a password)                                             |
+| Variable                              | What                                                                                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | From step 1                                                                                                                           |
+| `BETTER_AUTH_URL`                     | The public origin, e.g. `https://ocaptain-volleyball.vercel.app`. No path. OAuth for agents, player links and reset links all use it. |
+| `BETTER_AUTH_SECRET`                  | Sessions and OAuth signing                                                                                                            |
+| `CONFIRM_SECRET`                      | Preview → confirm tokens                                                                                                              |
+| `PLAYER_LINK_SECRET`                  | Player links. Changing it turns off every link.                                                                                       |
+| `CRON_SECRET`                         | Daily housekeeping (`/api/maintenance`). Vercel Cron sends it automatically.                                                          |
+| `RESEND_API_KEY`, `EMAIL_FROM`        | Password reset emails (optional, but without them nobody can reset a password)                                                        |
 
 The server checks these at start and refuses to run with a list of what's wrong (`src/lib/env.ts`).
 
