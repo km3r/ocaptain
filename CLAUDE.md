@@ -26,7 +26,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - Player links: `src/app/p/[token]` (no session). Players run only commands marked `forPlayers`. Needs `PLAYER_LINK_SECRET`.
 - Local login: `npm run db:seed` prints the demo organizer's email and a demo player link. The password is `DEMO_LOGIN` in `src/db/seed.ts`.
 - OAuth needs `BETTER_AUTH_URL` to equal the origin in use. The preview config (`.claude/launch.json`) runs on :3001 and sets it.
-- `drizzle/`: generated SQL migrations. Never hand-edit an applied one.
+- `drizzle/`: generated SQL migrations. Never hand-edit an applied one. Migrations must be backward compatible (add now; rename or drop in a later release). CI migrates production before the new code is live (ADR 0010).
 - Hosting and hardening (ADR 0009, docs/DEPLOY.md): `src/lib/env.ts` checks env at start, `src/core/rate-limit.ts` limits server actions, `/p` and `/mcp` (Better Auth only limits its own HTTP routes). New public paths that take input need a limit.
 - `docs/decisions/`: ADRs. Add one for any choice with real trade-offs.
 - `docs/reviews/`: design and code reviews.

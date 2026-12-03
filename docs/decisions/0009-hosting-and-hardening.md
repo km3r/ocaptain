@@ -19,7 +19,7 @@ One finding shaped the hardening. Better Auth's rate limiter runs in its HTTP ro
 
 **Runtime: Vercel, data on Turso.** Next.js 16 runs there without adapters, the free tiers cover a rec crew, and the libSQL client talks to Turso over HTTP from serverless functions. Nothing is Vercel-specific apart from `vercel.json`'s daily cron. `next start` on any Node 24 host works with the same env (see docs/DEPLOY.md). A file DB is still fine on a single server with a disk.
 
-**Migrations run as a separate step**, never at request time: `npm run db:migrate` (the same drizzle migrator the tests use), from the deploy build for production only. Generated SQL stays reviewed and committed (CI fails on drift).
+**Migrations run as a separate step**, never at request time: `npm run db:migrate` (the same drizzle migrator the tests use), from the CI deploy job (ADR 0010). Generated SQL stays reviewed and committed (CI fails on drift).
 
 **Start-up checks** (`src/lib/env.ts`, run from `src/instrumentation.ts`). In production, missing or short secrets, reused secrets, a non-https or path-bearing `BETTER_AUTH_URL`, or half an email setup stop the server with a list of what to fix. Softer problems are warnings: a remote DB without a token, a file DB, no email sender, no `CRON_SECRET`. Builds skip the check, so CI can build without secrets.
 

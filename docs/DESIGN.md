@@ -175,7 +175,7 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 - **M2** ✅ Lineups (builder, options, warnings, suggestions). Series lineup templates are deferred (TECH_DEBT).
 - **M3** ✅ Charges & paid tracking, Money page, copy-to-chat ([ADR 0003](decisions/0003-money-shares.md) addendum: re-split policy).
 - **M4** ✅ Player links (optional self-RSVP, waitlist, calendar), crew and series settings, RSVP mode and deadline on events ([ADR 0008](decisions/0008-player-links.md)).
-- **M5** Ready to deploy: start-up env checks, migrations as a deploy step, rate limits, password reset and change, security headers, daily housekeeping, installable PWA with an offline page ([ADR 0009](decisions/0009-hosting-and-hardening.md), [DEPLOY.md](DEPLOY.md)). Going live waits on the owner's Vercel and Turso accounts.
+- **M5** Ready to deploy: start-up env checks, migrations as a deploy step, rate limits, password reset and change, security headers, daily housekeeping, installable PWA with an offline page ([ADR 0009](decisions/0009-hosting-and-hardening.md), [DEPLOY.md](DEPLOY.md)). CI deploys from GitHub ([ADR 0010](decisions/0010-deploy-from-ci.md)). Going live waits on the owner's Vercel and Turso accounts.
 - Each milestone ships its commands to **both** the UI and MCP (parity test, §11.7).
 
 ## 11. Agent interface: run ocaptain from Claude Duet (or any MCP client)

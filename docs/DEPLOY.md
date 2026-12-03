@@ -1,6 +1,6 @@
 # Deploying ocaptain
 
-The default setup is Vercel for the app and Turso for the database ([ADR 0009](decisions/0009-hosting-and-hardening.md)). Any Node 24 host that runs `next start` works with the same environment.
+Production is Vercel for the app and Turso for the database ([ADR 0009](decisions/0009-hosting-and-hardening.md)). GitHub Actions deploys it from [km3r/ocaptain](https://github.com/km3r/ocaptain) ([ADR 0010](decisions/0010-deploy-from-ci.md)). Every push to `main` that passes the checks is built, the database is migrated, and the build is deployed and health-checked. Vercel's own Git deploys are off (`vercel.json`), so CI is the only way to production. Any Node 24 host that runs `next start` also works with the same environment.
 
 ## 1. Database (Turso)
 
@@ -18,31 +18,52 @@ $env:DATABASE_URL="libsql://…"; $env:DATABASE_AUTH_TOKEN="…"; npm run db:mig
 
 Don't run `npm run db:seed` against production. It refuses non-`file:` URLs anyway.
 
-## 2. Environment
+## 2. Vercel project and runtime settings
 
-Set these in the host's settings (Vercel: Project → Settings → Environment Variables, Production). Generate each secret separately: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
+1. In this folder: `vercel login`, then `vercel link` (create a project called `ocaptain`; Framework Next.js). That writes `.vercel/project.json` (git-ignored) with the org and project ids.
+2. In the Vercel dashboard, Project → Settings → General: Node.js 24. Don't connect the Git repository (CI deploys; `vercel.json` turns Git deploys off anyway).
+3. Project → Settings → Environment Variables, **Production** only. These are runtime settings and live only in Vercel. Generate each secret separately with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`:
 
-| Variable                              | What                                                                                                                        |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | From step 1                                                                                                                 |
-| `BETTER_AUTH_URL`                     | The public origin, e.g. `https://ocaptain.example.com`. No path. OAuth for agents, player links and reset links all use it. |
-| `BETTER_AUTH_SECRET`                  | Sessions and OAuth signing                                                                                                  |
-| `CONFIRM_SECRET`                      | Preview → confirm tokens                                                                                                    |
-| `PLAYER_LINK_SECRET`                  | Player links. Changing it turns off every link.                                                                             |
-| `CRON_SECRET`                         | Daily housekeeping (`/api/maintenance`). Vercel Cron sends it automatically.                                                |
-| `RESEND_API_KEY`, `EMAIL_FROM`        | Password reset emails (optional, but without them nobody can reset a password)                                              |
+| Variable                              | What                                                                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | From step 1                                                                                                                |
+| `BETTER_AUTH_URL`                     | The public origin, e.g. `https://ocaptain.vercel.app`. No path. OAuth for agents, player links and reset links all use it. |
+| `BETTER_AUTH_SECRET`                  | Sessions and OAuth signing                                                                                                 |
+| `CONFIRM_SECRET`                      | Preview → confirm tokens                                                                                                   |
+| `PLAYER_LINK_SECRET`                  | Player links. Changing it turns off every link.                                                                            |
+| `CRON_SECRET`                         | Daily housekeeping (`/api/maintenance`). Vercel Cron sends it automatically.                                               |
+| `RESEND_API_KEY`, `EMAIL_FROM`        | Password reset emails (optional, but without them nobody can reset a password)                                             |
 
 The server checks these at start and refuses to run with a list of what's wrong (`src/lib/env.ts`).
 
-## 3. Vercel
+## 3. GitHub: the `production` environment
 
-1. Import the GitHub repository. Framework: Next.js. Node 24.
-2. Leave the build command as is: Vercel runs `npm run vercel-build`, which applies migrations on production deploys only (previews never touch the production schema), then builds.
-3. Deploy, then open `/api/health`. It should answer `{"ok":true}`.
-4. Sign up as the first organizer and create the crew.
-5. Connect an agent: Settings → Agents, or `claude mcp add --transport http ocaptain https://<origin>/mcp`.
+Repository → Settings → Environments → New environment `production`. Optionally add yourself as a required reviewer, so each deploy waits for a click. Then add:
 
-`vercel.json` schedules `/api/maintenance` daily.
+| Kind     | Name                                  | Value                                                                              |
+| -------- | ------------------------------------- | ---------------------------------------------------------------------------------- |
+| Secret   | `VERCEL_TOKEN`                        | vercel.com → Account Settings → Tokens (scope: your team)                          |
+| Secret   | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`  | `orgId` and `projectId` from `.vercel/project.json`                                |
+| Secret   | `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | Same as in Vercel. CI uses them only to run migrations.                            |
+| Variable | `PRODUCTION_URL`                      | Same as `BETTER_AUTH_URL`. The deploy health-checks `<PRODUCTION_URL>/api/health`. |
+
+With the GitHub CLI, from this folder: `gh secret set VERCEL_TOKEN --env production` (it prompts for the value), and `gh variable set PRODUCTION_URL --env production --body https://…`.
+
+## 4. Deploy
+
+Push to `main` (or re-run the workflow). The `deploy` job in `.github/workflows/ci.yml`:
+
+1. checks the settings above are present;
+2. builds with the Vercel CLI (pinned), using the project's production settings;
+3. runs `npm run db:migrate` against Turso, only after the build succeeded;
+4. deploys the prebuilt output to production;
+5. checks `/api/health` until it answers `{"ok":true}`.
+
+A deploy never cancels another one halfway. Afterwards: sign up as the first organizer, create the crew, and connect an agent (Settings → Agents, or `claude mcp add --transport http ocaptain https://<origin>/mcp`). `vercel.json` schedules `/api/maintenance` daily.
+
+**Migrations must be backward compatible.** The previous deployment keeps serving for a minute after the migration runs. Add columns and tables freely. Rename or drop in two releases: first stop using the old one, then remove it.
+
+**Rollback:** `vercel rollback` (or Instant Rollback in the dashboard) switches back to the previous deployment. Because migrations are additive, the old code still works on the new schema.
 
 ## Elsewhere (`next start`)
 
