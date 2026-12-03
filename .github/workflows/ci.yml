@@ -40,7 +40,8 @@ jobs:
   # Build first, so a broken build never touches the schema; then migrate; then ship the prebuilt output.
   deploy:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Skipped until the repository variable PRODUCTION_URL is set (docs/DEPLOY.md step 3).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
