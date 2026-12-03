@@ -1,6 +1,6 @@
 # 0009: Hosting on Vercel + Turso, with our own rate limits, start-up checks and a minimal PWA
 
-- Status: accepted (2026-12-03); deploy pending the owner's accounts
+- Status: accepted (2026-12-03); live at ocaptain-volleyball.vercel.app since 2026-12-03
 - Decided by: Claude (M5)
 
 ## Context
