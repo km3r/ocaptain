@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { newLineupAction } from "@/app/actions";
+import { TemplatePicker } from "@/app/_ui/TemplatePicker";
 import { btn, Card, PageHeader, Skeleton } from "@/app/_ui/ui";
-import { getEvent } from "@/core/commands";
+import { getEvent, getSeries } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
@@ -25,6 +26,7 @@ async function LineupsContent({ params }: Pick<PageProps<"/events/[id]/lineups">
   const open = e.lineups.find((l) => l.isPrimary) ?? e.lineups[0];
   if (open) redirect(`/events/${e.id}/lineups/${open.id}`);
   const positional = e.coverage !== null && e.format !== "open";
+  const series = e.series && positional ? await read(ctx, getSeries, { seriesId: e.series.id }) : null;
 
   return (
     <>
@@ -44,6 +46,7 @@ async function LineupsContent({ params }: Pick<PageProps<"/events/[id]/lineups">
                   Start empty
                 </button>
               </form>
+              {series && <TemplatePicker eventId={e.id} seriesName={series.name} templates={series.lineupTemplates} />}
             </>
           ) : (
             <p className="text-ink-2">This is a headcount-only event: there are no positions to line up.</p>

@@ -66,6 +66,9 @@ const samples = (): Record<string, unknown> => ({
   revoke_co_captain_invite: { inviteId: "__invite__" },
   remove_co_captain: { organizer: "Robin" },
   transfer_ownership: { organizer: "Robin" },
+  save_lineup_template: { lineupId: "__lineup__" },
+  apply_lineup_template: { eventId: t.seeded.thursdayId, templateId: "__template__" },
+  delete_lineup_template: { templateId: "__template__" },
   undo: { activityId: "__last__" },
 });
 
@@ -80,6 +83,9 @@ async function sampleFor(name: string): Promise<unknown> {
   });
   const entry = await t.db.query.charges.findFirst({ where: (x, { eq }) => eq(x.label, "Entry fee") });
   const court = await t.db.query.charges.findFirst({ where: (x, { eq }) => eq(x.label, "Court rental") });
+  const template = raw.includes("__template__")
+    ? await t.db.insert(s.lineups).values({ seriesId: league, name: "League 5-1" }).returning()
+    : [];
   const invite = raw.includes("__invite__")
     ? await t.db
         .insert(s.crewInvites)
@@ -93,6 +99,7 @@ async function sampleFor(name: string): Promise<unknown> {
       .replaceAll("__league__", league)
       .replaceAll("__last__", last)
       .replaceAll("__invite__", invite[0]?.id ?? "")
+      .replaceAll("__template__", template[0]?.id ?? "")
       .replaceAll("__lineup2__", plans[1]?.id ?? "")
       .replaceAll("__lineup__", plans[0]?.id ?? ""),
   ) as unknown;

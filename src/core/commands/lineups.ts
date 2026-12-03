@@ -45,7 +45,7 @@ async function bundleFor(ctx: RunContext, eventIdValue: string): Promise<EventBu
 }
 
 /** A lineup in this crew, with its event's bundle. */
-async function loadLineup(ctx: RunContext, id: string): Promise<{ b: EventBundle; l: LineupWithSlots }> {
+export async function loadLineup(ctx: RunContext, id: string): Promise<{ b: EventBundle; l: LineupWithSlots }> {
   const [row] = await ctx.db
     .select({ eventId: s.lineups.eventId })
     .from(s.lineups)

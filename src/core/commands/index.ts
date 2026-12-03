@@ -11,6 +11,7 @@ export * from "./people";
 export * from "./players";
 export * from "./rsvps";
 export * from "./series";
+export * from "./templates";
 export * from "./undo";
 export * from "./venues";
 export type * from "./views";

@@ -36,6 +36,9 @@ import {
   unmarkPaid,
   updateCharge,
   setPrimaryLineup,
+  applyLineupTemplate,
+  deleteLineupTemplate,
+  saveLineupTemplate,
   setRsvps,
   suggestLineupCommand,
   upsertLineup,
@@ -400,6 +403,25 @@ export async function newLineupAction(fd: FormData): Promise<void> {
   const r = await write(upsertLineup, { eventId, slots, system });
   if (!r.ok) throw new Error(failMessage(r));
   redirect(r.status === "done" ? `/events/${eventId}/lineups/${r.result.id}` : `/events/${eventId}`);
+}
+
+/** Save the lineup (as last saved) as a template on its series. */
+export async function saveLineupTemplateAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(saveLineupTemplate, { lineupId: str(fd, "lineupId") ?? "", name: str(fd, "name") });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/** A new option from a series template, then open it. */
+export async function applyLineupTemplateAction(fd: FormData): Promise<void> {
+  const eventId = str(fd, "eventId") ?? "";
+  const r = await write(applyLineupTemplate, { eventId, templateId: str(fd, "templateId") ?? "" });
+  if (!r.ok) throw new Error(failMessage(r));
+  redirect(r.status === "done" ? `/events/${eventId}/lineups/${r.result.id}` : `/events/${eventId}`);
+}
+
+export async function deleteLineupTemplateAction(fd: FormData): Promise<void> {
+  const r = await write(deleteLineupTemplate, { templateId: str(fd, "templateId") ?? "" });
+  if (!r.ok) throw new Error(failMessage(r));
 }
 
 export interface SaveLineupResult {

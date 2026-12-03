@@ -7,6 +7,7 @@ import { zonedToUtc } from "@/domain/time";
 import * as s from "@/db/schema";
 import { CommandError, defineRead, defineWrite, type RunContext } from "./core";
 import { assertUntouched, DEFAULT_DURATION_MIN } from "./events";
+import { templateViews, type LineupTemplateView } from "./templates";
 import { bumpRowVersion, loadEvent, loadSeries, resolvePeople, resolveVenue } from "./resolve";
 import {
   expectedVersion,
@@ -43,6 +44,8 @@ export interface SeriesSummary {
 export interface SeriesDetail extends SeriesSummary {
   roster: (PersonView & { role: "regular" | "sub" })[];
   upcoming: EventSummary[];
+  /** Saved lineups to apply to any week (apply_lineup_template). */
+  lineupTemplates: LineupTemplateView[];
 }
 
 async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSummary[]> {
@@ -84,8 +87,10 @@ export async function seriesDetail(ctx: RunContext, id: string): Promise<SeriesD
     .where(eq(s.seriesRoster.seriesId, id))
     .orderBy(asc(s.people.name));
   const upcoming = await loadEventBundles(ctx.db, ctx.crewId, { seriesId: id, from: ctx.now, limit: 20 });
+  const lineupTemplates = await templateViews(ctx, row);
   return {
     ...summary,
+    lineupTemplates,
     roster: roster.map((r) => ({ ...personView(r.person, ctx), role: r.role })),
     upcoming: upcoming.map((b) => eventSummary(b, ctx.crew)),
   };

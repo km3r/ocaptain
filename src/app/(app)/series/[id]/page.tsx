@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { setRosterAction, updateSeriesAction } from "@/app/actions";
+import { deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
 import { EventCard } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import {
@@ -133,6 +133,33 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
             </ActionForm>
           )}
         </Card>
+
+        {x.lineupTemplates.length > 0 && (
+          <Card aria-labelledby="templates" className="flex flex-col gap-2">
+            <SectionTitle id="templates" aside="Apply from any week's lineups">
+              Lineup templates
+            </SectionTitle>
+            <ul className="flex flex-col divide-y divide-line">
+              {x.lineupTemplates.map((t) => (
+                <li key={t.id} className="flex min-h-12 items-center justify-between gap-2 py-1.5">
+                  <span>
+                    <span className="font-semibold">{t.name}</span>
+                    <span className="block text-[13px] text-muted">
+                      {t.slots
+                        .filter((sl) => sl.person)
+                        .map((sl) => `${sl.label} ${sl.person?.name}`)
+                        .join(" · ") || "Empty"}
+                    </span>
+                  </span>
+                  <form action={deleteLineupTemplateAction}>
+                    <input type="hidden" name="templateId" value={t.id} />
+                    <button className={btn.quiet}>Delete</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         <details className="rounded-2xl border border-line bg-surface px-4 py-1">
           <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Series settings</summary>

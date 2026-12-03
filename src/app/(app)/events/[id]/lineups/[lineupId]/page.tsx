@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { deleteLineupAction, makePrimaryLineupAction, newLineupAction } from "@/app/actions";
+import { deleteLineupAction, makePrimaryLineupAction, newLineupAction, saveLineupTemplateAction } from "@/app/actions";
+import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { TemplatePicker } from "@/app/_ui/TemplatePicker";
 import { btn, PageHeader, Skeleton } from "@/app/_ui/ui";
-import { getEvent, getLineup } from "@/core/commands";
+import { getEvent, getLineup, getSeries } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 import { LineupBuilder, type BuilderPerson } from "./LineupBuilder";
@@ -23,6 +25,7 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
   const { ctx } = await requireCrew();
   const [e, l] = await Promise.all([read(ctx, getEvent, { eventId: id }), read(ctx, getLineup, { lineupId })]);
   if (l.eventId !== e.id) notFound();
+  const series = e.series ? await read(ctx, getSeries, { seriesId: e.series.id }) : null;
 
   const people: BuilderPerson[] = e.rsvps.map((r) => ({
     id: r.personId,
@@ -70,6 +73,26 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
             <input type="hidden" name="lineupId" value={l.id} />
             <button className={`${btn.primary} min-h-12 w-full`}>Make this the primary lineup</button>
           </form>
+        )}
+        {series && (
+          <details className="rounded-2xl border border-line bg-surface px-4 py-1">
+            <summary className="flex min-h-12 cursor-pointer items-center font-semibold">
+              {series.name} templates
+            </summary>
+            <div className="flex flex-col gap-4 pb-4">
+              <ActionForm action={saveLineupTemplateAction}>
+                <input type="hidden" name="lineupId" value={l.id} />
+                <p className="text-sm text-ink-2">
+                  Save “{l.name}” as it was last saved, to reuse on any {series.name} week. The same name replaces that
+                  template.
+                </p>
+                <SubmitButton className={btn.secondary} pendingLabel="Saving…">
+                  Save as a template
+                </SubmitButton>
+              </ActionForm>
+              <TemplatePicker eventId={e.id} seriesName={series.name} templates={series.lineupTemplates} />
+            </div>
+          </details>
         )}
         <form action={deleteLineupAction} className="self-center">
           <input type="hidden" name="eventId" value={e.id} />

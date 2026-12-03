@@ -39,6 +39,7 @@ import {
 } from "./players";
 import { setRsvps } from "./rsvps";
 import { createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
+import { applyLineupTemplate, deleteLineupTemplate, saveLineupTemplate } from "./templates";
 import { undo } from "./undo";
 import { createVenue, listVenues } from "./venues";
 
@@ -96,6 +97,9 @@ const list = (): readonly AnyCommand[] => [
   revokeCoCaptainInvite,
   removeCoCaptain,
   transferOwnership,
+  saveLineupTemplate,
+  applyLineupTemplate,
+  deleteLineupTemplate,
   undo,
 ];
 
