@@ -29,7 +29,14 @@ import {
 } from "./money";
 import { deleteLineup, getLineup, setPrimaryLineup, suggestLineupCommand, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
-import { getPlayerLink, getPlayerView, issuePlayerLink, revokePlayerLink, setMyRsvp } from "./players";
+import {
+  getPlayerLink,
+  getPlayerView,
+  issuePlayerLink,
+  revokePlayerLink,
+  setMyCalendarFeed,
+  setMyRsvp,
+} from "./players";
 import { setRsvps } from "./rsvps";
 import { createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
 import { undo } from "./undo";
@@ -96,7 +103,7 @@ const list = (): readonly AnyCommand[] => [
  * Commands only a player link runs. Not MCP tools: agents act for an
  * organizer and use set_rsvps. Still looked up by name (for undo).
  */
-const playerOnly = (): readonly AnyCommand[] => [setMyRsvp];
+const playerOnly = (): readonly AnyCommand[] => [setMyRsvp, setMyCalendarFeed];
 
 let all: readonly AnyCommand[] | undefined;
 let players: readonly AnyCommand[] | undefined;

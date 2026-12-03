@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { myRsvpAction, signOutAction, unlinkMeAction } from "@/app/actions";
+import { myCalendarAction, myRsvpAction, signOutAction, unlinkMeAction } from "@/app/actions";
+import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
 import { PlayerGames } from "@/app/_ui/PlayerGames";
 import { btn, Skeleton } from "@/app/_ui/ui";
 import { listMemberships } from "@/core/account";
@@ -76,6 +77,7 @@ async function CrewGames({ personId, several }: { personId: string; several: boo
       {several && <h2 className="font-display mt-2 text-xl font-semibold">{v.crewName}</h2>}
       {!several && <span className="-mb-2 text-[13px] font-semibold text-ink-2">{v.crewName}</span>}
       <PlayerGames v={v} rsvp={{ action: myRsvpAction, hidden: { personId } }} />
+      <CalendarSubscribe feed={v.calendarFeed ?? null} action={myCalendarAction} hidden={{ personId }} />
       <details className="text-sm text-ink-2">
         <summary className="flex min-h-11 cursor-pointer items-center">Not {player.name}?</summary>
         <form action={unlinkMeAction} className="flex flex-col gap-2 pb-2">

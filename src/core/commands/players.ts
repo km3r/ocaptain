@@ -26,7 +26,7 @@ import {
 import { formatWhen } from "@/domain/time";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
-import { linkVersion, newLinkNonce, playerLinkSecret, playerLinkUrl } from "../player-links";
+import { calendarFeedUrl, linkVersion, newLinkNonce, playerLinkSecret, playerLinkUrl } from "../player-links";
 import {
   CommandError,
   defineConsequential,
@@ -242,6 +242,23 @@ export interface PlayerView {
   days: number;
   events: PlayerEvent[];
   money: { owedCents: number; owed: string; lines: PlayerMoneyLine[] };
+  /**
+   * The person's read-only calendar subscribe link, null until they make one.
+   * Only when the player is asking (a link or their account), never to organizers or agents.
+   */
+  calendarFeed?: CalendarFeed | null;
+}
+
+export interface CalendarFeed {
+  /** https URL, for "add calendar from URL" (Google Calendar). */
+  url: string;
+  /** The same as webcal://, which opens Apple Calendar and Outlook directly. */
+  webcal: string;
+}
+
+function calendarFeed(ctx: Pick<RunContext, "playerLinkSecret">, nonce: string): CalendarFeed {
+  const url = calendarFeedUrl(secretOf(ctx), nonce);
+  return { url, webcal: url.replace(/^https?:/, "webcal:") };
 }
 
 /** How far back an event still shows (it's probably still on). */
@@ -371,6 +388,9 @@ async function playerView(
     days: "days" in q ? q.days : 0,
     events,
     money: { owedCents, owed: money(owedCents), lines },
+    ...(ctx.actor.kind === "player"
+      ? { calendarFeed: me.calendarToken ? calendarFeed(ctx, me.calendarToken) : null }
+      : {}),
   };
 }
 
@@ -514,5 +534,31 @@ export const setMyRsvp = defineWrite({
   undo: (ctx, data) => {
     if (!setRsvps.undo) throw new Error("set_rsvps lost its undo");
     return setRsvps.undo(ctx, data);
+  },
+});
+
+export const setMyCalendarFeed = defineWrite({
+  name: "set_my_calendar_feed",
+  title: "My calendar subscribe link",
+  description:
+    "A player makes (or, with reset, replaces) a read-only link their calendar app subscribes to: their games for the next 60 days. It can't RSVP. Player links and accounts only.",
+  scope: "rsvp",
+  forPlayers: true,
+  idempotent: false,
+  destructive: false,
+  input: z.object({ reset: z.boolean().default(false) }),
+  async run(ctx, input) {
+    const actor = ctx.actor;
+    if (actor.kind !== "player") throw new CommandError("forbidden", "Calendar links are made by the player.");
+    const me = await resolvePerson(ctx.db, ctx.crewId, actor.personId);
+    if (me.calendarToken && !input.reset)
+      return { result: calendarFeed(ctx, me.calendarToken), summary: "Calendar link unchanged", noop: true };
+    const nonce = newLinkNonce();
+    await ctx.db.update(s.people).set({ calendarToken: nonce }).where(eq(s.people.id, me.id));
+    return {
+      result: calendarFeed(ctx, nonce),
+      summary: me.calendarToken ? "Reset their calendar subscribe link" : "Made a calendar subscribe link",
+      secret: true,
+    };
   },
 });

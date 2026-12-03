@@ -40,6 +40,7 @@ import {
   suggestLineupCommand,
   upsertLineup,
   setSeriesRoster,
+  setMyCalendarFeed,
   setMyRsvp,
   undo,
   updateEvent,
@@ -697,6 +698,16 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   revalidatePath("/me");
   if (r.status !== "done") return null;
   return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+}
+
+/** /me: make or reset the read-only calendar link for one of this account's people. */
+export async function myCalendarAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { ctx } = await requirePlayer(str(fd, "personId") ?? "");
+  const reset = bool(fd, "reset");
+  const r = await execute(ctx, setMyCalendarFeed, { reset });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status !== "done") return null;
+  return { secret: r.result.url, ...(reset ? { ok: "New link made. Subscribe with this one." } : {}) };
 }
 
 export async function unlinkMeAction(fd: FormData): Promise<void> {

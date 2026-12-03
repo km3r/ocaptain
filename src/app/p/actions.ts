@@ -4,9 +4,9 @@
  * re-checked on every call, and the command layer limits what it can do.
  */
 import { revalidatePath } from "next/cache";
-import { execute, setMyRsvp } from "@/core/commands";
+import { execute, setMyCalendarFeed, setMyRsvp } from "@/core/commands";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
-import { str, strOrNull, type FormState } from "@/lib/forms";
+import { bool, str, strOrNull, type FormState } from "@/lib/forms";
 import { DEAD_LINK, playerSession } from "@/lib/player";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { failMessage } from "@/lib/run";
@@ -29,4 +29,17 @@ export async function playerRsvpAction(_prev: FormState, fd: FormData): Promise<
   revalidatePath(`/p/${token}`);
   if (r.status !== "done") return null;
   return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+}
+
+/** Make or reset the read-only calendar link; the URL comes back as `secret`. */
+export async function playerCalendarAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const token = str(fd, "token") ?? "";
+  const limited = await overLimit(["playerIp", await clientIp()]);
+  if (limited) return { error: limited };
+  const session = await playerSession(token);
+  if (!session) return { error: DEAD_LINK };
+  const r = await execute(session.ctx, setMyCalendarFeed, { reset: bool(fd, "reset") });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status !== "done") return null;
+  return { secret: r.result.url, ...(bool(fd, "reset") ? { ok: "New link made. Subscribe with this one." } : {}) };
 }

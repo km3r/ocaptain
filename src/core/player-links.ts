@@ -24,24 +24,33 @@ export function newLinkNonce(): string {
   return randomBytes(16).toString("base64url");
 }
 
-function signature(secret: string, nonce: string): Buffer {
-  return createHmac("sha256", secret).update(`ocaptain/player-link/v1:${nonce}`).digest().subarray(0, SIG_BYTES);
+/**
+ * What a token is for. Each purpose signs differently, so a calendar feed
+ * token (read-only) can never be used as a player link (which can RSVP).
+ */
+type Purpose = "player-link" | "calendar-feed";
+
+function signature(secret: string, nonce: string, purpose: Purpose): Buffer {
+  return createHmac("sha256", secret).update(`ocaptain/${purpose}/v1:${nonce}`).digest().subarray(0, SIG_BYTES);
 }
 
-export function playerLinkToken(secret: string, nonce: string): string {
-  return `${nonce}.${signature(secret, nonce).toString("base64url")}`;
-}
+const sign = (secret: string, nonce: string, purpose: Purpose) =>
+  `${nonce}.${signature(secret, nonce, purpose).toString("base64url")}`;
 
-/** The nonce inside a correctly signed token, else null. Constant-time on the signature. */
-export function verifyPlayerLinkToken(secret: string, token: string): string | null {
+function verify(secret: string, token: string, purpose: Purpose): string | null {
   const m = TOKEN_RE.exec(token);
   const nonce = m?.[1];
   const sig = m?.[2];
   if (!nonce || !sig) return null;
   const given = Buffer.from(sig, "base64url");
-  const want = signature(secret, nonce);
+  const want = signature(secret, nonce, purpose);
   return given.length === want.length && timingSafeEqual(given, want) ? nonce : null;
 }
+
+export const playerLinkToken = (secret: string, nonce: string) => sign(secret, nonce, "player-link");
+
+/** The nonce inside a correctly signed token, else null. Constant-time on the signature. */
+export const verifyPlayerLinkToken = (secret: string, token: string) => verify(secret, token, "player-link");
 
 /**
  * Stands in for the nonce wherever a version is needed (confirm tokens,
@@ -79,5 +88,33 @@ export async function resolvePlayerLink(
     .select()
     .from(s.people)
     .where(and(eq(s.people.playerToken, nonce), isNull(s.people.archivedAt)));
+  return p ?? null;
+}
+
+// ── Calendar feeds (ADR 0011 addendum) ───────────────────────────────────
+// A read-only subscribe URL for one person's games, separate from the player
+// link: calendar apps keep and resend URLs, so this one can't RSVP. Same
+// scheme (`people.calendar_token` holds the nonce), its own signature.
+
+export const calendarFeedToken = (secret: string, nonce: string) => sign(secret, nonce, "calendar-feed");
+export const calendarFeedPath = (token: string) => `/cal/${token}/games.ics`;
+
+export function calendarFeedUrl(secret: string, nonce: string): string {
+  const origin = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
+  return `${origin}${calendarFeedPath(calendarFeedToken(secret, nonce))}`;
+}
+
+/** The active person a feed belongs to, or null (bad signature, reset, or archived). */
+export async function resolveCalendarFeed(
+  db: Queryable,
+  secret: string,
+  token: string,
+): Promise<PlayerLinkPerson | null> {
+  const nonce = verify(secret, token, "calendar-feed");
+  if (!nonce) return null;
+  const [p] = await db
+    .select()
+    .from(s.people)
+    .where(and(eq(s.people.calendarToken, nonce), isNull(s.people.archivedAt)));
   return p ?? null;
 }

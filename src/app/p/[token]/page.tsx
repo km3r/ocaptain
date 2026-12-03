@@ -7,7 +7,8 @@ import { getPlayerView } from "@/core/commands";
 import { DEAD_LINK, playerSession } from "@/lib/player";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { read } from "@/lib/run";
-import { playerRsvpAction } from "../actions";
+import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
+import { playerCalendarAction, playerRsvpAction } from "../actions";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export async function generateMetadata({ params }: PageProps<"/p/[token]">): Promise<Metadata> {
@@ -65,13 +66,9 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
 
       <PlayerGames v={v} rsvp={{ action: playerRsvpAction, hidden: { token } }} />
 
+      <CalendarSubscribe feed={v.calendarFeed ?? null} action={playerCalendarAction} hidden={{ token }} />
+
       <div className="flex flex-col items-center">
-        <a
-          href={`/p/${token}/calendar.ics`}
-          className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline-offset-4 hover:underline"
-        >
-          Add all to my calendar
-        </a>
         <a
           href={`/p/${token}/account`}
           className="inline-flex min-h-11 items-center text-sm text-ink-2 underline underline-offset-4"

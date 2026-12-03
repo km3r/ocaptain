@@ -57,6 +57,13 @@
       "when": 1796335976565,
       "tag": "0007_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796337457725,
+      "tag": "0008_calendar_feeds",
+      "breakpoints": true
     }
   ]
 }

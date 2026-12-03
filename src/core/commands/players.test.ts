@@ -83,7 +83,10 @@ describe("get_player_view", () => {
 
   it("previews exactly what the player sees, even for an organizer with admin", async () => {
     const asOrganizer = await t.ok(t.ctx(), getPlayerView, { person: "Jordan" });
-    expect(asOrganizer).toEqual(await t.ok(jordan, getPlayerView, {}));
+    // Everything but the player's own calendar link, which only the player gets.
+    const { calendarFeed, ...asPlayer } = await t.ok(jordan, getPlayerView, {});
+    expect(calendarFeed).toBeNull();
+    expect(asOrganizer).toEqual(asPlayer);
     expect((await t.err(t.ctx(), getPlayerView, {})).code).toBe("invalid_input");
   });
 

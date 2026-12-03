@@ -417,6 +417,8 @@ export const people = sqliteTable(
      * player who claimed their link. Optional; one person per account per crew.
      */
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    /** Nonce for the person's read-only calendar feed (src/core/player-links.ts). Null = none yet. */
+    calendarToken: text("calendar_token"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
   },
@@ -424,6 +426,7 @@ export const people = sqliteTable(
     index("people_crew_idx").on(t.crewId),
     uniqueIndex("people_token_idx").on(t.playerToken),
     uniqueIndex("people_crew_user_idx").on(t.crewId, t.userId),
+    uniqueIndex("people_calendar_idx").on(t.calendarToken),
     index("people_user_idx").on(t.userId),
   ],
 );
