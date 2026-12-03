@@ -2,7 +2,14 @@
  * Every command, by name. The MCP server (M1.5) exposes exactly this list,
  * and the parity test checks it, so a command added here is an agent tool.
  */
-import { addMe, inviteCoCaptain, removeCoCaptain, revokeCoCaptainInvite, unlinkAccount } from "./captains";
+import {
+  addMe,
+  inviteCoCaptain,
+  removeCoCaptain,
+  revokeCoCaptainInvite,
+  transferOwnership,
+  unlinkAccount,
+} from "./captains";
 import type { AnyCommand } from "./core";
 import { getCrew, updateCrew } from "./crew";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
@@ -81,6 +88,7 @@ const list = (): readonly AnyCommand[] => [
   inviteCoCaptain,
   revokeCoCaptainInvite,
   removeCoCaptain,
+  transferOwnership,
   undo,
 ];
 

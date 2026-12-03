@@ -4,7 +4,14 @@ import * as s from "@/db/schema";
 import { acceptInvite, inviteInfo } from "../account";
 import { createAgentToken, resolveAgentToken } from "../agent-tokens";
 import { inviteHash, MAX_OPEN_INVITES } from "../invites";
-import { addMe, inviteCoCaptain, removeCoCaptain, revokeCoCaptainInvite, unlinkAccount } from "./captains";
+import {
+  addMe,
+  inviteCoCaptain,
+  removeCoCaptain,
+  revokeCoCaptainInvite,
+  transferOwnership,
+  unlinkAccount,
+} from "./captains";
 import type { AnyCommand, CommandContext } from "./core";
 import { getCrew } from "./crew";
 import { execute, type InputOf, type OutputOf } from "./execute";
@@ -214,5 +221,31 @@ describe("remove_co_captain", () => {
     expect(left).toBeUndefined();
     // People and history stay.
     expect((await t.ok(t.ctx(), listPeople, {})).length).toBeGreaterThan(5);
+  });
+});
+
+describe("transfer_ownership", () => {
+  it("hands the crew to a co-captain; the old owner becomes a co-captain who can leave", async () => {
+    expect((await t.err(robin, transferOwnership, { organizer: "Maya" })).message).toMatch(/Only the crew's owner/);
+    expect((await t.err(t.ctx(), transferOwnership, { organizer: "Maya" })).code).toBe("invalid_input");
+
+    const { preview } = await confirm(t.ctx(), transferOwnership, { organizer: "Robin" });
+    expect(preview.summary).toMatch(/Make Robin the owner of Thursday Crew. You become a co-captain/);
+    const crew = await t.ok(t.ctx(), getCrew, {});
+    expect(crew.organizers.map((o) => [o.name, o.role])).toEqual([
+      ["Robin", "owner"],
+      ["Maya", "organizer"],
+    ]);
+    expect(crew.you.role).toBe("organizer");
+
+    // The new owner is in charge now; the old one can't take it back, but can leave.
+    expect((await t.err(t.ctx(), transferOwnership, { organizer: "Robin" })).code).toBe("forbidden");
+    await confirm(t.ctx(), removeCoCaptain, { organizer: MAYA_USER });
+    expect((await t.ok(robin, getCrew, {})).organizers.map((o) => o.name)).toEqual(["Robin"]);
+  });
+
+  it("points a leaving owner at the handover", async () => {
+    const e = await t.err(t.ctx(), removeCoCaptain, { organizer: MAYA_USER });
+    expect(e.hint).toMatch(/transfer_ownership/);
   });
 });

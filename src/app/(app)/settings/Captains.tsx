@@ -1,5 +1,10 @@
 import Link from "next/link";
-import { inviteCoCaptainAction, removeCoCaptainAction, revokeInviteAction } from "@/app/actions";
+import {
+  inviteCoCaptainAction,
+  removeCoCaptainAction,
+  revokeInviteAction,
+  transferOwnershipAction,
+} from "@/app/actions";
 import { ConfirmForm } from "@/app/_ui/ConfirmForm";
 import { btn, Card, SectionTitle } from "@/app/_ui/ui";
 import type { CrewView } from "@/core/commands";
@@ -27,19 +32,44 @@ export function Captains({ info }: { info: CrewView }) {
               </span>
               <span className="text-[13px] font-semibold text-ink-2">{ROLE[o.role]}</span>
             </div>
-            {o.role !== "owner" && (owner || o.isYou) && (
+            {o.role !== "owner" && owner && (
               <details>
                 <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-ink-2">
-                  {o.isYou ? "Leave the crew" : `Remove ${o.name}`}
+                  Manage {o.name}
+                </summary>
+                <div className="flex flex-col gap-3 pb-1">
+                  <ConfirmForm
+                    action={transferOwnershipAction}
+                    hidden={{ organizer: o.id }}
+                    startLabel={`Make ${o.name} the owner…`}
+                    confirmLabel={`Hand the crew to ${o.name}`}
+                  />
+                  <ConfirmForm
+                    action={removeCoCaptainAction}
+                    hidden={{ organizer: o.id }}
+                    startLabel="Remove…"
+                    confirmLabel={`Remove ${o.name}`}
+                    tone="warn"
+                  />
+                </div>
+              </details>
+            )}
+            {o.role !== "owner" && o.isYou && (
+              <details>
+                <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-ink-2">
+                  Leave the crew
                 </summary>
                 <ConfirmForm
                   action={removeCoCaptainAction}
                   hidden={{ organizer: o.id }}
-                  startLabel={o.isYou ? "Leave…" : "Remove…"}
-                  confirmLabel={o.isYou ? "Leave the crew" : `Remove ${o.name}`}
+                  startLabel="Leave…"
+                  confirmLabel="Leave the crew"
                   tone="warn"
                 />
               </details>
+            )}
+            {o.role === "owner" && o.isYou && info.organizers.length === 1 && (
+              <p className="text-[13px] text-muted">To step down, invite a co-captain and make them the owner.</p>
             )}
           </li>
         ))}

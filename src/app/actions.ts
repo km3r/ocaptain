@@ -26,6 +26,7 @@ import {
   issuePlayerLink,
   removeCoCaptain,
   revokeCoCaptainInvite,
+  transferOwnership,
   unlinkAccount,
   markPaid,
   revokePlayerLink,
@@ -623,6 +624,17 @@ export async function inviteCoCaptainAction(_prev: FormState, fd: FormData): Pro
     ok: "Copy the link now and send it to your co-captain. It won't be shown again, works once, and expires in 7 days.",
     secret: r.result.url,
   };
+}
+
+export async function transferOwnershipAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(
+    transferOwnership,
+    { organizer: str(fd, "organizer") ?? "" },
+    { confirmToken: str(fd, "confirmToken") },
+  );
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  return { ok: `${r.result.owner.name} owns the crew now. You're a co-captain.` };
 }
 
 export async function revokeInviteAction(fd: FormData): Promise<void> {

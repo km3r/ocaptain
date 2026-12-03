@@ -253,7 +253,11 @@ export const removeCoCaptain = defineConsequential({
     if (target.role === "owner")
       throw new CommandError(
         "forbidden",
-        self ? "The owner can't leave the crew." : `${target.name} is the owner and can't be removed.`,
+        self
+          ? "The owner can't leave the crew. Hand it to a co-captain first."
+          : `${target.name} is the owner and can't be removed.`,
+        undefined,
+        self ? "Use transfer_ownership, then remove_co_captain for yourself." : undefined,
       );
     if (!self && (await roleOf(ctx.db, ctx.crewId, me)) !== "owner")
       throw new CommandError("forbidden", "Only the crew's owner can remove other co-captains.");
@@ -284,6 +288,36 @@ export const removeCoCaptain = defineConsequential({
       result: { removed: organizer },
       summary: leaving ? "Left the crew" : `Removed ${organizer.name} as co-captain`,
     };
+  },
+});
+
+export const transferOwnership = defineConsequential({
+  name: "transfer_ownership",
+  title: "Hand the crew to a co-captain",
+  description:
+    "The owner makes a co-captain the new owner and becomes a co-captain themselves (who can then leave). Only the owner can do this, and only the new owner can hand it back. `organizer` is a co-captain's id or exact name from get_crew. Preview first, then confirm.",
+  scope: "admin",
+  destructive: false,
+  input: z.object({ organizer: z.string().trim().min(1) }),
+  async plan(ctx, input) {
+    const me = requireAccount(ctx, "Handing over the crew");
+    if ((await roleOf(ctx.db, ctx.crewId, me)) !== "owner")
+      throw new CommandError("forbidden", "Only the crew's owner can hand it over.");
+    const target = await resolveOrganizer(ctx, input.organizer);
+    if (target.userId === me) throw new CommandError("invalid_input", "You're already the owner. Pick a co-captain.");
+    const myName = await userName(ctx.db, me);
+    return {
+      targetVersion: `${me}>${target.userId}`,
+      changes: { from: { id: me, name: myName }, to: { id: target.userId, name: target.name } },
+      summary: `Make ${target.name} the owner of ${ctx.crew.name}. You become a co-captain: you keep running the crew but can't remove co-captains, and only ${target.name} can hand it back.`,
+    };
+  },
+  async apply(ctx, _input, plan) {
+    const { from, to } = plan.changes;
+    const member = (userId: string) => and(eq(s.crewMembers.crewId, ctx.crewId), eq(s.crewMembers.userId, userId));
+    await ctx.db.update(s.crewMembers).set({ role: "owner" }).where(member(to.id));
+    await ctx.db.update(s.crewMembers).set({ role: "organizer" }).where(member(from.id));
+    return { result: { owner: to, previousOwner: from }, summary: `Handed the crew to ${to.name}` };
   },
 });
 

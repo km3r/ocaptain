@@ -65,6 +65,7 @@ const samples = (): Record<string, unknown> => ({
   invite_co_captain: {},
   revoke_co_captain_invite: { inviteId: "__invite__" },
   remove_co_captain: { organizer: "Robin" },
+  transfer_ownership: { organizer: "Robin" },
   undo: { activityId: "__last__" },
 });
 
