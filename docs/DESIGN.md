@@ -132,6 +132,8 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
 
+Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). Until Money lands (M3), the tab bar is Home, Events, People, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403.
+
 ## 7. Architecture
 
 - **Next.js (App Router) + TypeScript**, server components by default.
@@ -160,7 +162,7 @@ Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left
 ## 10. Milestones
 
 - **M0** ✅ Scaffold, CI, schema, seed data, domain logic + tests.
-- **M1** Command layer + activity log, auth, People, Series, Events, organizer RSVPs, Home with coverage.
+- **M1** ✅ Command layer + activity log, auth ([ADR 0006](decisions/0006-auth-better-auth.md)), People, Series, Events, organizer RSVPs, Home with coverage.
 - **M1.5** MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
 - **M2** Lineups (builder, options, warnings).
 - **M3** Charges & paid tracking, Money page, copy-to-chat.
@@ -178,7 +180,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 2. **Same rules for everyone.** Agents hit the same validation, crew scoping, privacy rules and domain checks as the UI. They are not a privileged backdoor.
 3. **Preview, then commit** for anything consequential, so the agent can show the user exactly what will happen (Duet's approval moment) before it happens.
 4. **Everything is attributable and undoable** where it can be: the activity log records the actor ("Maya via Claude").
-5. **Outputs are for reading by a model**: human-readable summaries and stable ids, with no UI-only formatting. Errors say what to do next.
+5. **Outputs are for reading by a model**: human-readable summaries and stable ids, with no UI-only formatting. Errors say what to do next. Each error has a `code`, a `message` written for people (the UI shows it as is, and the agent can relay it), and an optional `hint` for the agent that names the tool to call next.
 6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow.
 
 ### 11.2 Transport & auth
@@ -197,7 +199,16 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 
 ### 11.3 Tools (v1)
 
-Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is resolved, or ambiguity is returned with candidates).
+Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is resolved, or ambiguity is returned with candidates). Tool names are snake_case, and input fields are camelCase (`eventId`, `expectedVersion`, `confirmToken`), the same objects the UI's server actions pass.
+
+**Shipped in M1** (`src/core/commands`, each with a scope and annotations):
+
+- Read: `get_attention`, `list_events`, `get_event`, `list_people`, `get_person`, `list_series`, `get_series`, `list_venues`, `list_activity`, `draft_chat_update`.
+- Write: `set_rsvps` (scope `rsvp`); `create_event`, `update_event`, `create_series`, `set_series_roster`, `create_person`, `update_person`, `archive_person` and `create_venue` (scope `schedule`); `undo` (needs the original action's scope).
+- Consequential: `cancel_event` (`schedule`).
+- People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
+
+The table below is the full v1 set, including what M2–M4 add.
 
 | Tool                                                                                                                     | Kind              | Notes                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -219,24 +230,25 @@ MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint
 
 ### 11.4 Preview → confirm (consequential actions)
 
-1. The agent calls the tool with `dry_run: true` (the default for consequential tools). ocaptain returns **exactly what would change** (e.g. the five shares with amounts, the collector auto-settle) plus a **`confirm_token`**.
+1. The agent calls the tool **without** a `confirmToken`, which always previews. ocaptain returns **exactly what would change** (e.g. the five shares with amounts, the collector auto-settle) plus a **`confirmToken`** and its `expiresAt`.
 2. The agent shows that to the user. In Duet this is its approval card.
-3. The agent calls again with `confirm_token`. The token is HMAC-signed and bound to the **tool, the exact params, the actor, and the target's `version`**, and expires after 10 minutes. Any change in between (someone else edited, params differ) makes the token invalid, and the agent must preview again.
+3. The agent calls again with the same input plus `confirmToken`. The token is HMAC-signed and bound to the **tool, the exact params, the actor, and the target's `version`**, and expires after 10 minutes. Any change in between (someone else edited, params differ) makes the token invalid, and the agent must preview again.
 
 - If the client supports MCP **elicitation**, the server may ask the user directly instead, using the same preview text.
-- Writes accept `expected_version` (optimistic concurrency) and an `idempotency_key` (safe retries: same key, same result, no double write).
+- Writes accept `expectedVersion` (optimistic concurrency) and an `idempotencyKey` (safe retries: the same key, input and actor get the same result, with no double write; a reused key with different input is rejected).
+- The UI uses the same two steps: Cancel shows the preview, and Confirm posts the token with the previewed fields echoed back.
 
 ### 11.5 Attention feed (what Duet surfaces proactively)
 
 `get_attention` returns items sorted by urgency, each with a human sentence, the event, and the tools that resolve it:
 
-| Kind                   | When                                                             | Suggested tools                                                 |
-| ---------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
-| `short_positions`      | Event in the next 10 days is short (coverage, system-aware)      | `get_event`, `set_rsvps`, `suggest_lineup`, `draft_chat_update` |
-| `rsvp_deadline`        | Deadline within 48h and people haven't answered                  | `draft_chat_update`, `set_rsvps`                                |
-| `no_lineup`            | Positional event within 3 days has no lineup                     | `suggest_lineup`, `upsert_lineup`                               |
-| `unpaid`               | Finalised charge with unpaid shares, event within 7 days or past | `get_money_summary`, `draft_chat_update`                        |
-| `charge_not_finalized` | Event has ended and a charge is still draft                      | `finalize_charge`                                               |
+| Kind                   | When                                                                                                                                                          | Suggested tools                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `short_positions`      | Event in the next 10 days is short (coverage, system-aware): within 3 days on who's in, otherwise only if still short when everyone who hasn't answered comes | `get_event`, `set_rsvps`, `suggest_lineup`, `draft_chat_update` |
+| `rsvp_deadline`        | Deadline within 48h and people haven't answered                                                                                                               | `draft_chat_update`, `set_rsvps`                                |
+| `no_lineup`            | Positional event within 3 days has no lineup                                                                                                                  | `suggest_lineup`, `upsert_lineup`                               |
+| `unpaid`               | Finalised charge with unpaid shares, event within 7 days or past                                                                                              | `get_money_summary`, `draft_chat_update`                        |
+| `charge_not_finalized` | Event has ended and a charge is still draft                                                                                                                   | `finalize_charge`                                               |
 
 Severity is `high` when it affects an event within 48h. The same feed powers the Home "Needs attention" card, so agent and UI agree on what matters.
 

@@ -7,7 +7,7 @@ Lineups, RSVPs and costs for a volleyball crew that plays everywhere: weekly lea
 - **Who still owes?** Split a cost, then track who's paid.
 - **Which chat is this in?** Every event links to its group chat, and "Copy update" writes the message for you.
 
-Status: **M0**. Domain model, schema and seed are done; screens are next. See [docs/DESIGN.md](docs/DESIGN.md) and the milestones there.
+Status: **M1**. Organizers sign in and run events, series, people and RSVPs. Every action goes through one command layer, which the MCP server (M1.5, next) will expose to agents. See [docs/DESIGN.md](docs/DESIGN.md) and the milestones there.
 
 ## Getting started
 
@@ -15,10 +15,12 @@ Requires Node 24+.
 
 ```sh
 npm install
-cp .env.example .env.local
-npm run db:seed        # creates ./data/dev.db with demo data
+cp .env.example .env.local   # then fill in the two secrets (see comments)
+npm run db:seed        # creates ./data/dev.db with demo data and prints the demo login email
 npm run dev            # http://localhost:3000
 ```
+
+Sign in with the demo organizer (its password is `DEMO_LOGIN` in `src/db/seed.ts`), or create an account and start a fresh crew. `npm run db:seed -- --reset` starts over.
 
 `npm run check` runs typecheck, lint and tests.
 

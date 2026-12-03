@@ -18,7 +18,9 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - `src/domain/`: **pure** volleyball and money rules (formats, coverage, lineup checks, splits, recurrence, time zones). No DB, no React. Every rule change gets a unit test here.
 - `src/core/`: application layer shared by UI and agents. `confirm.ts` signs preview → confirm tokens. `commands/` (from M1) holds every read and write as a typed, crew-scoped command; server actions and MCP tools are thin adapters over it.
 - `src/db/`: Drizzle schema (libSQL), client, migrations runner, demo seed. `row()` in `util.ts` for "exactly this row".
-- `src/app/`: Next.js App Router. Server components by default, server actions for mutations.
+- `src/lib/`: server glue. `auth.ts` (Better Auth, ADR 0006), `session.ts` (session → `CommandContext`; the only place crew membership is checked), `run.ts` (`read()` / `write()` for pages and actions), `forms.ts` (FormData helpers).
+- `src/app/`: Next.js App Router. Server components by default; session reads go inside `<Suspense>` (`cacheComponents`). `actions.ts` holds every server action, each a thin adapter over a command. `_ui/` holds shared components. Pages live in the `(app)` and `(auth)` route groups.
+- Local login: `npm run db:seed` prints the demo organizer's email. The password is `DEMO_LOGIN` in `src/db/seed.ts`.
 - `drizzle/`: generated SQL migrations. Never hand-edit an applied one.
 - `docs/decisions/`: ADRs. Add one for any choice with real trade-offs.
 - `docs/reviews/`: design and code reviews.
