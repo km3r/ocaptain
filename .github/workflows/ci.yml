@@ -88,6 +88,11 @@ jobs:
           project=$(curl -s -o project.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
           echo "GET project: HTTP $project $(grep -o '"code":"[^"]*"' project.json || true)"
           [ "$project" = 200 ] || { echo "::error::VERCEL_TOKEN can't see the project (HTTP $project). Check the token's scope and the ids."; exit 1; }
+          # The CLI also loads the team; a 403 there is its "Could not retrieve Project Settings".
+          team=$(curl -s -o team.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v2/teams/$VERCEL_ORG_ID")
+          echo "GET team: HTTP $team $(grep -o '"slug":"[^"]*"\|"code":"[^"]*"\|"message":"[^"]*"' team.json | head -2 | paste -sd ' ' - || true)"
+          rm -f team.json
+          [ "$team" = 200 ] || { echo "::error::VERCEL_TOKEN can't load the team (HTTP $team), which the Vercel CLI needs."; exit 1; }
           # `vercel pull` also reads the project's environment variables.
           envs=$(curl -s -o envs.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?target=production&teamId=$VERCEL_ORG_ID")
           echo "GET project env: HTTP $envs $(grep -o '"code":"[^"]*"\|"message":"[^"]*"' envs.json | head -2 | paste -sd ' ' - || true)"
