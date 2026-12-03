@@ -87,8 +87,14 @@ jobs:
           [ "$user" != 403 ] || { echo "::error::Vercel rejects VERCEL_TOKEN (HTTP 403): it's wrong, expired or revoked."; exit 1; }
           project=$(curl -s -o project.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
           echo "GET project: HTTP $project $(grep -o '"code":"[^"]*"' project.json || true)"
-          rm -f user.json project.json
           [ "$project" = 200 ] || { echo "::error::VERCEL_TOKEN can't see the project (HTTP $project). Check the token's scope and the ids."; exit 1; }
+          # `vercel pull` also reads the project's environment variables.
+          envs=$(curl -s -o envs.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?target=production&teamId=$VERCEL_ORG_ID")
+          echo "GET project env: HTTP $envs $(grep -o '"code":"[^"]*"\|"message":"[^"]*"' envs.json | head -2 | paste -sd ' ' - || true)"
+          pulled=$(curl -s -o pulled.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v3/env/pull/$VERCEL_PROJECT_ID/production?teamId=$VERCEL_ORG_ID")
+          echo "GET env pull: HTTP $pulled $(grep -o '"code":"[^"]*"\|"message":"[^"]*"' pulled.json | head -2 | paste -sd ' ' - || true)"
+          rm -f user.json project.json envs.json pulled.json
+          [ "$envs" = 200 ] && [ "$pulled" = 200 ] || { echo "::error::VERCEL_TOKEN can't read the project's environment variables (HTTP $envs / $pulled)."; exit 1; }
       - run: npm ci
       - name: Pull Vercel project settings
         run: npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
