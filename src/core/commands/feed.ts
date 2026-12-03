@@ -9,6 +9,7 @@ import { formatWhen } from "@/domain/time";
 import * as s from "@/db/schema";
 import { CommandError, defineRead, type RunContext } from "./core";
 import { eventDetailById } from "./events";
+import { getCommand } from "./registry";
 import { eventId } from "./schemas";
 import { loadEventBundles, snapshot } from "./views";
 
@@ -45,7 +46,12 @@ export const getAttention = defineRead({
       generatedAt: ctx.now.toISOString(),
       items: items.map((i) => {
         const at = when.get(i.eventId);
-        return { ...i, when: at ? formatWhen(at, ctx.crew.timezone) : "" };
+        return {
+          ...i,
+          // The domain names the ideal tools; only offer the ones that exist yet (lineups M2, money M3).
+          suggestedTools: i.suggestedTools.filter((name) => getCommand(name)),
+          when: at ? formatWhen(at, ctx.crew.timezone) : "",
+        };
       }),
     };
   },

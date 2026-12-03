@@ -2,8 +2,18 @@
 import { useState } from "react";
 import { btn } from "./ui";
 
-/** Paste-ready text with a Copy button, and the chat link to paste it into. ocaptain never sends it. */
-export function CopyText({ text, chat }: { text: string; chat: { url: string; label: string } | null }) {
+/** Paste-ready text with a Copy button, and optionally the chat link to paste it into. ocaptain never sends it. */
+export function CopyText({
+  text,
+  chat = null,
+  label = "Update text",
+  copyLabel = "Copy update",
+}: {
+  text: string;
+  chat?: { url: string; label: string } | null;
+  label?: string;
+  copyLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-col gap-3">
@@ -11,7 +21,7 @@ export function CopyText({ text, chat }: { text: string; chat: { url: string; la
         readOnly
         value={text}
         rows={Math.min(8, text.split("\n").length + 1)}
-        aria-label="Update text"
+        aria-label={label}
         className="w-full resize-none rounded-xl border border-line bg-ground p-3 font-mono text-[13px] leading-relaxed"
         onFocus={(e) => e.currentTarget.select()}
       />
@@ -25,7 +35,7 @@ export function CopyText({ text, chat }: { text: string; chat: { url: string; la
             setTimeout(() => setCopied(false), 2000);
           }}
         >
-          {copied ? "Copied" : "Copy update"}
+          {copied ? "Copied" : copyLabel}
         </button>
         {chat && (
           <a href={chat.url} target="_blank" rel="noreferrer" className={btn.secondary}>

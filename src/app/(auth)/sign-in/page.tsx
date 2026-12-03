@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { signInAction } from "@/app/actions";
+import { OAuthContinue } from "./OAuthContinue";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { Field, inputClass } from "@/app/_ui/ui";
 
@@ -11,6 +13,9 @@ export default function SignIn() {
     <>
       <h1 className="font-display text-[34px] leading-tight font-bold">Sign in</h1>
       <ActionForm action={signInAction}>
+        <Suspense>
+          <OAuthContinue />
+        </Suspense>
         <Field label="Email">
           <input name="email" type="email" autoComplete="email" required className={inputClass} />
         </Field>

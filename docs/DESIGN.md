@@ -125,14 +125,15 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /people/[id]            Person detail, history, owed
 /money                  Outstanding balances across everything
 /settings               Crew, organizers, player links, defaults
-/settings/agents        Connected agents, scopes, activity log with undo
+/settings/agents        Connected agents and tokens, with scopes and Disconnect
+/connect[/crew]         Agent OAuth: pick a crew, approve scopes
 /mcp                    MCP endpoint for agents (not a page)
 /p/[token]              Player view (mobile): my events, RSVP, what I owe
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
 
-Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). Until Money lands (M3), the tab bar is Home, Events, People, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403.
+Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). Until Money lands (M3), the tab bar is Home, Events, People, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403. M1.5 added `/settings/agents`, `/connect/crew` and `/connect`.
 
 ## 7. Architecture
 
@@ -163,7 +164,7 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 
 - **M0** ✅ Scaffold, CI, schema, seed data, domain logic + tests.
 - **M1** ✅ Command layer + activity log, auth ([ADR 0006](decisions/0006-auth-better-auth.md)), People, Series, Events, organizer RSVPs, Home with coverage.
-- **M1.5** MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
+- **M1.5** ✅ MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
 - **M2** Lineups (builder, options, warnings).
 - **M3** Charges & paid tracking, Money page, copy-to-chat.
 - **M4** Player links (optional RSVP), settings.
@@ -185,16 +186,17 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 
 ### 11.2 Transport & auth
 
-- **Remote MCP server** at `/mcp` (Streamable HTTP) in the same Next.js app, using `@modelcontextprotocol/sdk`.
-- **OAuth 2.1 per MCP authorization spec**: an organizer connects an agent and picks a crew and **scopes**:
+- **Remote MCP server** at `/mcp` (Streamable HTTP, stateless) in the same Next.js app, using `@modelcontextprotocol/server` v2 ([ADR 0007](decisions/0007-mcp-server.md)).
+- **OAuth 2.1 per MCP authorization spec** (Better Auth's MCP plugin, [ADR 0006](decisions/0006-auth-better-auth.md)). Clients register themselves. The organizer signs in, picks **one crew** (`/connect/crew`, skipped when they only have one), then approves **scopes** (`/connect`):
   - `read`: events, people (no contact details), lineups, money summaries, attention, activity
   - `rsvp`: set RSVPs and notes
   - `lineup`: create and edit lineups
-  - `schedule`: create and edit events and series (cancel is consequential)
+  - `schedule`: create and edit events, series, venues and people (cancel is consequential)
   - `money`: charges, finalise, mark paid (consequential)
   - `admin`: player links, people contact details, crew settings
-- Default grant for a new agent: `read rsvp lineup schedule`. Money and admin are opt-in.
-- Tokens are revocable from `/settings/agents`. A personal access token (same scopes) is offered for local clients like Claude Code.
+- Default grant for a new agent: `read rsvp lineup schedule`. Money and admin are opt-in (unticked on the consent screen). `read` is always included.
+- **Settings → Agents** (`/settings/agents`) lists connected agents for the current crew, with Disconnect, and **personal access tokens** (`ocp_…`, same scopes, shown once) for clients set up with a header, like Claude Code (`claude mcp add --transport http ocaptain <url> --header "Authorization: Bearer <token>"`).
+- **Revoking takes effect on the agent's next call.** `/mcp` re-checks the grant (consent or token, plus crew membership) on every request instead of waiting for the token to expire. Activity reads "Maya via <agent name>".
 - **Browser fallback**: Duet can also drive the web UI in its own browser. We keep that viable: semantic HTML (real buttons and labels), stable URLs per object, no drag-only interactions (tap-to-place lineups), no CAPTCHA on organizer flows.
 
 ### 11.3 Tools (v1)
@@ -226,7 +228,7 @@ The table below is the full v1 set, including what M2–M4 add.
 | `cancel_event`, `finalize_charge`, `resplit_charge`, `mark_paid`/`unmark_paid`, `issue_player_link`/`revoke_player_link` | **consequential** | Preview → confirm (§11.4).                                                                                          |
 | `undo`                                                                                                                   | write             | Reverses an activity entry where supported.                                                                         |
 
-MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint: false`) so clients can decide what needs approval. **Resources** expose read-only snapshots (`ocaptain://crew/{id}/week`, `ocaptain://event/{id}`) for clients that prefer them. A **prompt** `weekly_plan` bundles "check attention, fix RSVPs, propose lineups, draft the chat update".
+MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint: false`) so clients can decide what needs approval. The server sends **instructions** (how ocaptain works, and the preview → confirm rule) and a **prompt**, `weekly_plan` ("check attention, fix RSVPs, draft the chat updates, change nothing until I say"). **Resources** (`ocaptain://crew/{id}/week`, `ocaptain://event/{id}`) for clients that prefer them are planned, but not served yet: tools cover the same reads.
 
 ### 11.4 Preview → confirm (consequential actions)
 

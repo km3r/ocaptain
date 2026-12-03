@@ -101,6 +101,20 @@ export const createPerson = defineWrite({
 type Updatable = "name" | "nickname" | "positions" | (typeof ADMIN_FIELDS)[number];
 type PersonPatch = Partial<Pick<PersonRow, Updatable>>;
 
+/** How a changed field reads in the activity log. */
+const FIELD_LABELS: Record<Updatable, string> = {
+  name: "name",
+  nickname: "nickname",
+  positions: "positions",
+  phone: "phone",
+  paymentHandle: "payment handle",
+  showPaymentHandle: "payment handle visibility",
+  notes: "notes",
+  lineupCategory: "lineup category",
+};
+const labels = (keys: string[]) => keys.map((k) => FIELD_LABELS[k as Updatable] ?? k).join(", ");
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
 export const updatePerson = defineWrite({
   name: "update_person",
   title: "Edit a person",
@@ -112,15 +126,18 @@ export const updatePerson = defineWrite({
   async run(ctx, { person, ...patch }) {
     guardAdminFields(ctx, patch);
     const p = await resolvePerson(ctx.db, ctx.crewId, person);
-    const changes = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as PersonPatch;
+    const given = Object.entries(patch).filter(([, v]) => v !== undefined);
+    if (!given.length) throw new CommandError("invalid_input", "Nothing to change. Pass at least one field.");
+    // Forms send every field; only what actually differs is a change.
+    const changes = Object.fromEntries(given.filter(([k, v]) => !same(p[k as Updatable], v))) as PersonPatch;
     if (!Object.keys(changes).length)
-      throw new CommandError("invalid_input", "Nothing to change. Pass at least one field.");
+      return { result: personView(p, ctx), summary: `No changes to ${p.name}`, noop: true };
     const before = Object.fromEntries(Object.keys(changes).map((k) => [k, p[k as Updatable]])) as PersonPatch;
     const [updated] = await ctx.db.update(s.people).set(changes).where(eq(s.people.id, p.id)).returning();
     if (!updated) throw new Error("update returned no row");
     return {
       result: personView(updated, ctx),
-      summary: `Updated ${updated.name} (${Object.keys(changes).join(", ")})`,
+      summary: `Updated ${updated.name} (${labels(Object.keys(changes))})`,
       undo: { personId: p.id, before, after: changes },
     };
   },
@@ -133,11 +150,11 @@ export const updatePerson = defineWrite({
       })
       .parse(data);
     const p = await resolvePerson(ctx.db, ctx.crewId, personId);
-    const moved = Object.entries(after).filter(([k, v]) => JSON.stringify(p[k as Updatable]) !== JSON.stringify(v));
+    const moved = Object.entries(after).filter(([k, v]) => !same(p[k as Updatable], v));
     if (moved.length)
       throw new CommandError(
         "conflict",
-        `${p.name} was edited again since (${moved.map(([k]) => k).join(", ")}). Edit them directly instead.`,
+        `${p.name} was edited again since (${labels(moved.map(([k]) => k))}). Edit them directly instead.`,
       );
     await ctx.db
       .update(s.people)

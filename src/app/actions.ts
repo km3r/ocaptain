@@ -37,15 +37,29 @@ function authError(e: unknown): FormState {
 }
 
 export async function signInAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const oauthQuery = str(fd, "oauth_query");
+  let result: unknown;
   try {
-    await auth.api.signInEmail({
-      body: { email: str(fd, "email") ?? "", password: String(fd.get("password") ?? "") },
+    result = await auth.api.signInEmail({
+      body: {
+        email: str(fd, "email") ?? "",
+        password: String(fd.get("password") ?? ""),
+        // Mid-OAuth (an agent connecting): the plugin resumes the flow and answers with where to go next.
+        ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+      },
       headers: await headers(),
     });
   } catch (e) {
     return authError(e);
   }
-  redirect(safeNext(str(fd, "next")));
+  const next = oauthQuery ? oauthRedirect(result) : undefined;
+  redirect(next ?? safeNext(str(fd, "next")));
+}
+
+/** The `{ redirect: true, url }` answer the OAuth provider gives mid-flow, if this is one. */
+function oauthRedirect(result: unknown): string | undefined {
+  if (result && typeof result === "object" && "url" in result && typeof result.url === "string") return result.url;
+  return undefined;
 }
 
 export async function signUpAction(_prev: FormState, fd: FormData): Promise<FormState> {

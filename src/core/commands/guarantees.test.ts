@@ -122,3 +122,15 @@ describe("privacy and output shape", () => {
     },
   );
 });
+
+describe("attention", () => {
+  it("only suggests tools that exist", async () => {
+    const cmd = commands.find((c) => c.name === "get_attention") as AnyCommand;
+    const r = await execute(t.ctx(), cmd, { horizonDays: 60 } as never);
+    if (!r.ok || r.status !== "done") throw new Error("get_attention failed");
+    const items = (r.result as { items: { suggestedTools: string[] }[] }).items;
+    expect(items.length).toBeGreaterThan(0);
+    const names = new Set(commands.map((c) => c.name));
+    for (const tool of items.flatMap((i) => i.suggestedTools)) expect(names).toContain(tool);
+  });
+});

@@ -16,10 +16,14 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/db-seed.mts",
     "db:studio": "drizzle-kit studio",
-    "check": "npm run typecheck && npm run lint && npm run test"
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "mcp:smoke": "tsx scripts/mcp-smoke.mts"
   },
   "dependencies": {
+    "@better-auth/mcp": "^1.7.29",
+    "@better-auth/oauth-provider": "^1.7.29",
     "@libsql/client": "^0.18.0",
+    "@modelcontextprotocol/server": "^2.4.0",
     "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
@@ -29,6 +33,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.4",
     "@types/react": "^19",

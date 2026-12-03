@@ -11,16 +11,18 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - `npm run test` / `npm run test:watch`: Vitest
 - `npm run db:generate`: new migration after editing `src/db/schema.ts` (commit the SQL)
 - `npm run db:seed [-- --reset]`: local demo data (refuses non-`file:` URLs)
+- `npm run mcp:smoke`: drive a running `/mcp` as a real MCP client (`OCAPTAIN_TOKEN=ocp_…`, or `-- --oauth`)
 - `npm run format`: Prettier
 
 ## Layout
 
 - `src/domain/`: **pure** volleyball and money rules (formats, coverage, lineup checks, splits, recurrence, time zones). No DB, no React. Every rule change gets a unit test here.
-- `src/core/`: application layer shared by UI and agents. `confirm.ts` signs preview → confirm tokens. `commands/` (from M1) holds every read and write as a typed, crew-scoped command; server actions and MCP tools are thin adapters over it.
+- `src/core/`: application layer shared by UI and agents. `confirm.ts` signs preview → confirm tokens. `commands/` holds every read and write as a typed, crew-scoped command; server actions and MCP tools are thin adapters over it. `mcp/server.ts` turns the registry into MCP tools (ADR 0007). `agent-tokens.ts` holds personal access tokens.
 - `src/db/`: Drizzle schema (libSQL), client, migrations runner, demo seed. `row()` in `util.ts` for "exactly this row".
-- `src/lib/`: server glue. `auth.ts` (Better Auth, ADR 0006), `session.ts` (session → `CommandContext`; the only place crew membership is checked), `run.ts` (`read()` / `write()` for pages and actions), `forms.ts` (FormData helpers).
-- `src/app/`: Next.js App Router. Server components by default; session reads go inside `<Suspense>` (`cacheComponents`). `actions.ts` holds every server action, each a thin adapter over a command. `_ui/` holds shared components. Pages live in the `(app)` and `(auth)` route groups.
+- `src/lib/`: server glue. `auth.ts` (Better Auth, ADR 0006), `session.ts` (session → `CommandContext` for the UI), `mcp-auth.ts` (bearer token → `CommandContext` for agents), `run.ts` (`read()` / `write()` for pages and actions), `forms.ts` (FormData helpers). `session.ts` and `mcp-auth.ts` are the only places crew membership is checked.
+- `src/app/`: Next.js App Router. Server components by default; session reads go inside `<Suspense>` (`cacheComponents`). `actions.ts` holds the server actions (thin adapters over commands); `agent-actions.ts` holds agent connect/consent/token actions. `mcp/route.ts` is the MCP endpoint, and `.well-known/` holds its OAuth discovery. `_ui/` holds shared components. Pages live in the `(app)` and `(auth)` route groups.
 - Local login: `npm run db:seed` prints the demo organizer's email. The password is `DEMO_LOGIN` in `src/db/seed.ts`.
+- OAuth needs `BETTER_AUTH_URL` to equal the origin in use. The preview config (`.claude/launch.json`) runs on :3001 and sets it.
 - `drizzle/`: generated SQL migrations. Never hand-edit an applied one.
 - `docs/decisions/`: ADRs. Add one for any choice with real trade-offs.
 - `docs/reviews/`: design and code reviews.

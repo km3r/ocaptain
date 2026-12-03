@@ -21,7 +21,7 @@ Option 1, **Better Auth 1.7**, set up in `src/lib/auth.ts`:
 - Email and password, with a minimum length of 10. No email verification until there's an email sender (M5).
 - 30-day sessions stored in libSQL (`user`, `session`, `account` and `verification` tables, migration `0004_auth`). `crew_members.user_id` now references `user.id`.
 - `nextCookies()` is last in the plugin list, so `auth.api.*` calls inside server actions can set cookies.
-- `src/lib/session.ts` turns the session into a `CommandContext`. It picks the crew from a cookie, falls back to the first membership, and sends users with no crew to `/welcome`. **Crew membership is checked here and nowhere else**. Commands trust `ctx.crewId`.
+- `src/lib/session.ts` turns the session into a `CommandContext`. It picks the crew from a cookie, falls back to the first membership, and sends users with no crew to `/welcome`. **Crew membership is checked here for the UI, and in `src/lib/mcp-auth.ts` for agents.** Commands trust `ctx.crewId`.
 - M1.5 adds `@better-auth/oauth-provider` and `@better-auth/mcp` against the same user table. Scopes map to the command scopes (`read rsvp lineup schedule money admin`), and the token resolves to the same `CommandContext` shape with `actor.kind = "agent"`.
 
 ## Consequences
@@ -29,4 +29,4 @@ Option 1, **Better Auth 1.7**, set up in `src/lib/auth.ts`:
 - Auth tables are ours: migrations, backups and tests cover them. The demo seed adds a local organizer (`npm run db:seed` prints the email; the password is in `src/db/seed.ts`).
 - Better Auth releases move quickly. Pin minor versions and re-read its changelog on upgrades.
 - `BETTER_AUTH_URL` must match the origin the browser uses. In dev, the server sometimes lands on port 3001 when 3000 is busy (see TECH_DEBT).
-- The OAuth provider choice that ADR 0005 left open is settled here, subject to the M1.5 spike confirming the packages support dynamic client registration and resource indicators, as the MCP authorization spec requires. If they don't, this ADR is superseded for the agent half only.
+- The OAuth provider choice that ADR 0005 left open is settled here. The M1.5 spike (2026-12-03) confirmed dynamic client registration, resource indicators (RFC 8707), protected resource metadata (RFC 9728) and a post-login hook that binds a grant to one crew. How they're wired up is in [ADR 0007](0007-mcp-server.md).

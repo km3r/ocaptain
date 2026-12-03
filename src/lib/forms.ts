@@ -10,6 +10,8 @@ export type FormState = {
     /** The exact params that were previewed; the confirm form must resend them (the token is bound to them). */
     echo: Record<string, string>;
   };
+  /** A value shown once and never again (a new agent token). */
+  secret?: string;
 } | null;
 
 export function str(fd: FormData, key: string): string | undefined {

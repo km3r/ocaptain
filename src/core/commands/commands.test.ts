@@ -303,6 +303,17 @@ describe("people", () => {
     });
   });
 
+  it("a full form save logs only the fields that changed, and an unchanged save is a no-op", async () => {
+    const diego = await t.ok(t.ctx(), getPerson, { person: "Diego" });
+    const form = { person: "Diego", name: "Diego", nickname: null, phone: null, notes: null, showPaymentHandle: false };
+    const before = (await t.activityRows()).length;
+    await t.ok(t.ctx(), updatePerson, { ...form, positions: diego.positions });
+    expect(await t.activityRows()).toHaveLength(before);
+
+    await t.ok(t.ctx(), updatePerson, { ...form, positions: ["MB"], paymentHandle: "@diego" });
+    expect((await lastActivity()).summary).toBe("Updated Diego (positions, payment handle)");
+  });
+
   it("venues list alphabetically", async () => {
     expect((await t.ok(t.ctx(), listVenues, {})).map((v) => v.name)).toEqual([
       "Harbor Fieldhouse",

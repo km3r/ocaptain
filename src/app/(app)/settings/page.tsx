@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { createVenueAction, signOutAction } from "@/app/actions";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
-import { btn, Card, Empty, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
+import { btn, Card, Chevron, Empty, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { listActivity, listVenues } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -39,6 +40,17 @@ async function SettingsContent() {
           <button className={btn.secondary}>Sign out</button>
         </form>
       </Card>
+
+      <Link
+        href="/settings/agents"
+        className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 hover:border-ink"
+      >
+        <span className="flex flex-col">
+          <span className="font-semibold">Agents</span>
+          <span className="text-sm text-ink-2">Let Claude or another agent help run {crew.name}</span>
+        </span>
+        <Chevron />
+      </Link>
 
       <Card aria-labelledby="activity" className="flex flex-col gap-2">
         <SectionTitle id="activity" aside="People and agents">
