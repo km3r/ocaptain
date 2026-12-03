@@ -1,4 +1,4 @@
-import type { FormatDef, Position } from "./formats";
+import { lineupSlots, type FormatDef, type LineupSystem, type Position } from "./formats";
 import type { Attendee } from "./types";
 
 export interface PositionCoverage {
@@ -27,13 +27,20 @@ export interface Coverage {
  * Position coverage for an event: who's "in", grouped by first-choice
  * position, against what the format needs. Deliberately simple and
  * explainable (no optimal matching): organizers read it as a hint.
+ *
+ * `system` is the primary lineup's system: a typewriter lineup needs one
+ * middle plus a FLEX (anyone) instead of two middles.
  */
-export function computeCoverage(format: FormatDef, attendees: readonly Attendee[]): Coverage {
+export function computeCoverage(
+  format: FormatDef,
+  attendees: readonly Attendee[],
+  system: LineupSystem = "standard",
+): Coverage {
   const ins = attendees.filter((a) => a.status === "in");
 
   const needs = new Map<Position, { need: number; optional: boolean }>();
   let anyNeed = 0;
-  for (const s of format.slots) {
+  for (const s of lineupSlots(format, system)) {
     if (s.position === null) {
       anyNeed++;
       continue;
@@ -50,7 +57,8 @@ export function computeCoverage(format: FormatDef, attendees: readonly Attendee[
     const flex = ins
       .filter((a) => a.positions[0] !== position && a.positions.slice(1).includes(position))
       .map((a) => a.id);
-    if (!optional) specificFilled += Math.min(have, need);
+    // Filled optional slots count too: a libero is on the libero slot, not a spare body.
+    specificFilled += Math.min(have, need);
     return { position, need, have, flex, optional, short: !optional && have < need };
   });
 

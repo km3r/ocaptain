@@ -125,6 +125,7 @@ export async function seedDemo(db: Db, now = new Date()) {
         rsvpMode: "organizer",
         coedCategory: "F",
         coedMinOnCourt: 2,
+        allowTypewriter: true,
       })
       .returning(),
   );
@@ -196,10 +197,12 @@ export async function seedDemo(db: Db, now = new Date()) {
     .values([
       { eventId: thursday.id, name: "Plan A · Diego mid", isPrimary: true },
       { eventId: thursday.id, name: "Plan B · if Ren comes", isPrimary: false },
+      { eventId: thursday.id, name: "Plan C · single middle", system: "typewriter" as const, isPrimary: false },
     ])
     .returning();
   const planA = row(lineupRows, 0);
   const planB = row(lineupRows, 1);
+  const planC = row(lineupRows, 2);
   const slotRows = (lineupId: string, m: Record<string, PersonKey>) =>
     Object.entries(m).map(([slotKey, k]) => ({ lineupId, slotKey, personId: pid[k] }));
   await db.insert(s.lineupSlots).values([
@@ -219,6 +222,16 @@ export async function seedDemo(db: Db, now = new Date()) {
       OPP: "alex",
       OH2: "diego",
       MB1: "ren",
+      L: "tasha",
+    }),
+    // Single middle: Sam stays front row; Diego takes the FLEX spot.
+    ...slotRows(planC.id, {
+      S: "maya",
+      OH1: "jordan",
+      FLEX: "diego",
+      OPP: "alex",
+      OH2: "priya",
+      MB1: "sam",
       L: "tasha",
     }),
   ]);

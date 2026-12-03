@@ -1,4 +1,12 @@
-import { rotationSlots, type FormatDef, type Position } from "./formats";
+import {
+  FLEX_KEY,
+  lineupSlots,
+  rotationSlots,
+  supportsSystem,
+  type FormatDef,
+  type LineupSystem,
+  type Position,
+} from "./formats";
 import type { Attendee } from "./types";
 
 /** slotKey → personId */
@@ -10,7 +18,16 @@ export interface CoedRule {
   minOnCourt: number;
 }
 
+export interface CheckOptions {
+  system?: LineupSystem;
+  /** Series house rule: single-middle typewriter allowed. */
+  allowTypewriter?: boolean;
+  coedRule?: CoedRule | null;
+}
+
 export type LineupWarning =
+  | { kind: "system_unsupported"; system: LineupSystem }
+  | { kind: "system_not_allowed"; system: LineupSystem }
   | { kind: "empty_slot"; slot: string; optional: boolean }
   | { kind: "unknown_slot"; slot: string }
   | { kind: "unknown_player"; slot: string; personId: string }
@@ -28,18 +45,21 @@ export function checkLineup(
   format: FormatDef,
   assignments: Assignments,
   attendees: readonly Attendee[],
-  coedRule?: CoedRule | null,
+  { system = "standard", allowTypewriter = false, coedRule = null }: CheckOptions = {},
 ): LineupWarning[] {
+  if (!supportsSystem(format, system)) return [{ kind: "system_unsupported", system }];
   const warnings: LineupWarning[] = [];
+  if (system === "typewriter" && !allowTypewriter) warnings.push({ kind: "system_not_allowed", system });
+  const slots = lineupSlots(format, system);
   const byId = new Map(attendees.map((a) => [a.id, a]));
-  const slotDefs = new Map(format.slots.map((s) => [s.key, s]));
+  const slotDefs = new Map(slots.map((s) => [s.key, s]));
 
   for (const key of Object.keys(assignments)) {
     if (assignments[key] && !slotDefs.has(key)) warnings.push({ kind: "unknown_slot", slot: key });
   }
 
   const seen = new Map<string, string[]>();
-  for (const s of format.slots) {
+  for (const s of slots) {
     const personId = assignments[s.key];
     if (!personId) {
       warnings.push({ kind: "empty_slot", slot: s.key, optional: !!s.optional });
@@ -68,7 +88,7 @@ export function checkLineup(
   }
 
   if (coedRule) {
-    const onCourt = rotationSlots(format)
+    const onCourt = rotationSlots(format, system)
       .map((s) => assignments[s.key])
       .filter((id): id is string => !!id)
       .map((id) => byId.get(id))
@@ -88,5 +108,29 @@ export function placePlayer(assignments: Assignments, slot: string, personId: st
     if (v && v !== personId && k !== slot) next[k] = v;
   }
   next[slot] = personId;
+  return next;
+}
+
+/**
+ * Carry assignments across when a lineup switches system: the person in the
+ * format's second-middle slot moves to FLEX (and back). Everyone else keeps
+ * their slot.
+ */
+export function switchLineupSystem(
+  format: FormatDef,
+  assignments: Assignments,
+  to: LineupSystem,
+): Record<string, string> {
+  const tw = format.typewriter;
+  const next: Record<string, string> = {};
+  for (const [k, v] of Object.entries(assignments)) if (v) next[k] = v;
+  if (!tw) {
+    if (to === "typewriter") throw new Error(`${format.id} doesn't support the typewriter system`);
+    return next;
+  }
+  const [from, dest] = to === "typewriter" ? [tw.flex, FLEX_KEY] : [FLEX_KEY, tw.flex];
+  const who = next[from];
+  delete next[from];
+  if (who) next[dest] = who;
   return next;
 }

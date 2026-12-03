@@ -9,7 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { FormatId, Position } from "@/domain/formats";
+import { LINEUP_SYSTEMS, type FormatId, type Position } from "@/domain/formats";
 import type { RsvpStatus } from "@/domain/types";
 
 const id = () =>
@@ -114,6 +114,8 @@ export const series = sqliteTable(
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     coedCategory: text("coed_category"),
     coedMinOnCourt: integer("coed_min_on_court"),
+    /** House rule: lineups may use a single front-row-locked middle (typewriter). */
+    allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
   },
@@ -197,6 +199,8 @@ export const lineups = sqliteTable(
     eventId: text("event_id").references(() => events.id, { onDelete: "cascade" }),
     seriesId: text("series_id").references(() => series.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    /** "typewriter" only where the series allows it (checked by checkLineup). */
+    system: text("system", { enum: LINEUP_SYSTEMS }).notNull().default("standard"),
     isPrimary: integer("is_primary", { mode: "boolean" }).notNull().default(false),
     createdAt: createdAt(),
   },

@@ -57,6 +57,22 @@ describe("migrations + seed", () => {
   });
 });
 
+describe("typewriter lineup", () => {
+  it("seeds a single-middle option in a league that allows it", async () => {
+    const plan = row(await db.select().from(s.lineups).where(eq(s.lineups.name, "Plan C · single middle")));
+    expect(plan.system).toBe("typewriter");
+    const slots = await db.select().from(s.lineupSlots).where(eq(s.lineupSlots.lineupId, plan.id));
+    expect(slots.map((x) => x.slotKey).sort()).toEqual(["FLEX", "L", "MB1", "OH1", "OH2", "OPP", "S"]);
+    const league = row(await db.select().from(s.series).where(eq(s.series.name, "Coed 6s Winter")));
+    expect(league.allowTypewriter).toBe(true);
+  });
+
+  it("new lineups default to the standard system", async () => {
+    const plan = row(await db.select().from(s.lineups).where(eq(s.lineups.name, "Plan A · Diego mid")));
+    expect(plan.system).toBe("standard");
+  });
+});
+
 describe("constraints", () => {
   it("rejects a charge attached to neither an event nor a series", async () => {
     await expect(

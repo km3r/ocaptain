@@ -75,8 +75,8 @@ describe("checkLineup", () => {
 
   it("coed rule counts rotation slots only (not the libero) and reports counts only", () => {
     const rule = { category: "F", minOnCourt: 2 };
-    expect(checkLineup(f51, planA, people, rule).some((x) => x.kind === "coed_short")).toBe(false);
-    const w = checkLineup(f51, { ...planA, OH2: "diego", MB1: "ren" }, people, rule);
+    expect(checkLineup(f51, planA, people, { coedRule: rule }).some((x) => x.kind === "coed_short")).toBe(false);
+    const w = checkLineup(f51, { ...planA, OH2: "diego", MB1: "ren" }, people, { coedRule: rule });
     expect(w).toContainEqual({ kind: "coed_short", onCourt: 1, min: 2 });
   });
 
