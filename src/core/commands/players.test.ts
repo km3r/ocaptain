@@ -241,7 +241,8 @@ describe("crew settings", () => {
   it("is admin only, and shows organizer emails only to admin", async () => {
     expect((await t.err(t.agent(["read", "schedule"]), updateCrew, { name: "X" })).code).toBe("forbidden");
     const plain = await t.ok(t.agent(["read"]), getCrew, {});
-    expect(plain.organizers[0]).toEqual({ name: "Maya", role: "owner" });
+    expect(plain.organizers[0]).toEqual({ id: "user-maya", name: "Maya", role: "owner", isYou: true });
+    expect(plain.openInvites).toBeUndefined();
     expect((await t.ok(t.ctx(), getCrew, {})).organizers[0]?.email).toBe("maya@example.test");
   });
 });

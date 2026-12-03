@@ -6,10 +6,10 @@
  */
 import "server-only";
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import { listMemberships, type Membership } from "@/core/account";
-import { ALL_SCOPES, type CommandContext } from "@/core/commands";
+import { listMemberships, listMyPlayers, type Membership, type MyPlayer } from "@/core/account";
+import { ALL_SCOPES, PLAYER_SCOPES, type CommandContext } from "@/core/commands";
 import { db } from "@/db/client";
 import { auth } from "./auth";
 
@@ -39,13 +39,16 @@ export interface CrewSession {
   ctx: CommandContext;
 }
 
-/** The signed-in organizer and their current crew; redirects to sign-in or crew setup. */
+/**
+ * The signed-in organizer and their current crew. Redirects to sign-in, to
+ * /me for an account that only plays (ADR 0011), or to crew setup.
+ */
 export const requireCrew = cache(async (): Promise<CrewSession> => {
   const user = await requireUser();
   const memberships = await listMemberships(db(), user.id);
   const chosen = (await cookies()).get(CREW_COOKIE)?.value;
   const crew = memberships.find((m) => m.crewId === chosen) ?? memberships[0];
-  if (!crew) redirect("/welcome");
+  if (!crew) redirect((await myPlayers(user.id)).length ? "/me" : "/welcome");
   return {
     user,
     crew,
@@ -53,3 +56,25 @@ export const requireCrew = cache(async (): Promise<CrewSession> => {
     ctx: { db: db(), crewId: crew.crewId, actor: { kind: "user", userId: user.id }, scopes: ALL_SCOPES },
   };
 });
+
+/** The people this account is, one per crew (ADR 0011). */
+export const myPlayers = cache((userId: string): Promise<MyPlayer[]> => listMyPlayers(db(), userId));
+
+export interface AccountPlayer {
+  user: SessionUser;
+  player: MyPlayer;
+  /** Exactly what a player link runs as (src/lib/player.ts): the player actor and scopes. */
+  ctx: CommandContext;
+}
+
+/** A signed-in account acting as one of its people; 404 if that person isn't this account's. */
+export async function requirePlayer(personId: string): Promise<AccountPlayer> {
+  const user = await requireUser();
+  const player = (await myPlayers(user.id)).find((p) => p.personId === personId);
+  if (!player) notFound();
+  return {
+    user,
+    player,
+    ctx: { db: db(), crewId: player.crewId, actor: { kind: "player", personId }, scopes: PLAYER_SCOPES },
+  };
+}

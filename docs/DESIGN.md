@@ -22,12 +22,14 @@ Today this lives across group chats, notes apps and Venmo requests. Recurring pa
 
 ## 2. Users & access
 
-| Role                         | Can                                                    | Auth                                                 |
-| ---------------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
-| **Organizer** (1–3 per crew) | Everything                                             | Account (email + password, or magic link later)      |
-| **Player**                   | See their own upcoming events, RSVP, see what they owe | **Optional** private link (`/p/<token>`), no account |
-| **Agent** (e.g. Claude Duet) | Everything its organizer can, through MCP tools (§11)  | OAuth grant from an organizer, scoped and revocable  |
+| Role                            | Can                                                     | Auth                                                                                                        |
+| ------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Captain** (owner, 1 per crew) | Everything, including removing co-captains              | Account (email + password)                                                                                  |
+| **Co-captain** (organizer)      | Everything except removing other co-captains; can leave | Account, joined through a one-time invite link ([ADR 0011](decisions/0011-captains-and-player-accounts.md)) |
+| **Player**                      | See their own upcoming events, RSVP, see what they owe  | **Optional** private link (`/p/<token>`), no account. **Optionally** also an account (`/me`)                |
+| **Agent** (e.g. Claude Duet)    | Everything its organizer can, through MCP tools (§11)   | OAuth grant from an organizer, scoped and revocable                                                         |
 
+- A captain who plays is also a person on the list, linked to their account (`add_me`, or "I play too" at crew setup). Players can keep their link on an account ("Keep this on an account"); the account then shows exactly what the link shows, at `/me`. Organizers see only that a person has an account, never which one.
 - Player self-RSVP is **optional**, set per crew and overridable per series. When it's off, organizers record RSVPs themselves (usually copying from the group chat). **Every screen must work with player links off.**
 - Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions. They're signed (`nonce.HMAC`; the DB stores only the nonce), so organizers can copy a link again without rotating it ([ADR 0008](decisions/0008-player-links.md)).
 - On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days.
@@ -43,7 +45,8 @@ Crew ──< Person ──< PersonPosition
   │      └──< Event ──< Rsvp
   │               ├──< Lineup ──< LineupSlot
   │               └──< Charge ──< ChargeShare
-  └──< Organizer (User)
+  ├──< Organizer (User: owner | organizer) ──< Invite (one-time link)
+  └── Person.user? (the account that is this person, optional)
 ```
 
 - **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews.
@@ -131,11 +134,14 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
 /events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
 /series/[id]/money      Series charges (season fee over the roster)
-/settings               Crew, organizers, player links, defaults
+/settings               Crew, captains and invites, player links, defaults
 /settings/agents        Connected agents and tokens, with scopes and Disconnect
 /connect[/crew]         Agent OAuth: pick a crew, approve scopes
 /mcp                    MCP endpoint for agents (not a page)
 /p/[token]              Player view (mobile): my events, RSVP, what I owe
+/p/[token]/account      Keep this player link on an account (optional)
+/me                     My games: the player view for each crew the account plays in
+/join/[token]           Co-captain invite: sign in or up, then join
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
@@ -175,7 +181,8 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 - **M2** ✅ Lineups (builder, options, warnings, suggestions). Series lineup templates are deferred (TECH_DEBT).
 - **M3** ✅ Charges & paid tracking, Money page, copy-to-chat ([ADR 0003](decisions/0003-money-shares.md) addendum: re-split policy).
 - **M4** ✅ Player links (optional self-RSVP, waitlist, calendar), crew and series settings, RSVP mode and deadline on events ([ADR 0008](decisions/0008-player-links.md)).
-- **M5** Ready to deploy: start-up env checks, migrations as a deploy step, rate limits, password reset and change, security headers, daily housekeeping, installable PWA with an offline page ([ADR 0009](decisions/0009-hosting-and-hardening.md), [DEPLOY.md](DEPLOY.md)). CI deploys from GitHub ([ADR 0010](decisions/0010-deploy-from-ci.md)). Going live waits on the owner's Vercel and Turso accounts.
+- **M5** ✅ Deploy: start-up env checks, migrations as a deploy step, rate limits, password reset and change, security headers, daily housekeeping, installable PWA with an offline page ([ADR 0009](decisions/0009-hosting-and-hardening.md), [DEPLOY.md](DEPLOY.md)). CI deploys from GitHub ([ADR 0010](decisions/0010-deploy-from-ci.md)). Live since 2026-12-03.
+- **M6** ✅ Captains on their own list (`add_me`), co-captains by invite link, optional player accounts (`/me`) ([ADR 0011](decisions/0011-captains-and-player-accounts.md)).
 - Each milestone ships its commands to **both** the UI and MCP (parity test, §11.7).
 
 ## 11. Agent interface: run ocaptain from Claude Duet (or any MCP client)
@@ -221,6 +228,8 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 **Added in M3** (scope `money` for writes): `get_money_summary`, `get_charge`, `list_charges` and `draft_who_owes` (read); `add_charge`, `update_charge` and `delete_charge` (drafts; delete also works on finals nobody has paid toward); `finalize_charge`, `resplit_charge`, `mark_paid` and `unmark_paid` (consequential: preview, then confirm). All writes are undoable. Amounts are integer cents. `draft_chat_update` now adds a cost line ("Est. $16 each (court rental), Venmo @…").
 
 **Added in M4**: `get_crew` and `get_player_view` (read); `update_crew` (`admin`: name, default RSVP mode); `update_series` (`schedule`: name, chat link, RSVP mode, single-middle rule); `get_player_link` (read, needs `admin`), `issue_player_link` (create or rotate) and `revoke_player_link` (consequential, `admin`). `set_my_rsvp` exists for player links only and is not an agent tool: agents use `set_rsvps` ([ADR 0008](decisions/0008-player-links.md)).
+
+**Added in M6** ([ADR 0011](decisions/0011-captains-and-player-accounts.md)): `add_me` (`schedule`: put the organizer the agent acts for on the people list, or mark an existing person as them); `unlink_account` (`admin`); `invite_co_captain` (consequential, `admin`: returns a one-time `/join/` link once, never logged) and `revoke_co_captain_invite` (`admin`); `remove_co_captain` (consequential, `admin`: only the owner removes others, anyone can leave). `get_crew` now gives organizer ids, open invites (admin) and `you` (your role and person). People show `hasAccount` and `isYou`, never which account.
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

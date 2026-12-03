@@ -6,6 +6,7 @@ import { OAuthContinue } from "./OAuthContinue";
 import { SignInNotice } from "./SignInNotice";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { Field, inputClass } from "@/app/_ui/ui";
+import { AuthLink, NextField } from "../NextField";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -17,6 +18,7 @@ export default function SignIn() {
         <Suspense>
           <SignInNotice />
           <OAuthContinue />
+          <NextField />
         </Suspense>
         <Field label="Email">
           <input name="email" type="email" autoComplete="email" required className={inputClass} />
@@ -32,10 +34,10 @@ export default function SignIn() {
         </Link>
       </p>
       <p className="text-sm text-ink-2">
-        New organizer?{" "}
-        <Link href="/sign-up" className="font-semibold text-accent underline underline-offset-4">
-          Create an account
-        </Link>
+        New here?{" "}
+        <Suspense>
+          <AuthLink href="/sign-up">Create an account</AuthLink>
+        </Suspense>
       </p>
     </>
   );

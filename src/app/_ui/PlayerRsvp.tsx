@@ -1,6 +1,6 @@
 "use client";
 /**
- * In / Maybe / Can't for one event on a player link. Shows the pick at once
+ * In / Maybe / Can't for one event, on a player link or /me. Shows the pick at once
  * (optimistic) and settles on what the server saved. Works without JS too:
  * each choice is a plain submit button.
  */
@@ -8,7 +8,7 @@ import { startTransition, useActionState, useOptimistic } from "react";
 import { Message } from "@/app/_ui/forms";
 import { cx, inputClass } from "@/app/_ui/ui";
 import type { RsvpStatus } from "@/domain/types";
-import { playerRsvpAction } from "../actions";
+import type { FormState } from "@/lib/forms";
 
 const CHOICES = [
   { value: "in", label: "In" },
@@ -16,20 +16,26 @@ const CHOICES = [
   { value: "out", label: "Can’t" },
 ] as const;
 
+/** The server action that saves an answer, and the fields that say who's answering (a link token, or a person id). */
+export interface RsvpBinding {
+  action: (prev: FormState, fd: FormData) => Promise<FormState>;
+  hidden: Record<string, string>;
+}
+
 export function PlayerRsvp({
-  token,
+  rsvp,
   eventId,
   title,
   status,
   note,
 }: {
-  token: string;
+  rsvp: RsvpBinding;
   eventId: string;
   title: string;
   status: RsvpStatus | null;
   note: string | null;
 }) {
-  const [state, action, pending] = useActionState(playerRsvpAction, null);
+  const [state, action, pending] = useActionState(rsvp.action, null);
   const [shown, setShown] = useOptimistic(status);
   return (
     <form
@@ -45,7 +51,9 @@ export function PlayerRsvp({
       }}
       className="flex flex-col gap-2"
     >
-      <input type="hidden" name="token" value={token} />
+      {Object.entries(rsvp.hidden).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
       <input type="hidden" name="eventId" value={eventId} />
       <div role="group" aria-label={`Your RSVP for ${title}`} className="grid grid-cols-3 gap-1.5">
         {CHOICES.map((c) => {

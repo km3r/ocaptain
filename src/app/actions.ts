@@ -5,10 +5,12 @@
  * the caller itself. No rules live here.
  */
 import { APIError } from "better-auth/api";
+import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createCrew, newCrewInput } from "@/core/account";
+import { AccountError, acceptInvite, claimPlayerLink, createCrew, newCrewInput, unlinkMyAccount } from "@/core/account";
 import {
+  addMe,
   archivePerson,
   cancelEvent,
   createEvent,
@@ -18,8 +20,13 @@ import {
   createVenue,
   deleteCharge,
   deleteLineup,
+  execute,
   finalizeCharge,
+  inviteCoCaptain,
   issuePlayerLink,
+  removeCoCaptain,
+  revokeCoCaptainInvite,
+  unlinkAccount,
   markPaid,
   revokePlayerLink,
   updateCrew,
@@ -32,10 +39,13 @@ import {
   suggestLineupCommand,
   upsertLineup,
   setSeriesRoster,
+  setMyRsvp,
   undo,
   updateEvent,
   updatePerson,
 } from "@/core/commands";
+import { playerLinkSecret } from "@/core/player-links";
+import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { parseCents } from "@/domain/money";
 import type { RsvpMode } from "@/domain/selfRsvp";
@@ -45,7 +55,7 @@ import { auth } from "@/lib/auth";
 import { all, bool, int, intOrNull, str, strOrNull, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { failMessage, write } from "@/lib/run";
-import { CREW_COOKIE, requireCrew, requireUser } from "@/lib/session";
+import { CREW_COOKIE, requireCrew, requirePlayer, requireUser } from "@/lib/session";
 
 // ── Account ──────────────────────────────────────────────────────────────
 
@@ -93,7 +103,9 @@ export async function signUpAction(_prev: FormState, fd: FormData): Promise<Form
   } catch (e) {
     return authError(e);
   }
-  redirect("/welcome");
+  // Coming from an invite or a player link: go back there. Otherwise, start a crew.
+  const next = str(fd, "next");
+  redirect(next ? safeNext(next) : "/welcome");
 }
 
 /** Same answer whether or not the email has an account, so the form can't be used to find accounts. */
@@ -140,9 +152,11 @@ export async function changePasswordAction(_prev: FormState, fd: FormData): Prom
   return { ok: "Password changed. Other devices are signed out." };
 }
 
-export async function signOutAction(): Promise<void> {
+/** Signs out; a form can send `next` to come back (e.g. "Not you?" on an invite). */
+export async function signOutAction(fd?: FormData): Promise<void> {
   await auth.api.signOut({ headers: await headers() });
-  redirect("/sign-in");
+  const next = fd ? str(fd, "next") : undefined;
+  redirect(next ? safeNext(next) : "/sign-in");
 }
 
 /** Only same-site paths, so a crafted ?next= can't bounce people elsewhere. */
@@ -152,18 +166,26 @@ function safeNext(next: string | undefined): string {
 
 export async function createCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const parsed = newCrewInput.safeParse({ name: str(fd, "name") ?? "", timezone: str(fd, "timezone") ?? "" });
+  const parsed = newCrewInput.safeParse({
+    name: str(fd, "name") ?? "",
+    timezone: str(fd, "timezone") ?? "",
+    addMe: bool(fd, "addMe"),
+  });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   const crew = await createCrew(db(), user.id, parsed.data);
-  (await cookies()).set(CREW_COOKIE, crew.crewId, { httpOnly: true, sameSite: "lax", path: "/" });
+  await chooseCrew(crew.crewId);
   redirect("/");
+}
+
+/** Remember which crew to open; only crews the account organizes. */
+async function chooseCrew(crewId: string) {
+  (await cookies()).set(CREW_COOKIE, crewId, { httpOnly: true, sameSite: "lax", path: "/" });
 }
 
 export async function switchCrewAction(fd: FormData): Promise<void> {
   const { memberships } = await requireCrew();
   const id = str(fd, "crewId");
-  if (id && memberships.some((m) => m.crewId === id))
-    (await cookies()).set(CREW_COOKIE, id, { httpOnly: true, sameSite: "lax", path: "/" });
+  if (id && memberships.some((m) => m.crewId === id)) await chooseCrew(id);
   redirect("/");
 }
 
@@ -576,4 +598,98 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
 export async function undoAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(undo, { activityId: str(fd, "activityId") ?? "" });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+// ── Captains (ADR 0011) ──────────────────────────────────────────────────
+
+export async function addMeAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const person = str(fd, "person");
+  const r = await write(addMe, { ...(person ? { person } : {}), positions: all(fd, "positions") as Position[] });
+  if (!r.ok) return { error: failMessage(r) };
+  return { ok: r.status === "done" ? `${r.result.name} is you now. You can RSVP and play like anyone.` : undefined };
+}
+
+export async function unlinkAccountAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(unlinkAccount, { person: str(fd, "personId") ?? "" });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/** Preview, then confirm; the link comes back once, as `secret`. */
+export async function inviteCoCaptainAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(inviteCoCaptain, {}, { confirmToken: str(fd, "confirmToken") });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  return {
+    ok: "Copy the link now and send it to your co-captain. It won't be shown again, works once, and expires in 7 days.",
+    secret: r.result.url,
+  };
+}
+
+export async function revokeInviteAction(fd: FormData): Promise<void> {
+  const r = await write(revokeCoCaptainInvite, { inviteId: str(fd, "inviteId") ?? "" });
+  if (!r.ok) throw new Error(failMessage(r));
+}
+
+export async function removeCoCaptainAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const organizer = str(fd, "organizer") ?? "";
+  const r = await write(removeCoCaptain, { organizer }, { confirmToken: str(fd, "confirmToken") });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  if (r.result.removed.id === (await requireUser()).id) redirect("/");
+  return { ok: r.summary };
+}
+
+/** /join/<token>: become a co-captain. The page shows the invite; this spends it. */
+export async function acceptInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const limited = await overLimit(["joinIp", await clientIp()], ["joinUser", user.id]);
+  if (limited) return { error: limited };
+  let crewId: string;
+  try {
+    ({ crewId } = await acceptInvite(db(), user.id, str(fd, "token") ?? ""));
+  } catch (e) {
+    if (e instanceof AccountError) return { error: e.message };
+    throw e;
+  }
+  await chooseCrew(crewId);
+  redirect("/");
+}
+
+// ── Player accounts (ADR 0011) ───────────────────────────────────────────
+
+/** From /p/<token>/account: the link proves who they are, the session which account. */
+export async function claimPlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const limited = await overLimit(["playerIp", await clientIp()], ["claimUser", user.id]);
+  if (limited) return { error: limited };
+  try {
+    await claimPlayerLink(db(), user.id, playerLinkSecret(), str(fd, "token") ?? "");
+  } catch (e) {
+    if (e instanceof AccountError) return { error: e.message };
+    throw e;
+  }
+  redirect("/me");
+}
+
+/** An answer from /me: same command and rules as a player link, as the person this account is. */
+export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { ctx, player } = await requirePlayer(str(fd, "personId") ?? "");
+  const limited = await overLimit(["playerWrite", player.personId]);
+  if (limited) return { error: limited };
+  const r = await execute(ctx, setMyRsvp, {
+    eventId: str(fd, "eventId") ?? "",
+    status: (str(fd, "status") ?? "") as SelfRsvpChoice,
+    note: strOrNull(fd, "note"),
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  revalidatePath("/me");
+  if (r.status !== "done") return null;
+  return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+}
+
+export async function unlinkMeAction(fd: FormData): Promise<void> {
+  const { user, player } = await requirePlayer(str(fd, "personId") ?? "");
+  await unlinkMyAccount(db(), user.id, player.personId);
+  revalidatePath("/me");
+  redirect("/me");
 }

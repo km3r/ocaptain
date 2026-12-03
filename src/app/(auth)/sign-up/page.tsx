@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Suspense } from "react";
 import { signUpAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { Field, inputClass } from "@/app/_ui/ui";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
+import { AuthLink, NextField } from "../NextField";
 
 export const metadata: Metadata = { title: "Create account" };
 
@@ -12,9 +13,14 @@ export default function SignUp() {
     <>
       <div className="flex flex-col gap-2">
         <h1 className="font-display text-[34px] leading-tight font-bold">Create an account</h1>
-        <p className="text-sm text-ink-2">For organizers. Players don&apos;t need an account.</p>
+        <p className="text-sm text-ink-2">
+          Captains need one. Players can make one to keep their games handy, but don&apos;t have to.
+        </p>
       </div>
       <ActionForm action={signUpAction}>
+        <Suspense>
+          <NextField />
+        </Suspense>
         <Field label="Your name">
           <input name="name" autoComplete="name" required className={inputClass} />
         </Field>
@@ -35,9 +41,9 @@ export default function SignUp() {
       </ActionForm>
       <p className="text-sm text-ink-2">
         Already have one?{" "}
-        <Link href="/sign-in" className="font-semibold text-accent underline underline-offset-4">
-          Sign in
-        </Link>
+        <Suspense>
+          <AuthLink href="/sign-in">Sign in</AuthLink>
+        </Suspense>
       </p>
     </>
   );

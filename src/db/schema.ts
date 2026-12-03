@@ -50,7 +50,10 @@ const authTimestamps = {
     .$defaultFn(() => new Date()),
 };
 
-/** An organizer's login. Players never have one (they use player links). */
+/**
+ * A login. Organizers have one (crew_members); players may (people.user_id),
+ * optionally, by claiming their player link (ADR 0011).
+ */
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -338,6 +341,28 @@ export const crewMembers = sqliteTable(
 );
 
 /**
+ * Co-captain invites (ADR 0011): a one-time link that makes whoever opens it
+ * (signed in) an organizer. Only a SHA-256 of the token is stored.
+ */
+export const crewInvites = sqliteTable(
+  "crew_invites",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    usedBy: text("used_by").references(() => user.id, { onDelete: "set null" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("crew_invites_crew_idx").on(t.crewId)],
+);
+
+/**
  * Personal access tokens for agents that can't do OAuth, or are set up with a
  * header (Claude Code, MCP Inspector, scripts). Same scopes as OAuth grants
  * (DESIGN §11.2). Only a SHA-256 of the token is stored.
@@ -387,10 +412,20 @@ export const people = sqliteTable(
     notes: text("notes"),
     /** Bearer token for the optional player link. Null = no link issued. */
     playerToken: text("player_token"),
+    /**
+     * The account that is this person (ADR 0011): a captain who plays, or a
+     * player who claimed their link. Optional; one person per account per crew.
+     */
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
   },
-  (t) => [index("people_crew_idx").on(t.crewId), uniqueIndex("people_token_idx").on(t.playerToken)],
+  (t) => [
+    index("people_crew_idx").on(t.crewId),
+    uniqueIndex("people_token_idx").on(t.playerToken),
+    uniqueIndex("people_crew_user_idx").on(t.crewId, t.userId),
+    index("people_user_idx").on(t.userId),
+  ],
 );
 
 export const venues = sqliteTable(

@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { annotationsFor, SCOPES, type AnyCommand, type Scope } from "./core";
 import { execute } from "./execute";
 import { allCommands } from "./registry";
-import { setup } from "./testing";
+import { NOW, setup } from "./testing";
+import * as s from "@/db/schema";
 
 let t: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => {
@@ -59,6 +60,11 @@ const samples = (): Record<string, unknown> => ({
   update_crew: { rsvpMode: "players" },
   issue_player_link: { person: "Omar" },
   revoke_player_link: { person: "Jordan" },
+  add_me: { person: "Maya" },
+  unlink_account: { person: "Jordan" },
+  invite_co_captain: {},
+  revoke_co_captain_invite: { inviteId: "__invite__" },
+  remove_co_captain: { organizer: "Robin" },
   undo: { activityId: "__last__" },
 });
 
@@ -73,12 +79,19 @@ async function sampleFor(name: string): Promise<unknown> {
   });
   const entry = await t.db.query.charges.findFirst({ where: (x, { eq }) => eq(x.label, "Entry fee") });
   const court = await t.db.query.charges.findFirst({ where: (x, { eq }) => eq(x.label, "Court rental") });
+  const invite = raw.includes("__invite__")
+    ? await t.db
+        .insert(s.crewInvites)
+        .values({ crewId: t.seeded.crewId, tokenHash: "sample", expiresAt: new Date(NOW.getTime() + 86_400_000) })
+        .returning()
+    : [];
   return JSON.parse(
     raw
       .replaceAll("__final__", entry?.id ?? "")
       .replaceAll("__draft__", court?.id ?? "")
       .replaceAll("__league__", league)
       .replaceAll("__last__", last)
+      .replaceAll("__invite__", invite[0]?.id ?? "")
       .replaceAll("__lineup2__", plans[1]?.id ?? "")
       .replaceAll("__lineup__", plans[0]?.id ?? ""),
   ) as unknown;

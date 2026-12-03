@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { archivePersonAction, issuePlayerLinkAction, revokePlayerLinkAction, updatePersonAction } from "@/app/actions";
+import {
+  addMeAction,
+  archivePersonAction,
+  issuePlayerLinkAction,
+  revokePlayerLinkAction,
+  unlinkAccountAction,
+  updatePersonAction,
+} from "@/app/actions";
 import { ConfirmForm } from "@/app/_ui/ConfirmForm";
 import { CopyText } from "@/app/_ui/CopyText";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
@@ -68,6 +75,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
           </ActionForm>
         </Card>
         {!p.archived && <PlayerLinkCard p={p} />}
+        {!p.archived && <AccountCard p={p} />}
         <form action={archivePersonAction} className="px-1">
           <input type="hidden" name="personId" value={p.id} />
           <input type="hidden" name="archived" value={p.archived ? "false" : "true"} />
@@ -144,6 +152,48 @@ async function PlayerLinkCard({ p }: { p: PersonView }) {
           startLabel="Create player link…"
           confirmLabel="Create link"
         />
+      )}
+    </Card>
+  );
+}
+
+/** Accounts on people (ADR 0011): who signs in as this person. Never shows which account. */
+async function AccountCard({ p }: { p: PersonView }) {
+  const { ctx } = await requireCrew();
+  const crew = await read(ctx, getCrew, {});
+  return (
+    <Card aria-labelledby="account" className="flex flex-col gap-3 text-sm">
+      <SectionTitle id="account" aside={p.hasAccount ? "Linked" : "None"}>
+        Account
+      </SectionTitle>
+      {p.hasAccount ? (
+        <>
+          <p className="text-ink-2">
+            {p.isYou
+              ? "This is you. Your games are in My games."
+              : `${p.name} signs in to see their games and answer, like on a player link.`}
+          </p>
+          <ActionForm action={unlinkAccountAction}>
+            <input type="hidden" name="personId" value={p.id} />
+            <SubmitButton className={btn.secondary} pendingLabel="Unlinking…">
+              {p.isYou ? "This isn’t me" : "Unlink account"}
+            </SubmitButton>
+          </ActionForm>
+        </>
+      ) : (
+        <>
+          <p className="text-ink-2">
+            Players can keep their games on an account from their player link. Optional; links keep working.
+          </p>
+          {!crew.you.personId && (
+            <ActionForm action={addMeAction}>
+              <input type="hidden" name="person" value={p.id} />
+              <SubmitButton className={btn.secondary} pendingLabel="Saving…">
+                This is me
+              </SubmitButton>
+            </ActionForm>
+          )}
+        </>
       )}
     </Card>
   );

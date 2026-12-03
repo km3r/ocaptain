@@ -43,6 +43,11 @@ export function actorId(a: Actor): string {
   }
 }
 
+/** The account behind an actor (an organizer, or the one an agent acts for); null for players and system. */
+export function actorUserId(a: Actor): string | null {
+  return a.kind === "user" || a.kind === "agent" ? a.userId : null;
+}
+
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 /** Either the database or an open transaction. Handlers only see this. */
 export type Queryable = Db | Tx;
@@ -134,6 +139,11 @@ export interface WriteOutcome<O> {
   undo?: unknown;
   /** Nothing changed (e.g. the same RSVPs sent twice): no activity row unless an idempotency key needs one. */
   noop?: boolean;
+  /**
+   * The result holds a one-time secret (a new invite link). It isn't kept in
+   * the activity log, so a retry with the same idempotency key gets null.
+   */
+  secret?: boolean;
 }
 
 interface Base<I extends z.ZodType> {

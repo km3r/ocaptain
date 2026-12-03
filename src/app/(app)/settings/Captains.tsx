@@ -1,0 +1,100 @@
+import Link from "next/link";
+import { inviteCoCaptainAction, removeCoCaptainAction, revokeInviteAction } from "@/app/actions";
+import { ConfirmForm } from "@/app/_ui/ConfirmForm";
+import { btn, Card, SectionTitle } from "@/app/_ui/ui";
+import type { CrewView } from "@/core/commands";
+
+const ROLE = { owner: "Captain (owner)", organizer: "Co-captain" } as const;
+
+/** Captains and co-captains (ADR 0011): who runs the crew, invites, and leaving. */
+export function Captains({ info }: { info: CrewView }) {
+  const owner = info.you.role === "owner";
+  const day = (iso: string) =>
+    new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: info.timezone });
+  return (
+    <Card aria-labelledby="captains" className="flex flex-col gap-3 text-sm">
+      <SectionTitle id="captains" aside={info.you.role ? `you're ${owner ? "the owner" : "a co-captain"}` : undefined}>
+        Captains
+      </SectionTitle>
+      <ul className="flex flex-col divide-y divide-line">
+        {info.organizers.map((o) => (
+          <li key={o.id} className="flex flex-col gap-2 py-2">
+            <div className="flex min-h-11 items-center justify-between gap-2">
+              <span>
+                <span className="font-semibold">{o.name}</span>
+                {o.isYou && <span className="text-muted"> (you)</span>}
+                {o.email && <span className="block text-[13px] text-muted">{o.email}</span>}
+              </span>
+              <span className="text-[13px] font-semibold text-ink-2">{ROLE[o.role]}</span>
+            </div>
+            {o.role !== "owner" && (owner || o.isYou) && (
+              <details>
+                <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-ink-2">
+                  {o.isYou ? "Leave the crew" : `Remove ${o.name}`}
+                </summary>
+                <ConfirmForm
+                  action={removeCoCaptainAction}
+                  hidden={{ organizer: o.id }}
+                  startLabel={o.isYou ? "Leave…" : "Remove…"}
+                  confirmLabel={o.isYou ? "Leave the crew" : `Remove ${o.name}`}
+                  tone="warn"
+                />
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {info.openInvites && info.openInvites.length > 0 && (
+        <div className="flex flex-col gap-1 border-t border-line pt-3">
+          <h3 className="font-semibold">Unused invites</h3>
+          <ul className="flex flex-col">
+            {info.openInvites.map((i) => (
+              <li key={i.id} className="flex min-h-11 items-center justify-between gap-2 text-ink-2">
+                <span>
+                  From {i.invitedBy ?? "an organizer"} · works until {day(i.expiresAt)}
+                </span>
+                <form action={revokeInviteAction}>
+                  <input type="hidden" name="inviteId" value={i.id} />
+                  <button className={btn.quiet}>Turn off</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2 border-t border-line pt-3">
+        <p className="text-ink-2">
+          Co-captains can do everything you can, except remove other co-captains. Invite them with a one-time link.
+        </p>
+        <ConfirmForm
+          action={inviteCoCaptainAction}
+          hidden={{}}
+          startLabel="Invite a co-captain…"
+          confirmLabel="Make invite link"
+          note="Send it only to your co-captain. ocaptain won’t message anyone."
+          secretLabel="Co-captain invite link"
+        />
+      </div>
+
+      <p className="border-t border-line pt-3 text-ink-2">
+        {info.you.personId ? (
+          <>
+            You’re on the people list.{" "}
+            <Link href="/me" className="font-semibold text-accent underline underline-offset-4">
+              My games
+            </Link>
+          </>
+        ) : (
+          <>
+            Playing too?{" "}
+            <Link href="/people#add-me" className="font-semibold text-accent underline underline-offset-4">
+              Add yourself to the people list
+            </Link>
+          </>
+        )}
+      </p>
+    </Card>
+  );
+}

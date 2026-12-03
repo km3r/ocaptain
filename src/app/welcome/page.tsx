@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { createCrewAction, signOutAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { TimezoneField } from "@/app/_ui/TimezoneField";
 import { btn, Field, inputClass } from "@/app/_ui/ui";
-import { requireUser } from "@/lib/session";
+import { myPlayers, requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Start a crew" };
 
@@ -15,7 +16,7 @@ export default function Welcome() {
         <Greeting />
       </Suspense>
       <p className="text-ink-2">
-        A crew is your pool of players across leagues, tournaments, pickup and open gym. You can invite other organizers
+        A crew is your pool of players across leagues, tournaments, pickup and open gym. You can invite co-captains
         later.
       </p>
       <ActionForm action={createCrewAction}>
@@ -23,6 +24,10 @@ export default function Welcome() {
           <input name="name" required placeholder="Thursday Crew" className={inputClass} />
         </Field>
         <TimezoneField />
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" name="addMe" defaultChecked className="h-5 w-5 accent-accent" />I play too: add me to
+          the people list
+        </label>
         <SubmitButton pendingLabel="Starting…">Start crew</SubmitButton>
       </ActionForm>
       <form action={signOutAction}>
@@ -34,5 +39,18 @@ export default function Welcome() {
 
 async function Greeting() {
   const user = await requireUser();
-  return <h1 className="font-display text-[34px] leading-tight font-bold">Welcome, {user.name.split(" ")[0]}</h1>;
+  const plays = await myPlayers(user.id);
+  return (
+    <>
+      <h1 className="font-display text-[34px] leading-tight font-bold">Welcome, {user.name.split(" ")[0]}</h1>
+      {plays.length > 0 && (
+        <p className="rounded-xl bg-accent-tint px-3 py-2 text-sm text-accent-ink">
+          You play in {plays.map((p) => p.crewName).join(", ")}.{" "}
+          <Link href="/me" className="font-semibold underline underline-offset-4">
+            See my games
+          </Link>
+        </p>
+      )}
+    </>
+  );
 }

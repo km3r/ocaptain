@@ -29,6 +29,11 @@ export const RATE_RULES = {
   /** Player links: page views and calendar fetches per IP, answers per person. */
   playerIp: { max: 120, windowMs: MIN },
   playerWrite: { max: 30, windowMs: MIN },
+  /** Co-captain invite links: page views per IP, join attempts per account. */
+  joinIp: { max: 30, windowMs: MIN },
+  joinUser: { max: 10, windowMs: 15 * MIN },
+  /** Claiming a player link into an account, per account. */
+  claimUser: { max: 10, windowMs: 15 * MIN },
   /** Agents: generous; a polling agent makes a few calls every few hours. */
   mcpIp: { max: 600, windowMs: MIN },
 } as const satisfies Record<string, RateRule>;

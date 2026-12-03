@@ -3,9 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: true,
   /**
-   * Security headers everywhere (M5). Player links carry their credential in
-   * the path (ADR 0008), so /p/* also stays out of Referer headers, search
-   * engines and shared caches. For the same key, the later rule wins.
+   * Security headers everywhere (M5). Player links (ADR 0008) and co-captain
+   * invites (ADR 0011) carry their credential in the path, so /p/* and
+   * /join/* also stay out of Referer headers, search engines and shared
+   * caches. For the same key, the later rule wins.
    */
   async headers() {
     return [
@@ -32,14 +33,14 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
         ],
       },
-      {
-        source: "/p/:path*",
+      ...["/p/:path*", "/join/:path*"].map((source) => ({
+        source,
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
           { key: "Cache-Control", value: "private, no-store" },
         ],
-      },
+      })),
     ];
   },
   partialPrefetching: true,

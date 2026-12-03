@@ -10,6 +10,8 @@ import { execute, type ExecuteOptions, type ExecuteResult, type InputOf, type Ou
 export const NOW = new Date("2026-12-02T18:00:00Z");
 export const SECRET = "test-confirm-secret-test-confirm-secret";
 export const MAYA_USER = "user-maya";
+/** A co-captain of the demo crew (ADR 0011). */
+export const ROBIN_USER = "user-robin";
 export const LINK_SECRET = "test-player-link-secret-test-player-link";
 
 export async function setup() {
@@ -17,7 +19,11 @@ export async function setup() {
   await migrateDb(db);
   const seeded = await seedDemo(db, NOW);
   await db.insert(s.user).values({ id: MAYA_USER, name: "Maya", email: "maya@example.test" });
-  await db.insert(s.crewMembers).values({ crewId: seeded.crewId, userId: MAYA_USER, role: "owner" });
+  await db.insert(s.user).values({ id: ROBIN_USER, name: "Robin", email: "robin@example.test" });
+  await db.insert(s.crewMembers).values([
+    { crewId: seeded.crewId, userId: MAYA_USER, role: "owner" },
+    { crewId: seeded.crewId, userId: ROBIN_USER, role: "organizer" },
+  ]);
   const ctx = (over: Partial<CommandContext> = {}): CommandContext => ({
     db,
     crewId: seeded.crewId,

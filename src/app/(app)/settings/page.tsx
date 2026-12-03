@@ -21,6 +21,7 @@ import { getCrew, listActivity, listVenues } from "@/core/commands";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
+import { Captains } from "./Captains";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -45,9 +46,7 @@ async function SettingsContent() {
   return (
     <div className="flex flex-col gap-4 px-4">
       <Card aria-labelledby="crew" className="flex flex-col gap-3 text-sm">
-        <SectionTitle id="crew" aside={`you're the ${crew.role}`}>
-          Crew
-        </SectionTitle>
+        <SectionTitle id="crew">Crew</SectionTitle>
         <ActionForm action={updateCrewAction}>
           <Field label="Name">
             <input name="name" required defaultValue={info.name} className={inputClass} />
@@ -65,14 +64,11 @@ async function SettingsContent() {
         </ActionForm>
         <p className="text-ink-2">
           Times in {info.timezone.replaceAll("_", " ")} · {info.currency} · {info.playerLinks} of {info.people} people
-          have a player link (manage on each{" "}
+          have a player link, {info.accounts} an account (manage on each{" "}
           <Link href="/people" className="underline underline-offset-4">
             person
           </Link>
           ).
-        </p>
-        <p className="text-ink-2">
-          Organizers: {info.organizers.map((o) => `${o.name}${o.role === "owner" ? " (owner)" : ""}`).join(", ")}
         </p>
         <p className="border-t border-line pt-3 text-ink-2">
           Signed in as {user.name} ({user.email})
@@ -81,6 +77,8 @@ async function SettingsContent() {
           <button className={btn.secondary}>Sign out</button>
         </form>
       </Card>
+
+      <Captains info={info} />
 
       <details className="rounded-2xl border border-line bg-surface px-4 py-1">
         <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Change password</summary>

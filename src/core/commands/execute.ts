@@ -10,6 +10,7 @@ import * as s from "@/db/schema";
 import { canonicalJson, CONFIRM_TTL_MS, createConfirmToken, verifyConfirmToken } from "../confirm";
 import {
   actorId,
+  actorUserId,
   CommandError,
   requireScope,
   type AnyCommand,
@@ -261,7 +262,7 @@ async function recordActivity(
       id: ctx.activityId,
       crewId: ctx.crewId,
       actorKind: a.kind,
-      actorUserId: a.kind === "user" || a.kind === "agent" ? a.userId : null,
+      actorUserId: actorUserId(a),
       actorPersonId: a.kind === "player" ? a.personId : null,
       clientName: a.kind === "agent" ? a.clientName : null,
       command,
@@ -269,7 +270,7 @@ async function recordActivity(
       summary: outcome.summary,
       undo: outcome.undo ?? null,
       idempotencyKey: idempotencyKey ?? null,
-      result: outcome.result ?? null,
+      result: outcome.secret ? null : (outcome.result ?? null),
       createdAt: ctx.now,
     })
     .returning({ id: s.activity.id });

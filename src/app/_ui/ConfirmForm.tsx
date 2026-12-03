@@ -6,6 +6,7 @@
  */
 import { useActionState, type ReactNode } from "react";
 import type { FormState } from "@/lib/forms";
+import { CopyText } from "./CopyText";
 import { Message, SubmitButton } from "./forms";
 import { btn, cx } from "./ui";
 
@@ -17,6 +18,7 @@ export function ConfirmForm({
   confirmLabel,
   tone = "primary",
   note,
+  secretLabel = "Link",
 }: {
   action: (prev: FormState, fd: FormData) => Promise<FormState>;
   hidden: Record<string, string>;
@@ -27,6 +29,8 @@ export function ConfirmForm({
   tone?: "primary" | "warn";
   /** Shown with the preview, e.g. "ocaptain won't message anyone." */
   note?: string;
+  /** Label for a value the action returns once (`secret`), e.g. a new invite link. */
+  secretLabel?: string;
 }) {
   const [state, formAction] = useActionState(action, null);
   const button = tone === "warn" ? btn.warn : btn.primary;
@@ -73,6 +77,7 @@ export function ConfirmForm({
         </>
       )}
       <Message state={state} />
+      {state?.secret && <CopyText text={state.secret} label={secretLabel} copyLabel="Copy link" rows={3} />}
     </form>
   );
 }

@@ -25,7 +25,7 @@ import { formatWhen, localDate, localTime } from "@/domain/time";
 import type { EventSnapshot } from "@/domain/attention";
 import { RSVP_STATUSES, type Attendee, type RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
-import type { Crew, Queryable, RunContext } from "./core";
+import { actorUserId, type Crew, type Queryable, type RunContext } from "./core";
 import type { EventRow, PersonRow } from "./resolve";
 
 // ── People ───────────────────────────────────────────────────────────────
@@ -37,11 +37,16 @@ export interface PersonView {
   positions: Position[];
   archived: boolean;
   hasPlayerLink: boolean;
+  /** Someone signed in as this person (a captain who plays, or a player who claimed their link). Never which account. */
+  hasAccount: boolean;
+  /** This person is the account that's asking (ADR 0011). */
+  isYou: boolean;
   /** Only with the `admin` scope. */
   contact?: { phone: string | null; paymentHandle: string | null; showPaymentHandle: boolean; notes: string | null };
 }
 
-export function personView(p: PersonRow, ctx: Pick<RunContext, "scopes">): PersonView {
+export function personView(p: PersonRow, ctx: Pick<RunContext, "scopes" | "actor">): PersonView {
+  const me = actorUserId(ctx.actor);
   return {
     id: p.id,
     name: p.name,
@@ -49,6 +54,8 @@ export function personView(p: PersonRow, ctx: Pick<RunContext, "scopes">): Perso
     positions: p.positions,
     archived: p.archivedAt !== null,
     hasPlayerLink: p.playerToken !== null,
+    hasAccount: p.userId !== null,
+    isYou: me !== null && p.userId === me,
     ...(ctx.scopes.has("admin")
       ? {
           contact: {

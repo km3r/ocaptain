@@ -237,7 +237,8 @@ export interface PlayerMoneyLine {
 
 export interface PlayerView {
   crewName: string;
-  person: { id: string; name: string; greeting: string };
+  /** `hasAccount`: someone signed in as this person (ADR 0011). */
+  person: { id: string; name: string; greeting: string; hasAccount: boolean };
   days: number;
   events: PlayerEvent[];
   money: { owedCents: number; owed: string; lines: PlayerMoneyLine[] };
@@ -361,7 +362,12 @@ async function playerView(
 
   return {
     crewName: ctx.crew.name,
-    person: { id: me.id, name: me.name, greeting: me.nickname ?? me.name.split(/\s+/)[0] ?? me.name },
+    person: {
+      id: me.id,
+      name: me.name,
+      greeting: me.nickname ?? me.name.split(/\s+/)[0] ?? me.name,
+      hasAccount: me.userId !== null,
+    },
     days: "days" in q ? q.days : 0,
     events,
     money: { owedCents, owed: money(owedCents), lines },

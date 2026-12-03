@@ -2,7 +2,8 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/db/schema";
-import { CommandError, defineRead, defineWrite, type RunContext } from "./core";
+import { inviteStatus } from "../invites";
+import { actorUserId, CommandError, defineRead, defineWrite, type RunContext } from "./core";
 import { rsvpMode } from "./schemas";
 
 export interface CrewView {
@@ -13,35 +14,72 @@ export interface CrewView {
   currency: string;
   /** Default for series and events that don't set their own. */
   rsvpMode: s.RsvpMode;
-  organizers: { name: string; role: "owner" | "organizer"; email?: string }[];
+  /** `id` is what remove_co_captain takes. Emails only with admin. */
+  organizers: { id: string; name: string; role: "owner" | "organizer"; email?: string; isYou: boolean }[];
+  /** Unused co-captain invite links that still work. Admin only. */
+  openInvites?: { id: string; invitedBy: string | null; expiresAt: string }[];
+  /** The account asking: its role here, and the person that is them, if any (ADR 0011). */
+  you: { role: "owner" | "organizer" | null; personId: string | null };
   people: number;
   /** Active people with a player link. */
   playerLinks: number;
+  /** Active people someone signed in as. */
+  accounts: number;
 }
 
 async function crewView(ctx: RunContext): Promise<CrewView> {
-  const [organizers, people] = await Promise.all([
+  const admin = ctx.scopes.has("admin");
+  const [organizers, people, invites] = await Promise.all([
     ctx.db
-      .select({ name: s.user.name, email: s.user.email, role: s.crewMembers.role })
+      .select({ id: s.user.id, name: s.user.name, email: s.user.email, role: s.crewMembers.role })
       .from(s.crewMembers)
       .innerJoin(s.user, eq(s.user.id, s.crewMembers.userId))
       .where(eq(s.crewMembers.crewId, ctx.crewId))
-      .orderBy(asc(s.crewMembers.role), asc(s.user.name)),
+      .orderBy(asc(s.user.name)),
     ctx.db
-      .select({ token: s.people.playerToken })
+      .select({ id: s.people.id, token: s.people.playerToken, userId: s.people.userId })
       .from(s.people)
       .where(and(eq(s.people.crewId, ctx.crewId), isNull(s.people.archivedAt))),
+    admin
+      ? ctx.db
+          .select({ i: s.crewInvites, by: s.user.name })
+          .from(s.crewInvites)
+          .leftJoin(s.user, eq(s.user.id, s.crewInvites.createdBy))
+          .where(eq(s.crewInvites.crewId, ctx.crewId))
+          .orderBy(asc(s.crewInvites.expiresAt))
+      : [],
   ]);
-  const admin = ctx.scopes.has("admin");
+  const me = actorUserId(ctx.actor);
   return {
     id: ctx.crew.id,
     name: ctx.crew.name,
     timezone: ctx.crew.timezone,
     currency: ctx.crew.currency,
     rsvpMode: ctx.crew.rsvpMode,
-    organizers: organizers.map((o) => ({ name: o.name, role: o.role, ...(admin ? { email: o.email } : {}) })),
+    // The owner first, then co-captains by name.
+    organizers: [...organizers.filter((o) => o.role === "owner"), ...organizers.filter((o) => o.role !== "owner")].map(
+      (o) => ({
+        id: o.id,
+        name: o.name,
+        role: o.role,
+        ...(admin ? { email: o.email } : {}),
+        isYou: o.id === me,
+      }),
+    ),
+    ...(admin
+      ? {
+          openInvites: invites
+            .filter(({ i }) => inviteStatus(i, ctx.now) === "open")
+            .map(({ i, by }) => ({ id: i.id, invitedBy: by, expiresAt: i.expiresAt.toISOString() })),
+        }
+      : {}),
+    you: {
+      role: organizers.find((o) => o.id === me)?.role ?? null,
+      personId: me ? (people.find((p) => p.userId === me)?.id ?? null) : null,
+    },
     people: people.length,
     playerLinks: people.filter((p) => p.token !== null).length,
+    accounts: people.filter((p) => p.userId !== null).length,
   };
 }
 
@@ -49,7 +87,7 @@ export const getCrew = defineRead({
   name: "get_crew",
   title: "Get the crew",
   description:
-    "The crew's name, time zone, currency, default RSVP mode (organizer, or players answering on their links), organizers (emails with admin) and how many people have player links.",
+    "The crew's name, time zone, currency, default RSVP mode (organizer, or players answering on their links), organizers with ids (emails and open co-captain invites with admin), who you are here (role, your person id) and how many people have player links or accounts.",
   scope: "read",
   input: z.object({}),
   run: (ctx) => crewView(ctx),

@@ -1,11 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { createPersonAction } from "@/app/actions";
+import { addMeAction, createPersonAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
-import { Card, Chevron, Empty, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { listPeople } from "@/core/commands";
+import {
+  btn,
+  Card,
+  Chevron,
+  Empty,
+  Field,
+  inputClass,
+  PageHeader,
+  SectionTitle,
+  selectClass,
+  Skeleton,
+} from "@/app/_ui/ui";
+import { listPeople, type PersonView } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
@@ -23,12 +34,14 @@ export default function People() {
 }
 
 async function PeopleContent() {
-  const { ctx } = await requireCrew();
+  const { ctx, user } = await requireCrew();
   const people = await read(ctx, listPeople, { includeArchived: true });
   const active = people.filter((p) => !p.archived);
   const archived = people.filter((p) => p.archived);
+  const me = people.find((p) => p.isYou);
   return (
     <div className="flex flex-col gap-4 px-4">
+      {!me && <AddMe name={user.name} people={active} />}
       <Card className="p-2">
         {active.length ? (
           <ul>
@@ -41,6 +54,7 @@ async function PeopleContent() {
                   <span className="flex-1">
                     <span className="font-semibold">{p.name}</span>
                     {p.nickname && <span className="text-muted"> “{p.nickname}”</span>}
+                    {p.isYou && <span className="text-muted"> (you)</span>}
                     <span className="block text-[13px] text-muted">{p.positions.join(" / ") || "Any position"}</span>
                   </span>
                   <span className="text-muted">
@@ -91,5 +105,36 @@ async function PeopleContent() {
         </details>
       )}
     </div>
+  );
+}
+
+/** The captain plays too (ADR 0011): one tap adds them, or marks the person who is already them. */
+function AddMe({ name, people }: { name: string; people: PersonView[] }) {
+  const free = people.filter((p) => !p.hasAccount);
+  const same = free.find((p) => p.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+  return (
+    <Card id="add-me" aria-labelledby="add-me-title" className="flex flex-col gap-3">
+      <SectionTitle id="add-me-title">Playing too?</SectionTitle>
+      <p className="text-sm text-ink-2">
+        Add yourself so you can be RSVP’d, put in lineups and split costs like anyone, and see your games in My games.
+      </p>
+      <ActionForm action={addMeAction}>
+        {free.length > 0 && (
+          <Field label="Who are you on the list?">
+            <select name="person" defaultValue={same?.id ?? ""} className={selectClass}>
+              <option value="">Add me as {name}</option>
+              {free.map((p) => (
+                <option key={p.id} value={p.id}>
+                  I’m {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <SubmitButton className={btn.accent} pendingLabel="Adding…">
+          Add me
+        </SubmitButton>
+      </ActionForm>
+    </Card>
   );
 }
