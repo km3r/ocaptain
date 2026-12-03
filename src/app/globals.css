@@ -29,3 +29,17 @@ body {
   background: var(--color-ground);
   color: var(--color-ink);
 }
+
+/*
+ * A row of pills that swipes sideways. Its scrollbar is hidden: overlay
+ * scrollbars (Windows 11, macOS) drew over the pills. It still scrolls by
+ * touch, trackpad and Shift+wheel. Vertical padding keeps focus rings visible.
+ */
+@utility pill-row {
+  scrollbar-width: none;
+  padding-block: 4px;
+  margin-block: -4px;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

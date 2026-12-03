@@ -127,7 +127,7 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
         >
           Upcoming
         </SectionTitle>
-        <nav aria-label="Filter by kind" className="-mr-5 flex gap-1.5 overflow-x-auto pr-5">
+        <nav aria-label="Filter by kind" className="pill-row -mr-5 flex gap-1.5 overflow-x-auto pr-5">
           {[undefined, ...KINDS].map((k) => {
             const on = k === kind;
             return (
