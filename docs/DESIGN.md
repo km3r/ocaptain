@@ -26,6 +26,7 @@ Today this lives across group chats, notes apps and Venmo requests. Recurring pa
 | ---------------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
 | **Organizer** (1–3 per crew) | Everything                                             | Account (email + password, or magic link later)      |
 | **Player**                   | See their own upcoming events, RSVP, see what they owe | **Optional** private link (`/p/<token>`), no account |
+| **Agent** (e.g. Claude Duet) | Everything its organizer can, through MCP tools (§11)  | OAuth grant from an organizer, scoped and revocable  |
 
 - Player self-RSVP is **optional**, set per crew and overridable per series. When it's off, organizers record RSVPs themselves (usually copying from the group chat). **Every screen must work with player links off.**
 - Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions.
@@ -124,6 +125,8 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /people/[id]            Person detail, history, owed
 /money                  Outstanding balances across everything
 /settings               Crew, organizers, player links, defaults
+/settings/agents        Connected agents, scopes, activity log with undo
+/mcp                    MCP endpoint for agents (not a page)
 /p/[token]              Player view (mobile): my events, RSVP, what I owe
 ```
 
@@ -131,7 +134,8 @@ Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left
 
 ## 7. Architecture
 
-- **Next.js (App Router) + TypeScript**, server components by default, and server actions for mutations.
+- **Next.js (App Router) + TypeScript**, server components by default.
+- **One command layer (`src/core/commands`)** for every read and write: typed (Zod in, typed out), crew-scoped, audited. **Server actions (UI) and MCP tools (agents) are thin adapters over it.** Nothing mutates data outside a command. See §11.
 - **Drizzle ORM on libSQL everywhere**: a local file in dev, in-memory in tests, Turso hosted ([ADR 0002](decisions/0002-libsql-everywhere.md)). Timestamps are stored as UTC ms, and money as integer cents.
 - **Validation**: Zod schemas shared by forms and actions.
 - **Auth**: Better Auth (email/password to start), organizer-only. Player links are a separate signed-token path with no session.
@@ -142,7 +146,7 @@ Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left
 
 ## 8. Non-goals (for now)
 
-- In-app chat or notifications (link out instead; maybe email/SMS reminders later).
+- In-app chat or notifications (link out instead; maybe email/SMS reminders later). **ocaptain never sends messages itself**: it drafts them, and the user (or their agent, through its own chat or email connectors, with the user's approval) sends them.
 - Real payments (we track, Venmo moves the money).
 - Stats, scorekeeping, standings.
 - Native apps (a responsive web app, PWA later).
@@ -156,8 +160,93 @@ Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left
 ## 10. Milestones
 
 - **M0** ✅ Scaffold, CI, schema, seed data, domain logic + tests.
-- **M1** People, Series, Events, organizer RSVPs, Home with coverage.
+- **M1** Command layer + activity log, auth, People, Series, Events, organizer RSVPs, Home with coverage.
+- **M1.5** MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
 - **M2** Lineups (builder, options, warnings).
 - **M3** Charges & paid tracking, Money page, copy-to-chat.
 - **M4** Player links (optional RSVP), settings.
-- **M5** Hosting (Postgres), auth hardening, PWA.
+- **M5** Hosting (Turso), auth hardening, PWA.
+- Each milestone ships its commands to **both** the UI and MCP (parity test, §11.7).
+
+## 11. Agent interface: run ocaptain from Claude Duet (or any MCP client)
+
+Goal: an agent can do **everything an organizer can**, safely, without a human driving the UI. The motivating client is **Claude Duet**, which acts through apps connected to a Claude account, checks them every few hours, sends a morning brief, and asks for approval before sending, paying, signing or deleting. The design is plain MCP, so Claude Code, Claude Desktop and claude.ai custom connectors work the same way. See [ADR 0005](decisions/0005-agent-interface-mcp.md).
+
+### 11.1 Principles
+
+1. **Parity by construction.** Every UI action is a command, and every command is an MCP tool. No "agent-only" or "UI-only" behaviour.
+2. **Same rules for everyone.** Agents hit the same validation, crew scoping, privacy rules and domain checks as the UI. They are not a privileged backdoor.
+3. **Preview, then commit** for anything consequential, so the agent can show the user exactly what will happen (Duet's approval moment) before it happens.
+4. **Everything is attributable and undoable** where it can be: the activity log records the actor ("Maya via Claude").
+5. **Outputs are for reading by a model**: human-readable summaries and stable ids, with no UI-only formatting. Errors say what to do next.
+6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow.
+
+### 11.2 Transport & auth
+
+- **Remote MCP server** at `/mcp` (Streamable HTTP) in the same Next.js app, using `@modelcontextprotocol/sdk`.
+- **OAuth 2.1 per MCP authorization spec**: an organizer connects an agent and picks a crew and **scopes**:
+  - `read`: events, people (no contact details), lineups, money summaries, attention, activity
+  - `rsvp`: set RSVPs and notes
+  - `lineup`: create and edit lineups
+  - `schedule`: create and edit events and series (cancel is consequential)
+  - `money`: charges, finalise, mark paid (consequential)
+  - `admin`: player links, people contact details, crew settings
+- Default grant for a new agent: `read rsvp lineup schedule`. Money and admin are opt-in.
+- Tokens are revocable from `/settings/agents`. A personal access token (same scopes) is offered for local clients like Claude Code.
+- **Browser fallback**: Duet can also drive the web UI in its own browser. We keep that viable: semantic HTML (real buttons and labels), stable URLs per object, no drag-only interactions (tap-to-place lineups), no CAPTCHA on organizer flows.
+
+### 11.3 Tools (v1)
+
+Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is resolved, or ambiguity is returned with candidates).
+
+| Tool                                                                                                                     | Kind              | Notes                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `get_attention`                                                                                                          | read              | The brief: what needs action across the crew (§11.5). Built for a poll every few hours.                             |
+| `list_events` / `get_event`                                                                                              | read              | `get_event` returns RSVPs, coverage, lineups and their checks, charge summary, chat link, and the `version`.        |
+| `list_people` / `get_person`                                                                                             | read              | No phone or payment handles without `admin`.                                                                        |
+| `get_money_summary`                                                                                                      | read              | Outstanding by person and by charge.                                                                                |
+| `list_activity`                                                                                                          | read              | `since` cursor, so a polling agent reads only what changed.                                                         |
+| `set_rsvps`                                                                                                              | write, idempotent | Batch: `[{person, status, note}]`. The main "copy from the group chat" flow.                                        |
+| `create_event`, `update_event`                                                                                           | write             | `create_series` takes a recurrence (`weeklyDates`).                                                                 |
+| `upsert_lineup`, `set_primary_lineup`                                                                                    | write, idempotent | Returns `checkLineup` warnings in plain words.                                                                      |
+| `suggest_lineup`                                                                                                         | read              | Fills a lineup from who's in (system-aware: standard or typewriter). Doesn't save.                                  |
+| `draft_chat_update`                                                                                                      | read              | Returns paste-ready text **plus the event's chat link and label**, so the agent can send it with its own connector. |
+| `add_charge`                                                                                                             | write             | Draft only. Estimates computed live.                                                                                |
+| `cancel_event`, `finalize_charge`, `resplit_charge`, `mark_paid`/`unmark_paid`, `issue_player_link`/`revoke_player_link` | **consequential** | Preview → confirm (§11.4).                                                                                          |
+| `undo`                                                                                                                   | write             | Reverses an activity entry where supported.                                                                         |
+
+MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint: false`) so clients can decide what needs approval. **Resources** expose read-only snapshots (`ocaptain://crew/{id}/week`, `ocaptain://event/{id}`) for clients that prefer them. A **prompt** `weekly_plan` bundles "check attention, fix RSVPs, propose lineups, draft the chat update".
+
+### 11.4 Preview → confirm (consequential actions)
+
+1. The agent calls the tool with `dry_run: true` (the default for consequential tools). ocaptain returns **exactly what would change** (e.g. the five shares with amounts, the collector auto-settle) plus a **`confirm_token`**.
+2. The agent shows that to the user. In Duet this is its approval card.
+3. The agent calls again with `confirm_token`. The token is HMAC-signed and bound to the **tool, the exact params, the actor, and the target's `version`**, and expires after 10 minutes. Any change in between (someone else edited, params differ) makes the token invalid, and the agent must preview again.
+
+- If the client supports MCP **elicitation**, the server may ask the user directly instead, using the same preview text.
+- Writes accept `expected_version` (optimistic concurrency) and an `idempotency_key` (safe retries: same key, same result, no double write).
+
+### 11.5 Attention feed (what Duet surfaces proactively)
+
+`get_attention` returns items sorted by urgency, each with a human sentence, the event, and the tools that resolve it:
+
+| Kind                   | When                                                             | Suggested tools                                                 |
+| ---------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
+| `short_positions`      | Event in the next 10 days is short (coverage, system-aware)      | `get_event`, `set_rsvps`, `suggest_lineup`, `draft_chat_update` |
+| `rsvp_deadline`        | Deadline within 48h and people haven't answered                  | `draft_chat_update`, `set_rsvps`                                |
+| `no_lineup`            | Positional event within 3 days has no lineup                     | `suggest_lineup`, `upsert_lineup`                               |
+| `unpaid`               | Finalised charge with unpaid shares, event within 7 days or past | `get_money_summary`, `draft_chat_update`                        |
+| `charge_not_finalized` | Event has ended and a charge is still draft                      | `finalize_charge`                                               |
+
+Severity is `high` when it affects an event within 48h. The same feed powers the Home "Needs attention" card, so agent and UI agree on what matters.
+
+### 11.6 Activity log
+
+Every **write** command records `activity` (reads aren't logged): crew, actor (`user`, `agent` + client name, `player`, `system`), command, input, one-line summary ("Set 4 RSVPs for Thu vs Net Results"), and undo data where reversible. It's shown on `/settings/agents` and inline (e.g. "Claude set 4 RSVPs · Undo" on Home). Agents read it through `list_activity` to avoid redoing work.
+
+### 11.7 Guarantees we test
+
+- **Parity test**: the command registry and the MCP tool list are the same set, and every command has annotations and a scope.
+- **Scope test**: each tool rejects calls without its scope.
+- **Privacy test**: no tool output contains `lineupCategory` per person, or contact details without `admin`.
+- **Confirm-token tests**: mismatched params, version, actor or expiry are rejected.

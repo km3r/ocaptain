@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { computeAttention, type EventSnapshot } from "./attention";
+import { FORMATS } from "./formats";
+import type { Attendee } from "./types";
+
+const now = new Date("2026-12-02T18:00:00Z");
+const h = (hours: number) => new Date(now.getTime() + hours * 3_600_000);
+const a = (id: string, positions: Attendee["positions"], status: Attendee["status"] = "in"): Attendee => ({
+  id,
+  name: id,
+  positions,
+  status,
+});
+
+const thursdayRoster = [
+  a("maya", ["S"]),
+  a("jordan", ["OH"]),
+  a("priya", ["OH"]),
+  a("diego", ["OH", "MB"]),
+  a("sam", ["MB"]),
+  a("alex", ["OPP"]),
+  a("tasha", ["L"]),
+];
+
+const base = (over: Partial<EventSnapshot>): EventSnapshot => ({
+  id: "ev",
+  title: "Thu vs Net Results",
+  startsAt: h(25),
+  status: "scheduled",
+  format: FORMATS["6s_5-1"],
+  attendees: thursdayRoster,
+  lineupCount: 1,
+  charges: [],
+  ...over,
+});
+
+const kinds = (items: ReturnType<typeof computeAttention>) => items.map((i) => i.kind);
+
+describe("computeAttention", () => {
+  it("flags a short middle tomorrow as high severity with a readable title", () => {
+    const [item] = computeAttention(now, [base({})]);
+    expect(item).toMatchObject({ kind: "short_positions", severity: "high", eventId: "ev" });
+    expect(item?.title).toBe("Thu vs Net Results is short: 1 MB");
+    expect(item?.suggestedTools).toContain("draft_chat_update");
+  });
+
+  it("is system-aware: a single-middle primary lineup isn't short a middle", () => {
+    expect(kinds(computeAttention(now, [base({ system: "typewriter" })]))).toEqual([]);
+  });
+
+  it("ignores events beyond the horizon, in the past, or cancelled", () => {
+    expect(computeAttention(now, [base({ startsAt: h(24 * 11) })])).toEqual([]);
+    expect(computeAttention(now, [base({ startsAt: h(-30) })])).toEqual([]);
+    expect(computeAttention(now, [base({ status: "cancelled" })])).toEqual([]);
+  });
+
+  it("asks for a lineup for positional events within 3 days, not for open gym", () => {
+    expect(kinds(computeAttention(now, [base({ lineupCount: 0, system: "typewriter" })]))).toEqual(["no_lineup"]);
+    expect(computeAttention(now, [base({ format: FORMATS.open, lineupCount: 0, attendees: [a("x", [])] })])).toEqual(
+      [],
+    );
+  });
+
+  it("warns about a closing RSVP deadline with unanswered invites", () => {
+    const items = computeAttention(now, [
+      base({
+        format: FORMATS["4s"],
+        startsAt: h(64),
+        rsvpDeadline: h(20),
+        attendees: [a("s", ["S"]), a("x", []), a("y", []), a("z", []), a("w", [], "invited")],
+      }),
+    ]);
+    expect(items).toEqual([
+      expect.objectContaining({ kind: "rsvp_deadline", severity: "high", detail: "1 hasn't answered." }),
+    ]);
+  });
+
+  it("lists unpaid people by name, and escalates once the event is over", () => {
+    const charge = {
+      id: "c1",
+      label: "Entry fee",
+      status: "final" as const,
+      shares: [
+        { personId: "maya", amountCents: 3200, paidAt: now },
+        { personId: "diego", amountCents: 3200, paidAt: null },
+      ],
+    };
+    const names = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+    const upcoming = computeAttention(now, [base({ system: "typewriter", charges: [charge] })], { names });
+    expect(upcoming).toEqual([
+      expect.objectContaining({ kind: "unpaid", severity: "medium", chargeId: "c1", detail: "Diego still owes." }),
+    ]);
+    const past = computeAttention(now, [base({ startsAt: h(-26), endsAt: h(-24), charges: [charge] })]);
+    expect(past[0]).toMatchObject({ kind: "unpaid", severity: "high" });
+  });
+
+  it("nudges to finalize draft charges after the event", () => {
+    const items = computeAttention(now, [
+      base({
+        startsAt: h(-5),
+        endsAt: h(-3),
+        charges: [{ id: "c2", label: "Court rental", status: "draft", shares: [] }],
+      }),
+    ]);
+    expect(items).toEqual([expect.objectContaining({ kind: "charge_not_finalized", chargeId: "c2" })]);
+  });
+
+  it("sorts high severity first, then by time", () => {
+    const items = computeAttention(now, [
+      base({ id: "later", startsAt: h(24 * 5), title: "Later" }),
+      base({ id: "soon", startsAt: h(10), title: "Soon" }),
+    ]);
+    expect(items.map((i) => i.eventId)).toEqual(["soon", "later"]);
+  });
+});

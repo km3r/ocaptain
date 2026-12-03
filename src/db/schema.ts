@@ -16,6 +16,8 @@ const id = () =>
   text("id")
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID());
+/** Bumped by every command that changes the row: optimistic concurrency and confirm-token binding (DESIGN §11.4). */
+const version = () => integer("version").notNull().default(1);
 const createdAt = () =>
   integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -167,6 +169,7 @@ export const events = sqliteTable(
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
+    version: version(),
     createdAt: createdAt(),
   },
   (t) => [index("events_crew_start_idx").on(t.crewId, t.startsAt), index("events_series_idx").on(t.seriesId)],
@@ -202,6 +205,7 @@ export const lineups = sqliteTable(
     /** "typewriter" only where the series allows it (checked by checkLineup). */
     system: text("system", { enum: LINEUP_SYSTEMS }).notNull().default("standard"),
     isPrimary: integer("is_primary", { mode: "boolean" }).notNull().default(false),
+    version: version(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -244,6 +248,7 @@ export const charges = sqliteTable(
       .notNull()
       .default("draft"),
     finalizedAt: integer("finalized_at", { mode: "timestamp_ms" }),
+    version: version(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -274,5 +279,45 @@ export const chargeShares = sqliteTable(
     primaryKey({ columns: [t.chargeId, t.personId] }),
     index("charge_shares_person_idx").on(t.personId),
     check("charge_shares_amount_nonneg", sql`${t.amountCents} >= 0`),
+  ],
+);
+
+export const ACTOR_KINDS = ["user", "agent", "player", "system"] as const;
+export type ActorKind = (typeof ACTOR_KINDS)[number];
+
+/**
+ * Audit trail for every command, from the UI or an agent (DESIGN §11.6).
+ * Agents read it with `list_activity(since)`; organizers see it on
+ * /settings/agents with Undo where `undo` is set.
+ */
+export const activity = sqliteTable(
+  "activity",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    actorKind: text("actor_kind", { enum: ACTOR_KINDS }).notNull(),
+    /** The organizer behind the action (agents act on behalf of one). Null for players and system. */
+    actorUserId: text("actor_user_id"),
+    /** Player actions reference the person. */
+    actorPersonId: text("actor_person_id").references(() => people.id, { onDelete: "set null" }),
+    /** Agent client name from the OAuth grant, e.g. "Claude". */
+    clientName: text("client_name"),
+    command: text("command").notNull(),
+    input: text("input", { mode: "json" }).$type<unknown>().notNull(),
+    /** One line a person can read: "Set 4 RSVPs for Thu vs Net Results". */
+    summary: text("summary").notNull(),
+    /** Data needed to reverse the action; null = not undoable. */
+    undo: text("undo", { mode: "json" }).$type<unknown>(),
+    undoneAt: integer("undone_at", { mode: "timestamp_ms" }),
+    undoneByActivityId: text("undone_by_activity_id"),
+    /** Client-supplied key for safe retries; same key = same result, no second write. */
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("activity_crew_time_idx").on(t.crewId, t.createdAt),
+    uniqueIndex("activity_idempotency_idx").on(t.crewId, t.idempotencyKey),
   ],
 );

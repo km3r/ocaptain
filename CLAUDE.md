@@ -16,6 +16,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 ## Layout
 
 - `src/domain/`: **pure** volleyball and money rules (formats, coverage, lineup checks, splits, recurrence, time zones). No DB, no React. Every rule change gets a unit test here.
+- `src/core/`: application layer shared by UI and agents. `confirm.ts` signs preview → confirm tokens. `commands/` (from M1) holds every read and write as a typed, crew-scoped command; server actions and MCP tools are thin adapters over it.
 - `src/db/`: Drizzle schema (libSQL), client, migrations runner, demo seed. `row()` in `util.ts` for "exactly this row".
 - `src/app/`: Next.js App Router. Server components by default, server actions for mutations.
 - `drizzle/`: generated SQL migrations. Never hand-edit an applied one.
@@ -30,6 +31,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - **Crew scoping**: every query filters by `crew_id` through the data layer (M1), never ad hoc in a page.
 - **Player self-RSVP is optional.** Every screen must work with player links off.
 - **Privacy**: `lineupCategory` is never shown per person (counts only). Payment handles show on player links only when `showPaymentHandle`.
-- No in-app chat or payment processing (see DESIGN §8) without the owner agreeing.
+- No in-app chat or payment processing (see DESIGN §8) without the owner agreeing. ocaptain drafts messages; agents send them with their own connectors.
+- **Agent parity (DESIGN §11, ADR 0005)**: a feature isn't done until its command, UI and MCP tool all exist. Writes record `activity` and bump `version`. Consequential writes require a confirm token. Tool outputs follow the same privacy rules as the UI.
 - TypeScript is strict with `noUncheckedIndexedAccess`. Don't silence it with `!`. Handle the undefined.
 - UI follows the mockups canvas (link in DESIGN.md): touch targets ≥ 44px, status = text + colour, blue/orange not red/green.

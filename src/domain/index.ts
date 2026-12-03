@@ -6,3 +6,4 @@ export * from "./money";
 export * from "./recurrence";
 export * from "./chatUpdate";
 export * from "./time";
+export * from "./attention";

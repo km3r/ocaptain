@@ -73,6 +73,35 @@ describe("typewriter lineup", () => {
   });
 });
 
+describe("agent foundations", () => {
+  const entry = (key: string | null) => ({
+    crewId: seeded.crewId,
+    actorKind: "agent" as const,
+    actorUserId: "user-maya",
+    clientName: "Claude",
+    command: "set_rsvps",
+    input: { eventId: seeded.thursdayId },
+    summary: "Set 1 RSVP",
+    idempotencyKey: key,
+  });
+
+  it("records agent activity with JSON input", async () => {
+    const a = row(await db.insert(s.activity).values(entry("k-1")).returning());
+    expect(a.input).toEqual({ eventId: seeded.thursdayId });
+    expect(a.undo).toBeNull();
+  });
+
+  it("rejects a reused idempotency key within a crew, allows many without a key", async () => {
+    await expect(db.insert(s.activity).values(entry("k-1"))).rejects.toThrow();
+    await db.insert(s.activity).values([entry(null), entry(null)]);
+  });
+
+  it("starts versions at 1 for concurrency checks", async () => {
+    const ev = row(await db.select().from(s.events).where(eq(s.events.id, seeded.thursdayId)));
+    expect(ev.version).toBe(1);
+  });
+});
+
 describe("constraints", () => {
   it("rejects a charge attached to neither an event nor a series", async () => {
     await expect(

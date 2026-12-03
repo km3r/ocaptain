@@ -15,6 +15,13 @@
       "when": 1796285675659,
       "tag": "0001_typewriter_lineups",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796286723333,
+      "tag": "0002_agent_foundations",
+      "breakpoints": true
     }
   ]
 }
