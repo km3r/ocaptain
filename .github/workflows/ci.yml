@@ -35,6 +35,9 @@ jobs:
         env:
           DATABASE_URL: "file:./data/ci.db"
       - run: npm run build
+        env:
+          # Build-only placeholder so Better Auth doesn't warn; real secrets live in Vercel.
+          BETTER_AUTH_SECRET: ci-build-placeholder-not-a-real-secret-000
 
   # Production deploy (docs/DEPLOY.md, ADR 0010): only from main, only after `check` passes.
   # Build first, so a broken build never touches the schema; then migrate; then ship the prebuilt output.
