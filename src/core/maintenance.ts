@@ -1,0 +1,43 @@
+/**
+ * Housekeeping (M5), run daily by /api/maintenance (Vercel Cron, or any
+ * scheduler with CRON_SECRET) or by hand with `npm run db:prune`.
+ *
+ * - OAuth clients that registered themselves (open dynamic registration,
+ *   ADR 0007) but were never approved by anyone, after 7 days.
+ * - Expired organizer sessions and verification rows (reset links).
+ * Rate-limit rows prune themselves.
+ */
+import { and, inArray, lt, notInArray } from "drizzle-orm";
+import * as s from "@/db/schema";
+import type { Queryable } from "./commands/core";
+
+export const STALE_CLIENT_MS = 7 * 24 * 3600_000;
+
+export interface PruneReport {
+  oauthClients: number;
+  sessions: number;
+  verifications: number;
+}
+
+export async function pruneStale(db: Queryable, now = new Date()): Promise<PruneReport> {
+  const used = db.select({ id: s.oauthConsent.clientId }).from(s.oauthConsent);
+  const refreshed = db.select({ id: s.oauthRefreshToken.clientId }).from(s.oauthRefreshToken);
+  const stale = await db
+    .select({ clientId: s.oauthClient.clientId })
+    .from(s.oauthClient)
+    .where(
+      and(
+        lt(s.oauthClient.createdAt, new Date(now.getTime() - STALE_CLIENT_MS)),
+        notInArray(s.oauthClient.clientId, used),
+        notInArray(s.oauthClient.clientId, refreshed),
+      ),
+    );
+  const ids = stale.map((c) => c.clientId);
+  if (ids.length) await db.delete(s.oauthClient).where(inArray(s.oauthClient.clientId, ids));
+  const sessions = await db.delete(s.session).where(lt(s.session.expiresAt, now)).returning({ id: s.session.id });
+  const verifications = await db
+    .delete(s.verification)
+    .where(lt(s.verification.expiresAt, now))
+    .returning({ id: s.verification.id });
+  return { oauthClients: ids.length, sessions: sessions.length, verifications: verifications.length };
+}

@@ -6,6 +6,7 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { buildMcpServer } from "@/core/mcp/server";
 import { contextFrom, toAuthInfo, withGrant } from "@/lib/mcp-auth";
+import { ipFrom, limitResponse } from "@/lib/rate-limit";
 
 const handler = createMcpHandler(({ authInfo }) => buildMcpServer(contextFrom(authInfo)), {
   onerror: (e) => console.error("[mcp]", e),
@@ -25,6 +26,8 @@ function withCors(res: Response): Response {
 }
 
 async function serve(request: Request): Promise<Response> {
+  const limited = await limitResponse("mcpIp", ipFrom(request.headers));
+  if (limited) return withCors(limited);
   const res = await withGrant(request, async (grant) => {
     const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
     return handler.fetch(request, { authInfo: toAuthInfo(grant, token) });

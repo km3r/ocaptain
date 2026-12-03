@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { createVenueAction, signOutAction, updateCrewAction } from "@/app/actions";
+import { changePasswordAction, createVenueAction, signOutAction, updateCrewAction } from "@/app/actions";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
@@ -18,6 +18,7 @@ import {
   Skeleton,
 } from "@/app/_ui/ui";
 import { getCrew, listActivity, listVenues } from "@/core/commands";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
@@ -80,6 +81,35 @@ async function SettingsContent() {
           <button className={btn.secondary}>Sign out</button>
         </form>
       </Card>
+
+      <details className="rounded-2xl border border-line bg-surface px-4 py-1">
+        <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Change password</summary>
+        <ActionForm action={changePasswordAction} resetOnOk className="pb-4">
+          <Field label="Current password">
+            <input
+              name="currentPassword"
+              type="password"
+              autoComplete="current-password"
+              required
+              className={inputClass}
+            />
+          </Field>
+          <Field
+            label="New password"
+            hint={`At least ${MIN_PASSWORD_LENGTH} characters. Signs out your other devices.`}
+          >
+            <input
+              name="newPassword"
+              type="password"
+              autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              required
+              className={inputClass}
+            />
+          </Field>
+          <SubmitButton className={btn.secondary}>Change password</SubmitButton>
+        </ActionForm>
+      </details>
 
       <Link
         href="/settings/agents"

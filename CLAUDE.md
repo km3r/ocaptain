@@ -10,6 +10,8 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - `npm run check`: typecheck, lint, tests. **Run before every commit.**
 - `npm run test` / `npm run test:watch`: Vitest
 - `npm run db:generate`: new migration after editing `src/db/schema.ts` (commit the SQL)
+- `npm run db:migrate`: apply migrations to `DATABASE_URL` (a deploy step; never at request time)
+- `npm run db:prune`: housekeeping (stale OAuth clients, expired sessions), same as `/api/maintenance`
 - `npm run db:seed [-- --reset]`: local demo data (refuses non-`file:` URLs)
 - `npm run mcp:smoke`: drive a running `/mcp` as a real MCP client (`OCAPTAIN_TOKEN=ocp_…`, or `-- --oauth`)
 - `npm run format`: Prettier
@@ -25,6 +27,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - Local login: `npm run db:seed` prints the demo organizer's email and a demo player link. The password is `DEMO_LOGIN` in `src/db/seed.ts`.
 - OAuth needs `BETTER_AUTH_URL` to equal the origin in use. The preview config (`.claude/launch.json`) runs on :3001 and sets it.
 - `drizzle/`: generated SQL migrations. Never hand-edit an applied one.
+- Hosting and hardening (ADR 0009, docs/DEPLOY.md): `src/lib/env.ts` checks env at start, `src/core/rate-limit.ts` limits server actions, `/p` and `/mcp` (Better Auth only limits its own HTTP routes). New public paths that take input need a limit.
 - `docs/decisions/`: ADRs. Add one for any choice with real trade-offs.
 - `docs/reviews/`: design and code reviews.
 - `docs/TECH_DEBT.md`: known shortcuts and accepted risks. Keep it honest.

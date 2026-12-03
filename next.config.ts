@@ -2,9 +2,36 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
-  /** Player links carry their credential in the path (ADR 0008): keep it out of Referer headers, search engines and shared caches. */
+  /**
+   * Security headers everywhere (M5). Player links carry their credential in
+   * the path (ADR 0008), so /p/* also stays out of Referer headers, search
+   * engines and shared caches. For the same key, the later rule wins.
+   */
   async headers() {
     return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // No framing (clickjacking on consent and confirm screens); no plugins; no <base> tricks.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+          ...(process.env.NODE_ENV === "production"
+            ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]
+            : []),
+        ],
+      },
+      {
+        // Always check for a new service worker; it may only touch this origin.
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
+        ],
+      },
       {
         source: "/p/:path*",
         headers: [

@@ -4,15 +4,22 @@ import { Suspense } from "react";
 import { cx, KindBadge, Skeleton } from "@/app/_ui/ui";
 import { getPlayerView, type PlayerEvent, type PlayerMoneyLine } from "@/core/commands";
 import { DEAD_LINK, playerSession } from "@/lib/player";
+import { clientIp, overLimit } from "@/lib/rate-limit";
 import { read } from "@/lib/run";
 import { PlayerRsvp } from "./PlayerRsvp";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
-export const metadata: Metadata = {
-  title: "Your games",
-  referrer: "no-referrer",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({ params }: PageProps<"/p/[token]">): Promise<Metadata> {
+  const { token } = await params;
+  return {
+    title: "Your games",
+    referrer: "no-referrer",
+    robots: { index: false, follow: false },
+    // Installing from here opens this link (src/app/p/[token]/manifest.webmanifest).
+    manifest: `/p/${encodeURIComponent(token)}/manifest.webmanifest`,
+    appleWebApp: { capable: true, title: "My games" },
+  };
+}
 
 /** Player view (DESIGN §7, mockup "Player link"): my games, RSVP where allowed, what I owe. No login. */
 export default function PlayerPage({ params }: PageProps<"/p/[token]">) {
@@ -28,6 +35,14 @@ export default function PlayerPage({ params }: PageProps<"/p/[token]">) {
 async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">) {
   const { token } = await params;
   await connection(); // Personal and time-dependent: always render at request time.
+  const limited = await overLimit(["playerIp", await clientIp()]);
+  if (limited)
+    return (
+      <section className="flex flex-col gap-2 py-10 text-center">
+        <h1 className="font-display text-2xl font-bold">Slow down a little</h1>
+        <p className="text-ink-2">{limited}</p>
+      </section>
+    );
   const session = await playerSession(token);
   if (!session)
     return (

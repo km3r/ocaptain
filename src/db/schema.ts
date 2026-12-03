@@ -112,6 +112,33 @@ export const verification = sqliteTable(
   (t) => [index("verification_identifier_idx").on(t.identifier)],
 );
 
+// ── Rate limits (M5) ──
+
+/** Better Auth's limiter for /api/auth/* (storage "database"; field names match its model). */
+export const rateLimit = sqliteTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  /** Epoch ms. */
+  lastRequest: integer("last_request").notNull(),
+});
+
+/**
+ * ocaptain's own limiter for server actions, player links and /mcp
+ * (src/core/rate-limit.ts). Fixed windows; keys are hashed, so no emails or
+ * IPs are stored.
+ */
+export const appRateLimits = sqliteTable(
+  "app_rate_limits",
+  {
+    key: text("key").primaryKey(),
+    /** Epoch ms of the window's start. */
+    windowStart: integer("window_start").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [index("app_rate_limits_window_idx").on(t.windowStart)],
+);
+
 // ── Agent OAuth (Better Auth jwt + @better-auth/mcp plugins; field names match their models) ──
 // On SQLite the adapter stores string[] and json fields as JSON text.
 

@@ -2,8 +2,11 @@
 import { execute, getPlayerView } from "@/core/commands";
 import { buildIcs } from "@/domain/ics";
 import { playerSession } from "@/lib/player";
+import { ipFrom, limitResponse } from "@/lib/rate-limit";
 
-export async function GET(_req: Request, { params }: RouteContext<"/p/[token]/calendar.ics">) {
+export async function GET(req: Request, { params }: RouteContext<"/p/[token]/calendar.ics">) {
+  const limited = await limitResponse("playerIp", ipFrom(req.headers));
+  if (limited) return limited;
   const { token } = await params;
   const session = await playerSession(token);
   if (!session) return new Response("This link doesn't work anymore.", { status: 404 });

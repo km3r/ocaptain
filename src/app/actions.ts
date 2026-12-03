@@ -43,6 +43,7 @@ import type { RsvpStatus } from "@/domain/types";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
 import { all, bool, int, intOrNull, str, strOrNull, type FormState } from "@/lib/forms";
+import { clientIp, overLimit } from "@/lib/rate-limit";
 import { failMessage, write } from "@/lib/run";
 import { CREW_COOKIE, requireCrew, requireUser } from "@/lib/session";
 
@@ -55,6 +56,8 @@ function authError(e: unknown): FormState {
 
 export async function signInAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const oauthQuery = str(fd, "oauth_query");
+  const limited = await overLimit(["signInIp", await clientIp()], ["signInEmail", str(fd, "email") ?? ""]);
+  if (limited) return { error: limited };
   let result: unknown;
   try {
     result = await auth.api.signInEmail({
@@ -80,6 +83,8 @@ function oauthRedirect(result: unknown): string | undefined {
 }
 
 export async function signUpAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const limited = await overLimit(["signUpIp", await clientIp()]);
+  if (limited) return { error: limited };
   try {
     await auth.api.signUpEmail({
       body: { name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: String(fd.get("password") ?? "") },
@@ -89,6 +94,50 @@ export async function signUpAction(_prev: FormState, fd: FormData): Promise<Form
     return authError(e);
   }
   redirect("/welcome");
+}
+
+/** Same answer whether or not the email has an account, so the form can't be used to find accounts. */
+export async function forgotPasswordAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const email = str(fd, "email") ?? "";
+  const limited = await overLimit(["resetIp", await clientIp()], ["resetEmail", email]);
+  if (limited) return { error: limited };
+  try {
+    await auth.api.requestPasswordReset({ body: { email, redirectTo: "/reset-password" }, headers: await headers() });
+  } catch (e) {
+    if (!(e instanceof APIError)) throw e;
+  }
+  return { ok: "If that email has an account, a reset link is on its way. It works for one hour." };
+}
+
+export async function resetPasswordAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  try {
+    await auth.api.resetPassword({
+      body: { token: str(fd, "token") ?? "", newPassword: String(fd.get("password") ?? "") },
+      headers: await headers(),
+    });
+  } catch (e) {
+    return authError(e);
+  }
+  redirect("/sign-in?reset=1");
+}
+
+export async function changePasswordAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const limited = await overLimit(["changePasswordUser", user.id]);
+  if (limited) return { error: limited };
+  try {
+    await auth.api.changePassword({
+      body: {
+        currentPassword: String(fd.get("currentPassword") ?? ""),
+        newPassword: String(fd.get("newPassword") ?? ""),
+        revokeOtherSessions: true,
+      },
+      headers: await headers(),
+    });
+  } catch (e) {
+    return authError(e);
+  }
+  return { ok: "Password changed. Other devices are signed out." };
 }
 
 export async function signOutAction(): Promise<void> {

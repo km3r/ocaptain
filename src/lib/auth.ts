@@ -19,6 +19,7 @@ import { listMemberships } from "@/core/account";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
 import { MIN_PASSWORD_LENGTH, OAUTH_SCOPES } from "./auth-config";
+import { sendEmail } from "./email";
 
 export const BASE_URL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 /** The MCP endpoint's canonical URL: the OAuth resource tokens are bound to. */
@@ -46,9 +47,42 @@ export const auth = betterAuth({
       oauthAccessToken: s.oauthAccessToken,
       oauthConsent: s.oauthConsent,
       oauthClientAssertion: s.oauthClientAssertion,
+      rateLimit: s.rateLimit,
     },
   }),
-  emailAndPassword: { enabled: true, minPasswordLength: MIN_PASSWORD_LENGTH, autoSignIn: true },
+  trustedOrigins: [BASE_URL],
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
+    autoSignIn: true,
+    resetPasswordTokenExpiresIn: 60 * 60,
+    // A reset signs out every other device: whoever knew the old password is out.
+    revokeSessionsOnPasswordReset: true,
+    async sendResetPassword({ user, url }) {
+      await sendEmail({
+        to: user.email,
+        subject: "Reset your ocaptain password",
+        text: `Hi ${user.name},
+
+Someone (hopefully you) asked to reset your ocaptain password. This link works for one hour:
+
+${url}
+
+If it wasn't you, ignore this email; your password stays the same.`,
+      });
+    },
+  },
+  /**
+   * For /api/auth/* (OAuth token, registration, consent…). Kept in the
+   * database so limits hold across serverless instances. Server actions call
+   * auth.api directly, which skips this; they use src/core/rate-limit.ts.
+   */
+  rateLimit: {
+    enabled: process.env.NODE_ENV === "production",
+    storage: "database",
+    window: 60,
+    max: 100,
+  },
   session: {
     expiresIn: 60 * 60 * 24 * 30,
     updateAge: 60 * 60 * 24,
