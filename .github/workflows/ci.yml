@@ -81,9 +81,10 @@ jobs:
         run: |
           token="$(printf '%s' "$VERCEL_TOKEN" | tr -d '[:space:]')"
           if [ "$token" != "$VERCEL_TOKEN" ]; then echo "::warning::VERCEL_TOKEN has spaces or line breaks around it; re-set it without them."; fi
+          # Team-scoped tokens can't read /v2/user (404), so this is information only.
           user=$(curl -s -o user.json -w '%{http_code}' -H "Authorization: Bearer $token" https://api.vercel.com/v2/user)
-          echo "GET /v2/user: HTTP $user ($(grep -o '"username":"[^"]*"' user.json || true))"
-          [ "$user" = 200 ] || { echo "::error::Vercel rejects VERCEL_TOKEN (HTTP $user): it's wrong or expired."; exit 1; }
+          echo "GET /v2/user: HTTP $user $(grep -o '"username":"[^"]*"\|"code":"[^"]*"' user.json | head -1 || true)"
+          [ "$user" != 403 ] || { echo "::error::Vercel rejects VERCEL_TOKEN (HTTP 403): it's wrong, expired or revoked."; exit 1; }
           project=$(curl -s -o project.json -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
           echo "GET project: HTTP $project $(grep -o '"code":"[^"]*"' project.json || true)"
           rm -f user.json project.json
