@@ -25,7 +25,11 @@ const stamp = (d: Date) =>
 
 /** Escape a TEXT value: backslash, semicolon, comma and newlines. */
 export function icsText(s: string): string {
-  return s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  return s
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n?|\n/g, "\\n");
 }
 
 /** Fold to 75 octets per line, continuation lines start with a space. */

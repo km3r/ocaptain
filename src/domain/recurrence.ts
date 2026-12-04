@@ -14,6 +14,12 @@ export function parseIsoDate(d: string): number {
   return t;
 }
 
+/** "YYYY-MM-DD" that names a real calendar day (no 02-30, no month 13). */
+export function isRealDate(d: string): boolean {
+  const m = d.match(ISO_DATE);
+  return !!m && toIsoDate(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) === d;
+}
+
 export function toIsoDate(t: number): string {
   return new Date(t).toISOString().slice(0, 10);
 }

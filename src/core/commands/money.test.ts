@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as s from "@/db/schema";
 import type { AnyCommand, CommandContext } from "./core";
@@ -16,6 +16,8 @@ import {
   unmarkPaid,
   updateCharge,
 } from "./money";
+import { archivePerson } from "./people";
+import { setRsvps } from "./rsvps";
 import { setup } from "./testing";
 import { undo } from "./undo";
 
@@ -114,6 +116,13 @@ describe("drafts", () => {
     expect((await t.err(t.ctx(), updateCharge, { chargeId: entry, label: "x" })).code).toBe("rejected");
   });
 
+  it("update_charge: a series charge leaving custom goes back to its roster, not attendees", async () => {
+    const series = (await t.db.query.charges.findFirst({ where: eq(s.charges.id, season) }))?.seriesId ?? "";
+    const draft = await t.ok(t.ctx(), addCharge, { seriesId: series, label: "Jerseys", split: "custom" });
+    const u = await t.ok(t.ctx(), updateCharge, { chargeId: draft.id, split: "even", totalCents: 30000 });
+    expect(u).toMatchObject({ split: "even", over: "roster" });
+  });
+
   it("delete_charge refuses once people have paid, and undo brings a draft back", async () => {
     expect((await t.err(t.ctx(), deleteCharge, { chargeId: entry })).message).toMatch(/already paid/);
     await t.ok(t.ctx(), deleteCharge, { chargeId: court });
@@ -139,6 +148,17 @@ describe("finalize_charge", () => {
     expect(await t.activityRows()).toHaveLength(before + 1);
   });
 
+  it("someone archived after saying they're in still gets a share of the event's cost", async () => {
+    const charge = await t.db.query.charges.findFirst({ where: eq(s.charges.id, court) });
+    const going = await t.db.query.rsvps.findFirst({
+      where: and(eq(s.rsvps.eventId, charge?.eventId ?? ""), eq(s.rsvps.status, "in")),
+    });
+    await t.ok(t.ctx(), archivePerson, { person: going?.personId ?? "" });
+    const { result } = await confirm(t.ctx(), finalizeCharge, { chargeId: court });
+    expect(result.shares.map((x) => x.personId)).toContain(going?.personId);
+    expect(result.shareCount).toBe(6);
+  });
+
   it("a collector who isn't playing has no share: everyone in owes", async () => {
     const { result } = await confirm(t.ctx(), finalizeCharge, { chargeId: court });
     expect(result).toMatchObject({ shareCount: 6, paidCount: 0, outstanding: "$96" });
@@ -162,6 +182,22 @@ describe("finalize_charge", () => {
     await t.ok(t.ctx(), updateCharge, { chargeId: court, totalCents: 10000 }); // version moves on
     const r = await execute(t.ctx(), finalizeCharge, { chargeId: court }, { confirmToken: p.confirmToken });
     expect(r).toMatchObject({ ok: false, error: { code: "confirm_invalid" } });
+  });
+
+  it("refuses a token when who's in changed since the preview (the shares would differ)", async () => {
+    const p = await execute(t.ctx(), finalizeCharge, { chargeId: court });
+    if (!p.ok || p.status !== "preview") throw new Error("no preview");
+    const charge = await t.db.query.charges.findFirst({ where: eq(s.charges.id, court) });
+    const going = await t.db.query.rsvps.findFirst({
+      where: and(eq(s.rsvps.eventId, charge?.eventId ?? ""), eq(s.rsvps.status, "in")),
+    });
+    await t.ok(t.ctx(), setRsvps, {
+      eventId: charge?.eventId ?? "",
+      rsvps: [{ person: going?.personId ?? "", status: "out" }],
+    });
+    const r = await execute(t.ctx(), finalizeCharge, { chargeId: court }, { confirmToken: p.confirmToken });
+    expect(r).toMatchObject({ ok: false, error: { code: "confirm_invalid" } });
+    expect(await t.db.select().from(s.chargeShares).where(eq(s.chargeShares.chargeId, court))).toEqual([]);
   });
 });
 
@@ -220,6 +256,25 @@ describe("resplit_charge", () => {
     const err = await t.err(t.ctx(), resplitCharge, { chargeId: entry, totalCents: 5000 });
     expect(err.code).toBe("rejected");
     expect(err.message).toMatch(/already paid more than the total/);
+  });
+
+  it("custom: amounts may include people who paid (same amount); a changed paid amount is refused by name", async () => {
+    const ev = t.seeded.thursdayId;
+    const draft = await t.ok(t.ctx(), addCharge, { eventId: ev, label: "Balls", split: "custom" });
+    await confirm(t.ctx(), finalizeCharge, { chargeId: draft.id, amounts: { Diego: 1000, Lena: 2000 } });
+    await confirm(t.ctx(), markPaid, { chargeId: draft.id, people: [{ person: "Diego" }] });
+
+    const changed = await t.err(t.ctx(), resplitCharge, { chargeId: draft.id, amounts: { Diego: 1500, Lena: 1500 } });
+    expect(changed).toMatchObject({ code: "rejected", message: expect.stringMatching(/^Diego already paid \$10/) });
+
+    const { result } = await confirm(t.ctx(), resplitCharge, {
+      chargeId: draft.id,
+      amounts: { Diego: 1000, Lena: 1500 },
+    });
+    expect(result.shares.map((x) => [x.name, x.amount, x.paid])).toEqual([
+      ["Lena", "$15", false],
+      ["Diego", "$10", true],
+    ]);
   });
 
   it("drafts are re-split by editing, not with resplit_charge", async () => {

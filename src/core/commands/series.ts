@@ -1,5 +1,5 @@
 /** Series: a league season, tournament, recurring pickup or open gym (DESIGN §3, flow 6). */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getFormat, supportsSystem } from "@/domain/formats";
 import { weeklyDates } from "@/domain/recurrence";
@@ -235,10 +235,23 @@ export const createSeries = defineWrite({
   async undo(ctx, data) {
     const { seriesId, eventIds } = z.object({ seriesId: z.string(), eventIds: z.array(z.string()) }).parse(data);
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    // Deleting the series cascades to everything hanging off it, so only a series nobody has built on goes.
+    const [charges, templates] = await Promise.all([
+      ctx.db.select({ n: count() }).from(s.charges).where(eq(s.charges.seriesId, seriesId)),
+      ctx.db.select({ n: count() }).from(s.lineups).where(eq(s.lineups.seriesId, seriesId)),
+    ]);
+    if (row.version !== 1 || (charges[0]?.n ?? 0) + (templates[0]?.n ?? 0) > 0)
+      throw new CommandError(
+        "conflict",
+        `${row.name} has charges, lineup templates or edits since it was created, and undo would delete them. Change it directly instead.`,
+      );
     for (const id of eventIds) await assertUntouched(ctx, await loadEvent(ctx.db, ctx.crewId, id), 1);
     const extra = await ctx.db.select({ id: s.events.id }).from(s.events).where(eq(s.events.seriesId, seriesId));
     if (extra.some((e) => !eventIds.includes(e.id)))
-      throw new CommandError("conflict", `${row.name} has events added since. Archive it instead.`);
+      throw new CommandError(
+        "conflict",
+        `${row.name} has events added since, and undo would delete them. Change it directly instead.`,
+      );
     if (eventIds.length) await ctx.db.delete(s.events).where(inArray(s.events.id, eventIds));
     await ctx.db.delete(s.series).where(eq(s.series.id, seriesId));
     return { summary: `Deleted ${row.name}` };

@@ -47,11 +47,12 @@ export function strOrNull(fd: FormData, key: string): string | null | undefined 
   return str(fd, key) ?? null;
 }
 
+/** A whole number, or NaN (which the command's schema reports) for anything else: "2.5" isn't quietly 2. */
 export function int(fd: FormData, key: string): number | undefined {
   const v = str(fd, key);
   if (v === undefined) return undefined;
   const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : Number.NaN;
+  return Number.isInteger(n) ? n : Number.NaN;
 }
 
 export function intOrNull(fd: FormData, key: string): number | null | undefined {
