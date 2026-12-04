@@ -44,6 +44,8 @@ export interface BuilderPerson {
 }
 
 interface Props {
+  /** The crew this page shows: the save acts there (CrewScope). */
+  crewId: string;
   eventId: string;
   eventTitle: string;
   format: FormatId;
@@ -158,6 +160,7 @@ export function LineupBuilder(props: Props) {
   const save = () =>
     startSaving(async () => {
       const res = await saveLineupAction({
+        crewId: props.crewId,
         lineupId: lineup.id,
         version: lineup.version,
         name: name.trim() || lineup.name,

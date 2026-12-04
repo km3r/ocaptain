@@ -6,7 +6,7 @@
  */
 import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AccountError, acceptInvite, claimPlayerLink, createCrew, newCrewInput, unlinkMyAccount } from "@/core/account";
 import {
@@ -58,10 +58,10 @@ import type { RsvpMode } from "@/domain/selfRsvp";
 import type { RsvpStatus } from "@/domain/types";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
-import { all, bool, int, intOrNull, str, strOrNull, type FormState } from "@/lib/forms";
+import { all, bool, int, intOrNull, safeNext, str, strOrNull, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { failMessage, write } from "@/lib/run";
-import { CREW_COOKIE, requireCrew, requirePlayer, requireUser } from "@/lib/session";
+import { rememberCrew, requireCrew, requirePlayer, requireUser } from "@/lib/session";
 
 // ── Account ──────────────────────────────────────────────────────────────
 
@@ -165,11 +165,6 @@ export async function signOutAction(fd?: FormData): Promise<void> {
   redirect(next ? safeNext(next) : "/sign-in");
 }
 
-/** Only same-site paths, so a crafted ?next= can't bounce people elsewhere. */
-function safeNext(next: string | undefined): string {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
-}
-
 export async function createCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
   const parsed = newCrewInput.safeParse({
@@ -179,19 +174,20 @@ export async function createCrewAction(_prev: FormState, fd: FormData): Promise<
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   const crew = await createCrew(db(), user.id, parsed.data);
-  await chooseCrew(crew.crewId);
+  await rememberCrew(crew.crewId);
+  revalidatePath("/", "layout");
   redirect("/");
 }
 
-/** Remember which crew to open; only crews the account organizes. */
-async function chooseCrew(crewId: string) {
-  (await cookies()).set(CREW_COOKIE, crewId, { httpOnly: true, sameSite: "lax", path: "/" });
-}
-
+/**
+ * Open another crew; only crews the account organizes. Every page shows a
+ * different crew now, so drop what the browser kept of the old one.
+ */
 export async function switchCrewAction(fd: FormData): Promise<void> {
   const { memberships } = await requireCrew();
   const id = str(fd, "crewId");
-  if (id && memberships.some((m) => m.crewId === id)) await chooseCrew(id);
+  if (id && memberships.some((m) => m.crewId === id)) await rememberCrew(id);
+  revalidatePath("/", "layout");
   redirect("/");
 }
 
@@ -199,7 +195,7 @@ export async function switchCrewAction(fd: FormData): Promise<void> {
 
 /** The inline In / Maybe / Out / ? choice on an event page. */
 export async function setRsvpAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(setRsvps, {
+  const r = await write(fd, setRsvps, {
     eventId: str(fd, "eventId") ?? "",
     rsvps: [{ person: str(fd, "personId") ?? "", status: (str(fd, "status") ?? "") as RsvpStatus }],
   });
@@ -213,7 +209,7 @@ export async function addRsvpsAction(_prev: FormState, fd: FormData): Promise<Fo
     .filter(Boolean);
   if (!names.length) return { error: "Pick or type at least one person." };
   const status = (str(fd, "status") ?? "in") as RsvpStatus;
-  const r = await write(setRsvps, {
+  const r = await write(fd, setRsvps, {
     eventId: str(fd, "eventId") ?? "",
     rsvps: names.map((person) => ({ person, status })),
   });
@@ -247,7 +243,7 @@ function eventFields(fd: FormData, clearable: boolean) {
 }
 
 export async function createEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(createEvent, {
+  const r = await write(fd, createEvent, {
     seriesId: str(fd, "seriesId"),
     title: str(fd, "title"),
     kind: str(fd, "kind") as never,
@@ -264,7 +260,7 @@ export async function createEventAction(_prev: FormState, fd: FormData): Promise
 
 export async function updateEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const eventId = str(fd, "eventId") ?? "";
-  const r = await write(updateEvent, {
+  const r = await write(fd, updateEvent, {
     eventId,
     expectedVersion: int(fd, "version"),
     title: str(fd, "title"),
@@ -282,7 +278,7 @@ export async function updateEventAction(_prev: FormState, fd: FormData): Promise
 /** Two steps: the first submit previews (and returns a token); the second, with the token, cancels. */
 export async function cancelEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const input = { eventId: str(fd, "eventId") ?? "", reason: str(fd, "reason") };
-  const r = await write(cancelEvent, input, { confirmToken: str(fd, "confirmToken") });
+  const r = await write(fd, cancelEvent, input, { confirmToken: str(fd, "confirmToken") });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status === "preview") {
     const changes = r.changes as { peopleIn: string[] };
@@ -303,7 +299,7 @@ export async function cancelEventAction(_prev: FormState, fd: FormData): Promise
 const positionsOf = (fd: FormData) => all(fd, "positions") as Position[];
 
 export async function createPersonAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(createPerson, {
+  const r = await write(fd, createPerson, {
     name: str(fd, "name") ?? "",
     nickname: str(fd, "nickname"),
     positions: positionsOf(fd),
@@ -314,7 +310,7 @@ export async function createPersonAction(_prev: FormState, fd: FormData): Promis
 }
 
 export async function updatePersonAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(updatePerson, {
+  const r = await write(fd, updatePerson, {
     person: str(fd, "personId") ?? "",
     name: str(fd, "name"),
     nickname: strOrNull(fd, "nickname"),
@@ -330,7 +326,7 @@ export async function updatePersonAction(_prev: FormState, fd: FormData): Promis
 
 export async function archivePersonAction(fd: FormData): Promise<void> {
   const archived = str(fd, "archived") !== "false";
-  const r = await write(archivePerson, { person: str(fd, "personId") ?? "", archived });
+  const r = await write(fd, archivePerson, { person: str(fd, "personId") ?? "", archived });
   if (!r.ok) throw new Error(failMessage(r));
   if (archived) redirect("/people");
 }
@@ -343,7 +339,7 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
   const time = str(fd, "time");
   const coedCategory = str(fd, "coedCategory");
   const coedMin = int(fd, "coedMinOnCourt");
-  const r = await write(createSeries, {
+  const r = await write(fd, createSeries, {
     kind: str(fd, "kind") as never,
     name: str(fd, "name") ?? "",
     format: str(fd, "format") as never,
@@ -373,7 +369,7 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
 
 export async function setRosterAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const role = str(fd, "role") === "sub" ? ("sub" as const) : ("regular" as const);
-  const r = await write(setSeriesRoster, {
+  const r = await write(fd, setSeriesRoster, {
     seriesId: str(fd, "seriesId") ?? "",
     add: all(fd, "add").map((person) => ({ person, role })),
     remove: all(fd, "remove"),
@@ -382,7 +378,7 @@ export async function setRosterAction(_prev: FormState, fd: FormData): Promise<F
 }
 
 export async function createVenueAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(createVenue, {
+  const r = await write(fd, createVenue, {
     name: str(fd, "name") ?? "",
     address: str(fd, "address"),
     mapUrl: str(fd, "mapUrl"),
@@ -392,7 +388,7 @@ export async function createVenueAction(_prev: FormState, fd: FormData): Promise
 }
 
 export async function updateVenueAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(updateVenue, {
+  const r = await write(fd, updateVenue, {
     venue: str(fd, "venueId") ?? "",
     name: str(fd, "name"),
     address: strOrNull(fd, "address"),
@@ -412,31 +408,31 @@ export async function newLineupAction(fd: FormData): Promise<void> {
   let slots: Record<string, string> = {};
   let system: LineupSystem | undefined;
   if (!empty) {
-    const sug = await write(suggestLineupCommand, { eventId });
+    const sug = await write(fd, suggestLineupCommand, { eventId });
     if (!sug.ok) throw new Error(failMessage(sug));
     if (sug.status === "done") ({ saveAs: slots, system } = sug.result);
   }
-  const r = await write(upsertLineup, { eventId, slots, system });
+  const r = await write(fd, upsertLineup, { eventId, slots, system });
   if (!r.ok) throw new Error(failMessage(r));
   redirect(r.status === "done" ? `/events/${eventId}/lineups/${r.result.id}` : `/events/${eventId}`);
 }
 
 /** Save the lineup (as last saved) as a template on its series. */
 export async function saveLineupTemplateAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(saveLineupTemplate, { lineupId: str(fd, "lineupId") ?? "", name: str(fd, "name") });
+  const r = await write(fd, saveLineupTemplate, { lineupId: str(fd, "lineupId") ?? "", name: str(fd, "name") });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
 /** A new option from a series template, then open it. */
 export async function applyLineupTemplateAction(fd: FormData): Promise<void> {
   const eventId = str(fd, "eventId") ?? "";
-  const r = await write(applyLineupTemplate, { eventId, templateId: str(fd, "templateId") ?? "" });
+  const r = await write(fd, applyLineupTemplate, { eventId, templateId: str(fd, "templateId") ?? "" });
   if (!r.ok) throw new Error(failMessage(r));
   redirect(r.status === "done" ? `/events/${eventId}/lineups/${r.result.id}` : `/events/${eventId}`);
 }
 
 export async function deleteLineupTemplateAction(fd: FormData): Promise<void> {
-  const r = await write(deleteLineupTemplate, { templateId: str(fd, "templateId") ?? "" });
+  const r = await write(fd, deleteLineupTemplate, { templateId: str(fd, "templateId") ?? "" });
   if (!r.ok) throw new Error(failMessage(r));
 }
 
@@ -448,13 +444,15 @@ export interface SaveLineupResult {
 
 /** The builder's Save: the whole lineup at once, guarded by the version it was opened at. */
 export async function saveLineupAction(input: {
+  /** The crew the builder was opened in (CrewScope). */
+  crewId: string;
   lineupId: string;
   version: number;
   name: string;
   system: LineupSystem;
   slots: Record<string, string>;
 }): Promise<SaveLineupResult> {
-  const r = await write(upsertLineup, {
+  const r = await write(input.crewId, upsertLineup, {
     lineupId: input.lineupId,
     expectedVersion: input.version,
     name: input.name,
@@ -467,13 +465,13 @@ export async function saveLineupAction(input: {
 }
 
 export async function makePrimaryLineupAction(fd: FormData): Promise<void> {
-  const r = await write(setPrimaryLineup, { lineupId: str(fd, "lineupId") ?? "" });
+  const r = await write(fd, setPrimaryLineup, { lineupId: str(fd, "lineupId") ?? "" });
   if (!r.ok) throw new Error(failMessage(r));
 }
 
 export async function deleteLineupAction(fd: FormData): Promise<void> {
   const eventId = str(fd, "eventId") ?? "";
-  const r = await write(deleteLineup, { lineupId: str(fd, "lineupId") ?? "" });
+  const r = await write(fd, deleteLineup, { lineupId: str(fd, "lineupId") ?? "" });
   if (!r.ok) throw new Error(failMessage(r));
   redirect(`/events/${eventId}/lineups`);
 }
@@ -489,7 +487,7 @@ export async function addChargeAction(_prev: FormState, fd: FormData): Promise<F
   const split = str(fd, "split") === "per_head" ? ("per_head" as const) : ("even" as const);
   const amount = centsOf(fd, "amount");
   if (amount === undefined || amount < 0) return { error: "Enter an amount like 96 or 12.50." };
-  const r = await write(addCharge, {
+  const r = await write(fd, addCharge, {
     eventId: str(fd, "eventId"),
     seriesId: str(fd, "seriesId"),
     label: str(fd, "label") ?? "",
@@ -506,7 +504,7 @@ export async function updateChargeAction(_prev: FormState, fd: FormData): Promis
   const amount = centsOf(fd, "amount");
   if (amount !== undefined && amount < 0) return { error: "Enter an amount like 96 or 12.50." };
   const perHead = str(fd, "split") === "per_head";
-  const r = await write(updateCharge, {
+  const r = await write(fd, updateCharge, {
     chargeId: str(fd, "chargeId") ?? "",
     label: str(fd, "label"),
     totalCents: perHead ? undefined : amount,
@@ -517,7 +515,7 @@ export async function updateChargeAction(_prev: FormState, fd: FormData): Promis
 }
 
 export async function deleteChargeAction(fd: FormData): Promise<void> {
-  const r = await write(deleteCharge, { chargeId: str(fd, "chargeId") ?? "" });
+  const r = await write(fd, deleteCharge, { chargeId: str(fd, "chargeId") ?? "" });
   if (!r.ok) throw new Error(failMessage(r));
 }
 
@@ -528,6 +526,7 @@ const shareLines = (shares: ShareLine[]) =>
 /** Preview → confirm, like an agent: the preview lists every share. */
 export async function finalizeChargeAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(
+    fd,
     finalizeCharge,
     { chargeId: str(fd, "chargeId") ?? "" },
     { confirmToken: str(fd, "confirmToken") },
@@ -549,6 +548,7 @@ export async function resplitChargeAction(_prev: FormState, fd: FormData): Promi
   const total = centsOf(fd, "total");
   if (total !== undefined && total < 0) return { error: "Enter a total like 160 or 96.50." };
   const r = await write(
+    fd,
     resplitCharge,
     { chargeId: str(fd, "chargeId") ?? "", totalCents: total },
     { confirmToken: str(fd, "confirmToken") },
@@ -578,8 +578,8 @@ export async function setPaidAction(fd: FormData): Promise<void> {
   const method = str(fd, "method") ?? null;
   const run = (token?: string) =>
     paid
-      ? write(markPaid, { chargeId, people: [{ person, method }] }, { confirmToken: token })
-      : write(unmarkPaid, { chargeId, people: [person] }, { confirmToken: token });
+      ? write(fd, markPaid, { chargeId, people: [{ person, method }] }, { confirmToken: token })
+      : write(fd, unmarkPaid, { chargeId, people: [person] }, { confirmToken: token });
   const preview = await run();
   if (!preview.ok) throw new Error(failMessage(preview));
   if (preview.status !== "preview") return;
@@ -592,6 +592,7 @@ export async function setPaidAction(fd: FormData): Promise<void> {
 /** Create or replace a link: preview, then confirm with the token (ConfirmForm). */
 export async function issuePlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(
+    fd,
     issuePlayerLink,
     { person: str(fd, "personId") ?? "" },
     { confirmToken: str(fd, "confirmToken") },
@@ -603,6 +604,7 @@ export async function issuePlayerLinkAction(_prev: FormState, fd: FormData): Pro
 
 export async function revokePlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(
+    fd,
     revokePlayerLink,
     { person: str(fd, "personId") ?? "" },
     { confirmToken: str(fd, "confirmToken") },
@@ -618,12 +620,12 @@ const modeOf = (fd: FormData): RsvpMode | null => {
 };
 
 export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(updateCrew, { name: str(fd, "name"), rsvpMode: modeOf(fd) ?? undefined });
+  const r = await write(fd, updateCrew, { name: str(fd, "name"), rsvpMode: modeOf(fd) ?? undefined });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
 export async function updateSeriesAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(updateSeries, {
+  const r = await write(fd, updateSeries, {
     seriesId: str(fd, "seriesId") ?? "",
     name: str(fd, "name"),
     chatUrl: strOrNull(fd, "chatUrl"),
@@ -638,7 +640,7 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
 // ── Activity ─────────────────────────────────────────────────────────────
 
 export async function undoAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(undo, { activityId: str(fd, "activityId") ?? "" });
+  const r = await write(fd, undo, { activityId: str(fd, "activityId") ?? "" });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
@@ -646,19 +648,19 @@ export async function undoAction(_prev: FormState, fd: FormData): Promise<FormSt
 
 export async function addMeAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const person = str(fd, "person");
-  const r = await write(addMe, { ...(person ? { person } : {}), positions: all(fd, "positions") as Position[] });
+  const r = await write(fd, addMe, { ...(person ? { person } : {}), positions: all(fd, "positions") as Position[] });
   if (!r.ok) return { error: failMessage(r) };
   return { ok: r.status === "done" ? `${r.result.name} is you now. You can RSVP and play like anyone.` : undefined };
 }
 
 export async function unlinkAccountAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(unlinkAccount, { person: str(fd, "personId") ?? "" });
+  const r = await write(fd, unlinkAccount, { person: str(fd, "personId") ?? "" });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
 /** Preview, then confirm; the link comes back once, as `secret`. */
 export async function inviteCoCaptainAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(inviteCoCaptain, {}, { confirmToken: str(fd, "confirmToken") });
+  const r = await write(fd, inviteCoCaptain, {}, { confirmToken: str(fd, "confirmToken") });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
   return {
@@ -669,6 +671,7 @@ export async function inviteCoCaptainAction(_prev: FormState, fd: FormData): Pro
 
 export async function transferOwnershipAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(
+    fd,
     transferOwnership,
     { organizer: str(fd, "organizer") ?? "" },
     { confirmToken: str(fd, "confirmToken") },
@@ -679,13 +682,13 @@ export async function transferOwnershipAction(_prev: FormState, fd: FormData): P
 }
 
 export async function revokeInviteAction(fd: FormData): Promise<void> {
-  const r = await write(revokeCoCaptainInvite, { inviteId: str(fd, "inviteId") ?? "" });
+  const r = await write(fd, revokeCoCaptainInvite, { inviteId: str(fd, "inviteId") ?? "" });
   if (!r.ok) throw new Error(failMessage(r));
 }
 
 export async function removeCoCaptainAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const organizer = str(fd, "organizer") ?? "";
-  const r = await write(removeCoCaptain, { organizer }, { confirmToken: str(fd, "confirmToken") });
+  const r = await write(fd, removeCoCaptain, { organizer }, { confirmToken: str(fd, "confirmToken") });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
   if (r.result.removed.id === (await requireUser()).id) redirect("/");
@@ -704,7 +707,8 @@ export async function acceptInviteAction(_prev: FormState, fd: FormData): Promis
     if (e instanceof AccountError) return { error: e.message };
     throw e;
   }
-  await chooseCrew(crewId);
+  await rememberCrew(crewId);
+  revalidatePath("/", "layout");
   redirect("/");
 }
 

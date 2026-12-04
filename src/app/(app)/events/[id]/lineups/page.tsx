@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { newLineupAction } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { TemplatePicker } from "@/app/_ui/TemplatePicker";
 import { btn, Card, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { getEvent, getSeries } from "@/core/commands";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Lineups" };
 
@@ -21,7 +22,8 @@ export default function Lineups({ params }: PageProps<"/events/[id]/lineups">) {
 
 async function LineupsContent({ params }: Pick<PageProps<"/events/[id]/lineups">, "params">) {
   const { id } = await params;
-  const { ctx } = await requireCrew();
+  const session = await requireCrewAt({ event: id }, `/events/${id}/lineups`);
+  const { ctx } = session;
   const e = await read(ctx, getEvent, { eventId: id });
   const open = e.lineups.find((l) => l.isPrimary) ?? e.lineups[0];
   if (open) redirect(`/events/${e.id}/lineups/${open.id}`);
@@ -29,7 +31,7 @@ async function LineupsContent({ params }: Pick<PageProps<"/events/[id]/lineups">
   const series = e.series && positional ? await read(ctx, getSeries, { seriesId: e.series.id }) : null;
 
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader back={{ href: `/events/${e.id}`, label: e.title }} title="Lineups" />
       <div className="px-4">
         <Card className="flex flex-col gap-3">
@@ -53,6 +55,6 @@ async function LineupsContent({ params }: Pick<PageProps<"/events/[id]/lineups">
           )}
         </Card>
       </div>
-    </>
+    </CrewScope>
   );
 }

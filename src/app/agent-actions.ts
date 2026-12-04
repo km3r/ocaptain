@@ -17,7 +17,7 @@ import { db } from "@/db/client";
 import * as s from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { all, str, type FormState } from "@/lib/forms";
-import { requireCrew, requireUser } from "@/lib/session";
+import { actingCrew, requireUser } from "@/lib/session";
 
 const urlOf = (r: unknown) =>
   r && typeof r === "object" && "url" in r && typeof r.url === "string" ? r.url : undefined;
@@ -80,7 +80,9 @@ export async function consentAction(_prev: FormState, fd: FormData): Promise<For
 
 /** Remove an OAuth grant: the agent's next call is refused and it must connect again. */
 export async function revokeAgentGrantAction(fd: FormData): Promise<void> {
-  const { user, crew } = await requireCrew();
+  const session = await actingCrew(fd);
+  if (!session) return;
+  const { user, crew } = session;
   const clientId = str(fd, "clientId") ?? "";
   const mine = and(
     eq(s.oauthConsent.clientId, clientId),
@@ -105,7 +107,10 @@ export async function revokeAgentGrantAction(fd: FormData): Promise<void> {
 }
 
 export async function createAgentTokenAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { user, crew } = await requireCrew();
+  // The crew on the page: a token is a key to one crew, so never the one switched to in another tab.
+  const session = await actingCrew(fd);
+  if (!session) return { error: "You're not a captain of that crew anymore. Reload to see your crews." };
+  const { user, crew } = session;
   const scopes = all(fd, "scopes").filter((x): x is Scope => (SCOPES as readonly string[]).includes(x));
   try {
     const { token, view } = await createAgentToken(
@@ -122,7 +127,9 @@ export async function createAgentTokenAction(_prev: FormState, fd: FormData): Pr
 }
 
 export async function revokeAgentTokenAction(fd: FormData): Promise<void> {
-  const { user, crew } = await requireCrew();
+  const session = await actingCrew(fd);
+  if (!session) return;
+  const { user, crew } = session;
   await revokeAgentToken(db(), { crewId: crew.crewId, userId: user.id }, str(fd, "tokenId") ?? "");
   revalidatePath("/settings/agents");
 }

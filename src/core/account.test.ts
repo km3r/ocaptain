@@ -3,7 +3,17 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "@/db/client";
 import { migrateDb } from "@/db/migrate";
 import * as s from "@/db/schema";
-import { claimPlayerLink, createCrew, isTimeZone, listMemberships, listMyPlayers, unlinkMyAccount } from "./account";
+import {
+  claimPlayerLink,
+  createCrew,
+  crewHolding,
+  crewLabels,
+  isTimeZone,
+  labelCrews,
+  listMemberships,
+  listMyPlayers,
+  unlinkMyAccount,
+} from "./account";
 import { execute, issuePlayerLink } from "./commands";
 import { LINK_SECRET, NOW, setup } from "./commands/testing";
 import { playerLinkToken, resolvePlayerLink } from "./player-links";
@@ -25,6 +35,79 @@ describe("account", () => {
     const db = createDb(":memory:");
     await migrateDb(db);
     await expect(createCrew(db, "u1", { name: "x", timezone: "Mars/Olympus" })).rejects.toThrow(/time zone/);
+  });
+});
+
+describe("crews that share a name", () => {
+  it("labels a repeated name with whose crew it is, then a number if that repeats too", () => {
+    const labels = crewLabels([
+      { crewId: "a", name: "Thursday Crew", ownerName: "Kyle", mine: true },
+      { crewId: "b", name: "thursday crew ", ownerName: "Alex Liou" },
+      { crewId: "c", name: "Sand Squad", ownerName: "Alex Liou" },
+      { crewId: "d", name: "Beach", ownerName: "Sam" },
+      { crewId: "e", name: "Beach", ownerName: "Sam" },
+      { crewId: "f", name: "Gym", ownerName: null },
+      { crewId: "g", name: "Gym", ownerName: null },
+    ]);
+    expect(Object.fromEntries(labels)).toEqual({
+      a: "Thursday Crew (yours)",
+      b: "thursday crew  (Alex Liou’s)",
+      c: "Sand Squad",
+      d: "Beach (Sam’s) · 1",
+      e: "Beach (Sam’s) · 2",
+      f: "Gym · 1",
+      g: "Gym · 2",
+    });
+  });
+
+  it("lists a co-captain's crews in a fixed order, labelled, and finds which one holds a record", async () => {
+    const db = createDb(":memory:");
+    await migrateDb(db);
+    await db.insert(s.user).values([
+      { id: "kyle", name: "Kyle", email: "kyle@example.test" },
+      { id: "alex", name: "Alex Liou", email: "alex@example.test" },
+      { id: "sam", name: "Sam", email: "sam@example.test" },
+    ]);
+    const kyles = await createCrew(db, "kyle", { name: "Thursday Crew", timezone: "America/Chicago" });
+    const alexs = await createCrew(db, "alex", { name: "Thursday Crew", timezone: "America/Chicago" });
+    const sams = await createCrew(db, "sam", { name: "Thursday Crew", timezone: "America/Chicago" });
+    // Alex makes Kyle a co-captain (not the reverse).
+    await db.insert(s.crewMembers).values({ crewId: alexs.crewId, userId: "kyle", role: "organizer" });
+
+    const kyle = await listMemberships(db, "kyle");
+    expect(kyle.map((m) => [m.crewId, m.label, m.ownerName, m.role])).toEqual([
+      [kyles.crewId, "Thursday Crew (yours)", "Kyle", "owner"],
+      [alexs.crewId, "Thursday Crew (Alex Liou’s)", "Alex Liou", "organizer"],
+    ]);
+    expect(await listMemberships(db, "kyle")).toEqual(kyle);
+    // Alex only has his own: no need to say whose.
+    expect((await listMemberships(db, "alex")).map((m) => m.label)).toEqual(["Thursday Crew"]);
+
+    const [event] = await db
+      .insert(s.events)
+      .values({ crewId: alexs.crewId, kind: "league", title: "Week 1", format: "6s_rec", startsAt: new Date() })
+      .returning();
+    const [samsEvent] = await db
+      .insert(s.events)
+      .values({ crewId: sams.crewId, kind: "league", title: "Week 1", format: "6s_rec", startsAt: new Date() })
+      .returning();
+    expect(await crewHolding(db, "kyle", { event: event?.id ?? "" })).toBe(alexs.crewId);
+    expect(await crewHolding(db, "alex", { event: event?.id ?? "" })).toBe(alexs.crewId);
+    // Never a crew they don't organize, and nothing for unknown ids.
+    expect(await crewHolding(db, "kyle", { event: samsEvent?.id ?? "" })).toBeNull();
+    expect(await crewHolding(db, "kyle", { person: "nobody" })).toBeNull();
+
+    expect(Object.fromEntries(await labelCrews(db, "kyle", [{ crewId: sams.crewId, name: "Thursday Crew" }]))).toEqual({
+      [sams.crewId]: "Thursday Crew",
+    });
+    expect(
+      Object.fromEntries(
+        await labelCrews(db, "kyle", [
+          { crewId: kyles.crewId, name: "Thursday Crew" },
+          { crewId: sams.crewId, name: "Thursday Crew" },
+        ]),
+      ),
+    ).toEqual({ [kyles.crewId]: "Thursday Crew (yours)", [sams.crewId]: "Thursday Crew (Sam’s)" });
   });
 });
 

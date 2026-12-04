@@ -14,6 +14,26 @@ export type FormState = {
   secret?: string;
 } | null;
 
+/**
+ * The crew a page shows, stamped on every form submitted from it (CrewScope).
+ * Server actions act in that crew, not whichever crew the account switched to
+ * since in another tab (src/lib/session.ts, actingCrew).
+ */
+export const CREW_FIELD = "_crew";
+
+export function crewStamp(fd: FormData): string | undefined {
+  const v = fd.get(CREW_FIELD);
+  return typeof v === "string" && v ? v : undefined;
+}
+
+/**
+ * Only same-site paths, so a crafted ?next= can't bounce people elsewhere.
+ * Browsers read "/\host" like "//host", so a backslash after the slash is out too.
+ */
+export function safeNext(next: string | null | undefined): string {
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+}
+
 export function str(fd: FormData, key: string): string | undefined {
   const v = fd.get(key);
   if (typeof v !== "string") return undefined;

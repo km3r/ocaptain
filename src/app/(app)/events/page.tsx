@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { EventCard } from "@/app/_ui/EventCard";
 import { btn, Card, Chevron, cx, Empty, kindLabel, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { listEvents, listSeries } from "@/core/commands";
@@ -21,7 +22,8 @@ export default function Events({ searchParams }: PageProps<"/events">) {
 }
 
 async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searchParams">) {
-  const { ctx, crew } = await requireCrew();
+  const session = await requireCrew();
+  const { ctx, crew } = session;
   const past = (await searchParams).when === "past";
   const today = localDate(new Date(), crew.timezone);
   const range = past
@@ -34,7 +36,7 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
   const ordered = past ? [...events].reverse() : events;
 
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader
         title="Events"
         actions={
@@ -106,6 +108,6 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
           )}
         </div>
       </div>
-    </>
+    </CrewScope>
   );
 }

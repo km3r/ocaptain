@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { createEventAction } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { EventFields } from "@/app/_ui/EventFields";
 import { NewEventFormatFields } from "@/app/_ui/EventFormatFields";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
@@ -24,22 +25,25 @@ export default function NewEvent({ searchParams }: PageProps<"/events/new">) {
 }
 
 async function NewEventForm({ searchParams }: Pick<PageProps<"/events/new">, "searchParams">) {
-  const { ctx, crew } = await requireCrew();
+  const session = await requireCrew();
+  const { ctx, crew } = session;
   const preselect = (await searchParams).series;
   const [series, venues] = await Promise.all([read(ctx, listSeries, {}), read(ctx, listVenues, {})]);
   return (
-    <ActionForm action={createEventAction} className="px-5">
-      <NewEventFormatFields
-        series={series.map((x) => ({ id: x.id, name: x.name }))}
-        kinds={SERIES_KINDS}
-        preselect={typeof preselect === "string" ? preselect : ""}
-      >
-        <Field label="Title" hint="Defaults to the series name.">
-          <input name="title" placeholder="Saturday pickup" className={inputClass} />
-        </Field>
-      </NewEventFormatFields>
-      <EventFields venues={venues} timeZone={crew.timezone} />
-      <SubmitButton pendingLabel="Creating…">Create event</SubmitButton>
-    </ActionForm>
+    <CrewScope session={session} tag="below">
+      <ActionForm action={createEventAction} className="px-5">
+        <NewEventFormatFields
+          series={series.map((x) => ({ id: x.id, name: x.name }))}
+          kinds={SERIES_KINDS}
+          preselect={typeof preselect === "string" ? preselect : ""}
+        >
+          <Field label="Title" hint="Defaults to the series name.">
+            <input name="title" placeholder="Saturday pickup" className={inputClass} />
+          </Field>
+        </NewEventFormatFields>
+        <EventFields venues={venues} timeZone={crew.timezone} />
+        <SubmitButton pendingLabel="Creating…">Create event</SubmitButton>
+      </ActionForm>
+    </CrewScope>
   );
 }

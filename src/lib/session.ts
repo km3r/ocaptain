@@ -8,12 +8,35 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import { listMemberships, listMyPlayers, type Membership, type MyPlayer } from "@/core/account";
+import { crewHolding, listMemberships, listMyPlayers, type Membership, type MyPlayer } from "@/core/account";
 import { ALL_SCOPES, PLAYER_SCOPES, type CommandContext } from "@/core/commands";
 import { db } from "@/db/client";
 import { auth } from "./auth";
+import { COOKIES } from "./cookie-names";
+import { crewStamp } from "./forms";
 
-export const CREW_COOKIE = "ocaptain_crew";
+/** Which crew opens; per checkout in development (cookie-names.ts). */
+export const CREW_COOKIE = COOKIES.crew;
+
+/**
+ * Remember which crew to open. Server functions and route handlers only
+ * (cookies can't be set while rendering). Kept for 400 days (the most
+ * browsers allow) so a closed browser doesn't fall back to the first crew.
+ */
+export async function rememberCrew(crewId: string) {
+  (await cookies()).set(CREW_COOKIE, crewId, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 400 * 86_400,
+  });
+}
+
+/** Where to send someone to switch crews and land on `next` (src/app/switch-crew/route.ts). */
+export function switchCrewHref(crewId: string, next: string) {
+  return `/switch-crew?${new URLSearchParams({ to: crewId, next })}`;
+}
 
 export interface SessionUser {
   id: string;
@@ -49,13 +72,52 @@ export const requireCrew = cache(async (): Promise<CrewSession> => {
   const chosen = (await cookies()).get(CREW_COOKIE)?.value;
   const crew = memberships.find((m) => m.crewId === chosen) ?? memberships[0];
   if (!crew) redirect((await myPlayers(user.id)).length ? "/me" : "/welcome");
+  return sessionFor(user, crew, memberships);
+});
+
+function sessionFor(user: SessionUser, crew: Membership, memberships: Membership[]): CrewSession {
   return {
     user,
     crew,
     memberships,
     ctx: { db: db(), crewId: crew.crewId, actor: { kind: "user", userId: user.id }, scopes: ALL_SCOPES },
   };
-});
+}
+
+/**
+ * requireCrew for a page about one record (`path` is the page's own path).
+ * A captain of several crews can follow a link to a record in another of
+ * them (shared by a co-captain, from history, from another tab): switch to
+ * that crew and come back, instead of "not here".
+ */
+export async function requireCrewAt(
+  ref: { event: string } | { series: string } | { person: string },
+  path: string,
+): Promise<CrewSession> {
+  const session = await requireCrew();
+  if (session.memberships.length < 2) return session;
+  const holder = await crewHolding(db(), session.user.id, ref);
+  if (holder && holder !== session.crew.crewId) redirect(switchCrewHref(holder, path));
+  return session;
+}
+
+/**
+ * The crew a server action acts in: the one the submitting page showed (its
+ * crew stamp, CrewScope), so a page left open in another tab, or reached
+ * with Back after a switch, writes where it says and never into the crew
+ * chosen since. Acting in it makes it the current crew again. Without a
+ * stamp (no JavaScript), the current crew. Null when the stamp names a crew
+ * this account no longer organizes: act nowhere.
+ */
+export async function actingCrew(from: FormData | string | undefined): Promise<CrewSession | null> {
+  const stamp = typeof from === "string" ? from : from ? crewStamp(from) : undefined;
+  const current = await requireCrew();
+  if (!stamp || stamp === current.crew.crewId) return current;
+  const crew = current.memberships.find((m) => m.crewId === stamp);
+  if (!crew) return null;
+  await rememberCrew(crew.crewId);
+  return sessionFor(current.user, crew, current.memberships);
+}
 
 /** The people this account is, one per crew (ADR 0011). */
 export const myPlayers = cache((userId: string): Promise<MyPlayer[]> => listMyPlayers(db(), userId));

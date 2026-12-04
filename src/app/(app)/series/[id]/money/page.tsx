@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { AddChargeForm, ChargeCard, CollectedCard } from "@/app/_ui/money";
 import { KindBadge, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { draftWhoOwes, getSeries, listCharges, listPeople } from "@/core/commands";
 import { formatCents } from "@/domain/money";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Series money" };
 
@@ -20,7 +21,8 @@ export default function SeriesMoney({ params }: PageProps<"/series/[id]/money">)
 
 async function Content({ params }: Pick<PageProps<"/series/[id]/money">, "params">) {
   const { id } = await params;
-  const { ctx, crew } = await requireCrew();
+  const session = await requireCrewAt({ series: id }, `/series/${id}/money`);
+  const { ctx, crew } = session;
   const [ser, charges, people] = await Promise.all([
     read(ctx, getSeries, { seriesId: id }),
     read(ctx, listCharges, { seriesId: id }),
@@ -32,7 +34,7 @@ async function Content({ params }: Pick<PageProps<"/series/[id]/money">, "params
     ),
   );
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader
         back={{ href: `/series/${ser.id}`, label: ser.name }}
         eyebrow={<KindBadge kind={ser.kind} />}
@@ -50,6 +52,6 @@ async function Content({ params }: Pick<PageProps<"/series/[id]/money">, "params
         )}
         <AddChargeForm owner={{ seriesId: ser.id }} people={people} canUseRoster />
       </div>
-    </>
+    </CrewScope>
   );
 }
