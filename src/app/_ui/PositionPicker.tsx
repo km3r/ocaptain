@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { POSITION_LABELS, POSITIONS, type Position } from "@/domain/formats";
+import { useDraft } from "./forms";
 
 const noop = () => () => {};
 
@@ -22,6 +23,24 @@ export function PositionPicker({ value = [] }: { value?: readonly Position[] }) 
   );
   const [order, setOrder] = useState<Position[]>([...value]);
   const ref = useRef<HTMLFieldSetElement>(null);
+  const draft = useDraft();
+  const orderRef = useRef(order);
+  useLayoutEffect(() => {
+    orderRef.current = order;
+  });
+
+  // The ranking lives in state, not in a named field: hand it to the form's draft directly.
+  useEffect(
+    () =>
+      draft?.register("@positions", {
+        get: () => orderRef.current,
+        set: (v) => {
+          if (Array.isArray(v))
+            setOrder(POSITIONS.filter((p) => v.includes(p)).sort((a, b) => v.indexOf(a) - v.indexOf(b)));
+        },
+      }),
+    [draft],
+  );
 
   // ActionForm resets the form after a successful add; reset the ranking too.
   useEffect(() => {

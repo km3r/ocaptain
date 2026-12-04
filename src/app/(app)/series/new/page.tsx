@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { Card, Field, inputClass, kindLabel, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
 import { listPeople, listVenues } from "@/core/commands";
 import { FORMAT_IDS, FORMATS } from "@/domain/formats";
@@ -25,11 +25,11 @@ export default function NewSeries() {
 
 async function NewSeriesForm() {
   const session = await requireCrew();
-  const { ctx } = session;
+  const { ctx, crew } = session;
   const [people, venues] = await Promise.all([read(ctx, listPeople, {}), read(ctx, listVenues, {})]);
   return (
     <CrewScope session={session} tag="below">
-      <ActionForm action={createSeriesAction} className="gap-4 px-4">
+      <ActionForm action={createSeriesAction} draft={`series:new:${crew.crewId}`} className="gap-4 px-4">
         <Card className="flex flex-col gap-3">
           <Field label="Name">
             <input name="name" required placeholder="Coed 6s Winter" className={inputClass} />
@@ -72,22 +72,10 @@ async function NewSeriesForm() {
               <input name="chatLabel" placeholder="GroupMe" className={inputClass} />
             </Field>
           </div>
-        </Card>
-
-        <Card className="flex flex-col gap-3">
-          <SectionTitle>House rules</SectionTitle>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" name="allowTypewriter" className="h-5 w-5 accent-accent" />
             Allow single-middle (typewriter) lineups · 6s 5-1 / 6-2 only
           </label>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Coed: category" hint="e.g. F. Used for counts only.">
-              <input name="coedCategory" maxLength={20} className={inputClass} />
-            </Field>
-            <Field label="Min on court">
-              <input name="coedMinOnCourt" type="number" min={1} max={6} className={inputClass} />
-            </Field>
-          </div>
         </Card>
 
         <Card className="flex flex-col gap-3">
@@ -154,7 +142,10 @@ async function NewSeriesForm() {
             <p className="text-sm text-muted">Add people first, or set the roster later.</p>
           )}
         </Card>
-        <SubmitButton pendingLabel="Creating…">Create series</SubmitButton>
+        <div className="flex gap-2 *:flex-1">
+          <CancelButton href="/events" />
+          <SubmitButton pendingLabel="Creating…">Create series</SubmitButton>
+        </div>
       </ActionForm>
     </CrewScope>
   );

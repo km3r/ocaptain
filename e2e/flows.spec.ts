@@ -176,7 +176,9 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   await expect(maya.getByText(`${name} added their name on the series link for Lincoln HS open gym`)).toBeVisible();
 });
 
-test("two captains editing the same person: the second save is refused, not lost", async ({ browser }) => {
+test("editing a person: a clashing second save is refused, not lost; unsaved edits survive switching tabs", async ({
+  browser,
+}) => {
   const a = await captain(browser);
   const b = await captain(browser);
   for (const p of [a, b]) await openPerson(p, "Diego");
@@ -187,8 +189,24 @@ test("two captains editing the same person: the second save is refused, not lost
   await b.getByLabel("Nickname").fill("Big D");
   await b.getByRole("button", { name: "Save", exact: true }).click();
   await expect(b.getByText(/Diego changed since you opened it/)).toBeVisible();
+  // B's unsaved "Big D" is kept as a draft, but doesn't come back over A's newer save.
   await b.reload();
   await expect(b.getByLabel("Nickname")).toHaveValue("D-Train");
+  await expect(b.getByText(/Someone saved this since you started editing/)).toBeVisible();
+
+  // Unsaved edits survive switching tabs (no sign-in of its own: sign-ins are rate limited per email).
+  await openPerson(a, "Ben");
+  await a.getByLabel("Nickname").fill("Benny");
+  await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Money", exact: true }).click();
+  await expect(a.getByRole("heading", { name: "Money" })).toBeVisible();
+  await openPerson(a, "Ben");
+  await expect(a.getByLabel("Nickname")).toHaveValue("Benny");
+  await expect(a.getByText("Your unsaved changes are back.", { exact: false })).toBeVisible();
+  // Cancel drops them, for good.
+  await a.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(a.getByLabel("Nickname")).toHaveValue("");
+  await a.reload();
+  await expect(a.getByLabel("Nickname")).toHaveValue("");
 });
 
 test("a captain of two crews with one name: labelled, records open in their crew, only the switcher switches", async ({
@@ -232,9 +250,9 @@ test("a captain of two crews with one name: labelled, records open in their crew
   const outstanding = maya.getByRole("region", { name: "Outstanding" });
   /** The home page's switcher; done once its action has answered. */
   const switchTo = async (page: Page, label: string) => {
-    await page.getByLabel("Crew").selectOption({ label });
+    // Picking a crew switches to it: no button.
     const answered = page.waitForResponse((r) => r.request().method() === "POST");
-    await page.getByRole("button", { name: "Switch" }).click();
+    await page.getByLabel("Crew").selectOption({ label });
     await answered;
     await expect(page.getByLabel("Crew").locator("option:checked")).toHaveText(label);
   };
