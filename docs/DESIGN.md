@@ -147,7 +147,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
 
-Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). From M3 the tab bar is Home, Events, People, Money, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403. M1.5 added `/settings/agents`, `/connect/crew` and `/connect`.
+Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues: add and edit). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). From M3 the tab bar is Home, Events, People, Money, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403. M1.5 added `/settings/agents`, `/connect/crew` and `/connect`.
 
 ## 7. Architecture
 
@@ -231,6 +231,8 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 **Added in M4**: `get_crew` and `get_player_view` (read); `update_crew` (`admin`: name, default RSVP mode); `update_series` (`schedule`: name, chat link, RSVP mode, single-middle rule); `get_player_link` (read, needs `admin`), `issue_player_link` (create or rotate) and `revoke_player_link` (consequential, `admin`). `set_my_rsvp` exists for player links only and is not an agent tool: agents use `set_rsvps` ([ADR 0008](decisions/0008-player-links.md)).
 
 **Added in M6** ([ADR 0011](decisions/0011-captains-and-player-accounts.md)): `add_me` (`schedule`: put the organizer the agent acts for on the people list, or mark an existing person as them); `unlink_account` (`admin`); `invite_co_captain` (consequential, `admin`: returns a one-time `/join/` link once, never logged) and `revoke_co_captain_invite` (`admin`); `remove_co_captain` (consequential, `admin`: only the owner removes others, anyone can leave). `get_crew` now gives organizer ids, open invites (admin) and `you` (your role and person). People show `hasAccount` and `isYou`, never which account. Then: `transfer_ownership` (consequential, `admin`, owner only); `save_lineup_template`, `apply_lineup_template` and `delete_lineup_template` (`lineup`; `get_series` lists `lineupTemplates`); `expectedVersion` on `update_person` and `update_series`. `set_my_calendar_feed` is player-only (a link or an account), like `set_my_rsvp`. `get_attention` items for season fees have `eventId: null` and a `seriesId`.
+
+**Added after M6**: `update_venue` (`schedule`: rename, address, map link, court notes; undoable; `expectedVersion` from `list_venues`, which now returns each venue's `version`). Every event at the venue shows the change. Venues are edited under Settings → Venues.
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

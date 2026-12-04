@@ -126,7 +126,7 @@ export async function resolveVenue(db: Queryable, crewId: string, ref: string) {
  */
 export async function bumpRowVersion(
   db: Queryable,
-  table: typeof s.people | typeof s.series,
+  table: typeof s.people | typeof s.series | typeof s.venues,
   row: { id: string; version: number },
   what: { label: string; reread: string },
   expectedVersion?: number,

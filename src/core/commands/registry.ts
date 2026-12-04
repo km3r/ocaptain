@@ -41,7 +41,7 @@ import { setRsvps } from "./rsvps";
 import { createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
 import { applyLineupTemplate, deleteLineupTemplate, saveLineupTemplate } from "./templates";
 import { undo } from "./undo";
-import { createVenue, listVenues } from "./venues";
+import { createVenue, listVenues, updateVenue } from "./venues";
 
 // Built on first use: `undo` imports this module, so a top-level array would
 // capture `undo` before its module has finished evaluating.
@@ -77,6 +77,7 @@ const list = (): readonly AnyCommand[] => [
   updatePerson,
   archivePerson,
   createVenue,
+  updateVenue,
   upsertLineup,
   setPrimaryLineup,
   deleteLineup,

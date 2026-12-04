@@ -71,6 +71,13 @@
       "when": 1796337681281,
       "tag": "0009_people_series_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796350950567,
+      "tag": "0010_venue_versions",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,7 @@ import {
   createSeries,
   addCharge,
   createVenue,
+  updateVenue,
   deleteCharge,
   deleteLineup,
   execute,
@@ -383,6 +384,18 @@ export async function createVenueAction(_prev: FormState, fd: FormData): Promise
     address: str(fd, "address"),
     mapUrl: str(fd, "mapUrl"),
     notes: str(fd, "notes"),
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+export async function updateVenueAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(updateVenue, {
+    venue: str(fd, "venueId") ?? "",
+    name: str(fd, "name"),
+    address: strOrNull(fd, "address"),
+    mapUrl: strOrNull(fd, "mapUrl"),
+    notes: strOrNull(fd, "notes"),
+    expectedVersion: int(fd, "version"),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }

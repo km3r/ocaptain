@@ -444,6 +444,7 @@ export const venues = sqliteTable(
     address: text("address"),
     mapUrl: text("map_url"),
     notes: text("notes"),
+    version: version(),
     createdAt: createdAt(),
   },
   (t) => [index("venues_crew_idx").on(t.crewId)],
