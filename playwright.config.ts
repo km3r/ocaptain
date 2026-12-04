@@ -21,7 +21,17 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "phone", use: { ...devices["Pixel 7"] } }],
+  projects: [
+    {
+      name: "phone",
+      use: {
+        ...devices["Pixel 7"],
+        // CI uses the Google Chrome GitHub's Ubuntu runners already have: installing Playwright's
+        // Chromium there means apt packages, which once took 13 minutes on a slow mirror.
+        ...(process.env.CI ? { channel: "chrome" } : {}),
+      },
+    },
+  ],
   webServer: {
     command: "npm run e2e:serve",
     url: `http://localhost:${PORT}/api/health`,

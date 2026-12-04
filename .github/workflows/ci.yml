@@ -44,7 +44,7 @@ jobs:
   # End-to-end: the real app in Chromium against a fresh demo crew (playwright.config.ts, e2e/).
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -52,7 +52,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # Runs on the runner's preinstalled Google Chrome (playwright.config.ts), so nothing to download.
       - run: npm run e2e
       - name: Keep the report and traces of a failed run
         if: failure()
