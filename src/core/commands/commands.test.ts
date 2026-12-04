@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { execute } from "./execute";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
 import { draftChatUpdate, getAttention, listActivity } from "./feed";
+import { deleteLineup, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
 import { setRsvps } from "./rsvps";
 import { createSeries, getSeries, listSeries, setSeriesRoster } from "./series";
@@ -207,6 +208,78 @@ describe("events", () => {
     const created = await lastActivity();
     await t.ok(t.ctx(), setRsvps, { eventId: ev.id, rsvps: [{ person: "Maya", status: "in" }] });
     expect((await t.err(t.ctx(), undo, { activityId: created.id })).code).toBe("conflict");
+  });
+});
+
+describe("one-off events: format and single-middle rule", () => {
+  const oneOff = (extra: Record<string, unknown> = {}) =>
+    t.ok(t.ctx(), createEvent, {
+      title: "Friday scrimmage",
+      kind: "pickup",
+      format: "6s_6-2",
+      date: "2026-12-11",
+      time: "19:00",
+      ...extra,
+    });
+
+  it("a one-off event can allow single middle, and its lineups pass the check", async () => {
+    const ev = await oneOff({ allowTypewriter: true });
+    expect(ev.houseRules).toMatchObject({ allowTypewriter: true, allowTypewriterOverride: true });
+    const l = await t.ok(t.ctx(), upsertLineup, { eventId: ev.id, name: "Plan A", system: "typewriter" });
+    expect(l.allowTypewriter).toBe(true);
+    expect(l.checks.join(" ")).not.toMatch(/isn't allowed/);
+  });
+
+  it("without the rule a one-off typewriter lineup is flagged", async () => {
+    const ev = await oneOff();
+    expect(ev.houseRules.allowTypewriter).toBe(false);
+    const l = await t.ok(t.ctx(), upsertLineup, { eventId: ev.id, name: "Plan A", system: "typewriter" });
+    expect(l.checks).toContain(
+      "Single middle isn't allowed here. Turn on the house rule (in the series, or on the event if it's a one-off), or switch to standard.",
+    );
+  });
+
+  it("rejects the rule for series events and for formats without single middle", async () => {
+    const e = await t.err(t.ctx(), updateEvent, { eventId: thu(), allowTypewriter: true });
+    expect(e).toMatchObject({ code: "invalid_input", hint: expect.stringMatching(/update_series/) });
+    expect(
+      (
+        await t.err(t.ctx(), createEvent, {
+          title: "Quads",
+          kind: "pickup",
+          format: "4s",
+          date: "2026-12-11",
+          time: "19:00",
+          allowTypewriter: true,
+        })
+      ).code,
+    ).toBe("invalid_input");
+  });
+
+  it("update_event switches 5-1 / 6-2 and the rule; undo puts both back", async () => {
+    const ev = await oneOff({ format: "6s_5-1" });
+    const up = await t.ok(t.ctx(), updateEvent, { eventId: ev.id, format: "6s_6-2", allowTypewriter: true });
+    expect(up).toMatchObject({ format: "6s_6-2", houseRules: { allowTypewriter: true } });
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    const back = await t.ok(t.ctx(), getEvent, { eventId: ev.id });
+    expect(back).toMatchObject({
+      format: "6s_5-1",
+      houseRules: { allowTypewriter: false, allowTypewriterOverride: null },
+    });
+  });
+
+  it("a format without single middle drops the rule", async () => {
+    const ev = await oneOff({ allowTypewriter: true });
+    const up = await t.ok(t.ctx(), updateEvent, { eventId: ev.id, format: "4s" });
+    expect(up.houseRules).toMatchObject({ allowTypewriter: false, allowTypewriterOverride: null });
+  });
+
+  it("the format is locked while the event has lineups", async () => {
+    const ev = await oneOff();
+    const l = await t.ok(t.ctx(), upsertLineup, { eventId: ev.id, name: "Plan A" });
+    expect((await t.err(t.ctx(), updateEvent, { eventId: ev.id, format: "6s_5-1" })).code).toBe("conflict");
+    await t.ok(t.ctx(), deleteLineup, { lineupId: l.id });
+    expect(await t.ok(t.ctx(), updateEvent, { eventId: ev.id, format: "6s_5-1" })).toMatchObject({ format: "6s_5-1" });
   });
 });
 

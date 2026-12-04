@@ -202,6 +202,14 @@ const attendee = (r: Rsvp & { person: PersonRow }): Attendee => ({
   status: r.status,
 });
 
+/**
+ * The single-middle house rule for an event: a one-off event's own setting,
+ * else its series' (DESIGN §5.1).
+ */
+export function allowsTypewriter(b: Pick<EventBundle, "ev" | "series">): boolean {
+  return b.ev.allowTypewriter ?? b.series?.allowTypewriter ?? false;
+}
+
 function primarySystem(b: EventBundle): LineupSystem | undefined {
   return (b.lineups.find((l) => l.isPrimary) ?? b.lineups[0])?.system;
 }
@@ -364,7 +372,12 @@ export interface EventDetail extends EventSummary {
   /** Each option with its checks in plain words (empty = nothing to flag). Details: get_lineup. */
   lineups: { id: string; name: string; system: LineupSystem; isPrimary: boolean; checks: string[] }[];
   charges: ChargeLine[];
-  houseRules: { allowTypewriter: boolean; coed: { category: string; minOnCourt: number } | null };
+  /** allowTypewriter is the rule in force; allowTypewriterOverride is the event's own setting (one-off events). */
+  houseRules: {
+    allowTypewriter: boolean;
+    allowTypewriterOverride: boolean | null;
+    coed: { category: string; minOnCourt: number } | null;
+  };
 }
 
 export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
@@ -421,7 +434,8 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
       };
     }),
     houseRules: {
-      allowTypewriter: series?.allowTypewriter ?? false,
+      allowTypewriter: allowsTypewriter(b),
+      allowTypewriterOverride: ev.allowTypewriter,
       coed:
         series?.coedCategory && series.coedMinOnCourt
           ? { category: series.coedCategory, minOnCourt: series.coedMinOnCourt }
@@ -452,7 +466,7 @@ export function lineupChecks(b: EventBundle, system: LineupSystem, assignments: 
   const series = b.series;
   const warnings = checkLineup(format, assignments, checkAttendees(b), {
     system,
-    allowTypewriter: series?.allowTypewriter ?? false,
+    allowTypewriter: allowsTypewriter(b),
     coedRule:
       series?.coedCategory && series.coedMinOnCourt
         ? { category: series.coedCategory, minOnCourt: series.coedMinOnCourt }
@@ -484,7 +498,7 @@ export interface LineupView {
   formatLabel: string;
   /** The format has a single-middle variant… */
   supportsTypewriter: boolean;
-  /** …and the series' house rule allows it. */
+  /** …and the house rule (the series', or a one-off event's own) allows it. */
   allowTypewriter: boolean;
   /** Serve order first, then off-rotation slots (libero). */
   slots: LineupSlotView[];
@@ -506,7 +520,7 @@ export function lineupView(b: EventBundle, l: LineupWithSlots): LineupView {
     format: format.id,
     formatLabel: format.label,
     supportsTypewriter: !!format.typewriter,
-    allowTypewriter: b.series?.allowTypewriter ?? false,
+    allowTypewriter: allowsTypewriter(b),
     slots: lineupSlots(format, system).map((sl) => {
       const pid = l.slots[sl.key];
       return {

@@ -21,7 +21,7 @@ export interface CoedRule {
 
 export interface CheckOptions {
   system?: LineupSystem;
-  /** Series house rule: single-middle typewriter allowed. */
+  /** House rule (the series', or a one-off event's own): single-middle typewriter allowed. */
   allowTypewriter?: boolean;
   coedRule?: CoedRule | null;
 }
@@ -164,7 +164,7 @@ export function describeWarning(w: LineupWarning, { nameOf, format, system = "st
     case "system_unsupported":
       return `${format.label} doesn't support single-middle lineups.`;
     case "system_not_allowed":
-      return "Single middle isn't allowed in this series. Turn on the house rule in the series, or switch to standard.";
+      return "Single middle isn't allowed here. Turn on the house rule (in the series, or on the event if it's a one-off), or switch to standard.";
     case "empty_slot":
       return w.optional
         ? `No ${label(w.slot) === "L" ? "libero" : label(w.slot)} (optional).`

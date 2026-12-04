@@ -26,3 +26,7 @@ Teams with only one middle want that player to stay at the net, walking the fron
 - `lineup_slots` may contain `FLEX`. `switchLineupSystem()` moves the second middle's player between `MB2` and `FLEX`.
 - The rotation stepper must use `rotationCycle()` (6 or 15), not a hard-coded 6.
 - The libero has no auto-replacement in typewriter lineups.
+
+## Addendum (2026-12): one-off events
+
+Events with no series had no way to turn the rule on, so every single-middle lineup for a one-off pickup was flagged. `events.allow_typewriter` (nullable) now holds the rule for a one-off event; the rule in force is the event's own value, else the series', else off (`allowsTypewriter()` in `views.ts`). Series events can't set it (`update_event` refers you to `update_series`), so a series stays the one place its rule lives. `update_event` can also change the format, but only while the event has no lineups, since lineup slots are keyed to the format; a format without single middle drops the event's rule.
