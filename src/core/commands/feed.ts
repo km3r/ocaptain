@@ -7,6 +7,7 @@ import { computeCoverage } from "@/domain/coverage";
 import { getFormat } from "@/domain/formats";
 import { formatWhen } from "@/domain/time";
 import * as s from "@/db/schema";
+import { playerLinkSecret, rsvpLinkUrl } from "../player-links";
 import { CommandError, defineRead, type RunContext } from "./core";
 import { eventDetailById } from "./events";
 import { getCommand } from "./registry";
@@ -215,7 +216,7 @@ export const draftChatUpdate = defineRead({
   name: "draft_chat_update",
   title: "Draft a chat update",
   description:
-    "Paste-ready text for the event's group chat (who's in, maybes, what positions are needed) plus the chat link and label. ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
+    "Paste-ready text for the event's group chat (who's in, maybes, what positions are needed) plus the chat link and label. With the admin scope, it ends with the event's (or its series') shared RSVP link if there is one. ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
   scope: "read",
   input: z.object({ eventId }),
   async run(ctx, input): Promise<{ eventId: string; text: string; chat: { url: string; label: string } | null }> {
@@ -236,6 +237,17 @@ export const draftChatUpdate = defineRead({
       if (each)
         costLine = `${charge.status === "draft" ? "Est. " : ""}${each} each (${charge.label.toLowerCase()})${pay}`;
     }
+    // The shared RSVP link (ADR 0013), the event's own or else its series': it's made for this chat.
+    // Admin only, like get_rsvp_link: anyone holding it can answer for anyone.
+    let rsvpUrl: string | null = null;
+    if (b && ctx.scopes.has("admin")) {
+      const link = b.ev.rsvpLinkToken
+        ? ({ kind: "event", nonce: b.ev.rsvpLinkToken } as const)
+        : b.series?.rsvpLinkToken && !b.series.archivedAt
+          ? ({ kind: "series", nonce: b.series.rsvpLinkToken } as const)
+          : null;
+      if (link) rsvpUrl = rsvpLinkUrl(playerLinkSecret(ctx.playerLinkSecret), link.kind, link.nonce);
+    }
     const text =
       d.status === "cancelled"
         ? `CANCELLED: ${d.when} · ${d.title}${where ? ` @ ${where}` : ""}`
@@ -247,6 +259,7 @@ export const draftChatUpdate = defineRead({
             maybeNames: d.rsvps.filter((r) => r.status === "maybe").map((r) => r.name),
             coverage,
             costLine,
+            rsvpUrl,
           });
     return { eventId: d.id, text, chat: d.chat };
   },

@@ -5,7 +5,7 @@ import { playerLinkToken, resolveRsvpLink, rsvpLinkToken, verifyPlayerLinkToken 
 import { LINK_SCOPES, type AnyCommand, type CommandContext } from "./core";
 import { getEvent, updateEvent } from "./events";
 import { execute, type InputOf, type OutputOf } from "./execute";
-import { listActivity } from "./feed";
+import { draftChatUpdate, listActivity } from "./feed";
 import { getPlayerView, setMyRsvp } from "./players";
 import { allCommands, getCommand, linkOnlyCommands } from "./registry";
 import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
@@ -300,5 +300,21 @@ describe("adding a name on a shared link", () => {
     expect((await t.err(link, joinByLink, { name: "x" })).code).toBe("invalid_input");
     const league = await t.err(onLink("series", leagueId), joinByLink, { name: "Kai" });
     expect(league.code).toBe("rejected");
+  });
+});
+
+describe("in the chat update draft", () => {
+  it("ends with the event's link, or its series' link, for callers with admin", async () => {
+    const pickup = await t.ok(t.ctx(), draftChatUpdate, { eventId: t.seeded.pickupId });
+    const url = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url;
+    expect(pickup.text.split("\n").at(-1)).toBe(`RSVP: ${url}`);
+    // Without admin the draft leaves the link out.
+    const agent = await t.ok(t.agent(["read"]), draftChatUpdate, { eventId: t.seeded.pickupId });
+    expect(agent.text).not.toContain("RSVP:");
+
+    await confirm(t.ctx(), issueRsvpLink, { seriesId: leagueId });
+    const seriesUrl = (await t.ok(t.ctx(), getRsvpLink, { seriesId: leagueId })).url;
+    const league = await t.ok(t.ctx(), draftChatUpdate, { eventId: t.seeded.thursdayId });
+    expect(league.text).toContain(`RSVP: ${seriesUrl}`);
   });
 });

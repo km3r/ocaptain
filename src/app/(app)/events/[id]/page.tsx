@@ -7,6 +7,7 @@ import { CopyText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
+import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import {
   btn,
   Card,
@@ -21,7 +22,14 @@ import {
   selectClass,
   Skeleton,
 } from "@/app/_ui/ui";
-import { draftChatUpdate, getEvent, listPeople, type CoverageView, type EventDetail } from "@/core/commands";
+import {
+  draftChatUpdate,
+  getEvent,
+  getRsvpLink,
+  listPeople,
+  type CoverageView,
+  type EventDetail,
+} from "@/core/commands";
 import { FORMATS, POSITION_LABELS } from "@/domain/formats";
 import { formatWhen } from "@/domain/time";
 import { read } from "@/lib/run";
@@ -41,10 +49,11 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
   const { id } = await params;
   const session = await requireCrewAt({ event: id }, `/events/${id}`);
   const { ctx, crew } = session;
-  const [e, update, people] = await Promise.all([
+  const [e, update, people, rsvpLink] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, draftChatUpdate, { eventId: id }),
     read(ctx, listPeople, {}),
+    read(ctx, getRsvpLink, { eventId: id }),
   ]);
   const endTime = e.endsAt ? formatWhen(new Date(e.endsAt), crew.timezone).split(" · ")[1] : null;
   const listed = new Set(e.rsvps.map((r) => r.personId));
@@ -178,6 +187,8 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
           <CopyText text={update.text} chat={update.chat} />
         </Card>
+
+        {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
 
         {e.coverage && (
           <Card aria-labelledby="lineups" className="flex flex-col gap-2">

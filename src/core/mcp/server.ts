@@ -32,6 +32,8 @@ ocaptain never sends messages: draft_chat_update returns text and the event's ch
 
 Player links are optional private pages, one per person, where people see their games and what they owe, and answer for themselves where the RSVP mode is "players" (get_crew, update_crew, update_series, update_event). get_player_view shows exactly what a person sees. With the admin scope, get_player_link returns URLs; send each person only their own, and only after the user approves. issue_player_link and revoke_player_link are consequential.
 
+Shared RSVP links are one link per event or per series, for the group chat: whoever opens it picks their name (or adds it to the crew) and answers, where the RSVP mode is "players". get_rsvp_link_view shows what the link shows. With the admin scope, get_rsvp_link returns the URL and draft_chat_update ends with it; post it only where the user says. issue_rsvp_link and revoke_rsvp_link are consequential.
+
 Errors carry a message for the user and a hint for you. Contact details need the admin scope; never reveal a person's lineup category.`;
 
 /** Options that `execute()` takes on top of a command's own input. */

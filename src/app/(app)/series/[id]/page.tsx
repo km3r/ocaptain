@@ -5,6 +5,7 @@ import { deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from 
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { EventCard } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import {
   btn,
   Card,
@@ -17,7 +18,7 @@ import {
   selectClass,
   Skeleton,
 } from "@/app/_ui/ui";
-import { getCrew, getSeries, listPeople } from "@/core/commands";
+import { getCrew, getRsvpLink, getSeries, listPeople } from "@/core/commands";
 import { FORMATS, getFormat, supportsSystem, type FormatId } from "@/domain/formats";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
@@ -36,10 +37,11 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
   const { id } = await params;
   const session = await requireCrewAt({ series: id }, `/series/${id}`);
   const { ctx } = session;
-  const [x, people, crew] = await Promise.all([
+  const [x, people, crew, rsvpLink] = await Promise.all([
     read(ctx, getSeries, { seriesId: id }),
     read(ctx, listPeople, {}),
     read(ctx, getCrew, {}),
+    read(ctx, getRsvpLink, { seriesId: id }),
   ]);
   const onRoster = new Set(x.roster.map((r) => r.id));
   const addable = people.filter((p) => !onRoster.has(p.id));
@@ -48,7 +50,7 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
     x.venue?.name,
     x.allowTypewriter ? "single middle allowed" : null,
     x.coed ? `coed: ${x.coed.minOnCourt}+ ${x.coed.category} on court` : null,
-    (x.rsvpMode ?? crew.rsvpMode) === "players" ? "players answer on their links" : "organizers record RSVPs",
+    (x.rsvpMode ?? crew.rsvpMode) === "players" ? "players answer for themselves" : "organizers record RSVPs",
   ].filter(Boolean);
   const typewriter = supportsSystem(getFormat(x.format as FormatId), "typewriter");
 
@@ -135,6 +137,8 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
             </ActionForm>
           )}
         </Card>
+
+        <RsvpLinkCard info={rsvpLink} />
 
         {x.lineupTemplates.length > 0 && (
           <Card aria-labelledby="templates" className="flex flex-col gap-2">

@@ -135,6 +135,42 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   await expect(maya.getByRole("region", { name: "Account" })).not.toContainText("@ocaptain.test");
 });
 
+test("a series RSVP link for the chat: someone adds their name and answers", async ({ browser }) => {
+  const maya = await captain(browser);
+  await maya.goto("/events");
+  const series = maya.locator('a[href^="/series/"]', { hasText: "Lincoln HS open gym" }).first();
+  await maya.goto((await series.getAttribute("href")) ?? "/events");
+  const card = maya.getByRole("region", { name: "RSVP link for the chat" });
+  await card.getByRole("button", { name: "Make an RSVP link…" }).click();
+  await card.getByRole("button", { name: "Make link" }).click();
+  const link = await maya.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
+
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible();
+  await page.getByText("Not on the list? Add your name").click();
+  const name = `Kai ${run}`;
+  await page.getByLabel("Your name").fill(name);
+  await page.getByRole("button", { name: "Add me" }).click();
+  await expect(page.getByText(`Answering as ${name}`)).toBeVisible();
+
+  // Every open gym night is on the link; answer the second one.
+  const second = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1);
+  await second.getByRole("button", { name: "Maybe" }).click();
+  await expect(page.getByText("Got it.")).toBeVisible();
+  await page.reload();
+  await expect(
+    page
+      .getByRole("group", { name: "Your RSVP for Lincoln HS open gym" })
+      .nth(1)
+      .getByRole("button", { name: "Maybe" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // The captain sees who answered, through the link.
+  await maya.goto("/settings");
+  await expect(maya.getByText(`${name} added their name on the series link for Lincoln HS open gym`)).toBeVisible();
+});
+
 test("two captains editing the same person: the second save is refused, not lost", async ({ browser }) => {
   const a = await captain(browser);
   const b = await captain(browser);
