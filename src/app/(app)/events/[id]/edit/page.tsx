@@ -5,7 +5,7 @@ import { CrewScope } from "@/app/_ui/CrewScope";
 import { CancelEvent } from "@/app/_ui/CancelEvent";
 import { EventFields } from "@/app/_ui/EventFields";
 import { EditEventFormatFields } from "@/app/_ui/EventFormatFields";
-import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { getEvent, listVenues } from "@/core/commands";
 import { read } from "@/lib/run";
@@ -30,7 +30,7 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
     <CrewScope session={session}>
       <PageHeader title={`Edit ${e.title}`} back={{ href: `/events/${e.id}`, label: e.title }} />
       <div className="flex flex-col gap-6 px-5">
-        <ActionForm action={updateEventAction}>
+        <ActionForm action={updateEventAction} draft={`event:${e.id}`}>
           <input type="hidden" name="eventId" value={e.id} />
           <input type="hidden" name="version" value={e.version} />
           <Field label="Title">
@@ -43,7 +43,10 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
             lineupCount={e.lineupCount}
           />
           <EventFields venues={venues} e={e} timeZone={crew.timezone} />
-          <SubmitButton>Save changes</SubmitButton>
+          <div className="flex gap-2 *:flex-1">
+            <CancelButton href={`/events/${e.id}`} />
+            <SubmitButton>Save changes</SubmitButton>
+          </div>
         </ActionForm>
         {e.status === "scheduled" && (
           <Card className="flex flex-col gap-3 border-warn/40">

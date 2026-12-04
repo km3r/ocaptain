@@ -10,7 +10,7 @@ import {
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
-import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
 import {
   btn,
@@ -56,7 +56,7 @@ async function SettingsContent() {
       <div className="flex flex-col gap-4 px-4">
         <Card aria-labelledby="crew" className="flex flex-col gap-3 text-sm">
           <SectionTitle id="crew">Crew</SectionTitle>
-          <ActionForm action={updateCrewAction}>
+          <ActionForm action={updateCrewAction} draft={`crew:${crew.crewId}`}>
             <Field label="Name">
               <input name="name" required defaultValue={info.name} className={inputClass} />
             </Field>
@@ -69,7 +69,10 @@ async function SettingsContent() {
                 <option value="players">Players answer on their links</option>
               </select>
             </Field>
-            <SubmitButton className={btn.secondary}>Save crew settings</SubmitButton>
+            <div className="flex gap-2 *:flex-1">
+              <CancelButton />
+              <SubmitButton className={btn.secondary}>Save crew settings</SubmitButton>
+            </div>
           </ActionForm>
           <p className="text-ink-2">
             Times in {info.timezone.replaceAll("_", " ")} · {info.currency} · {info.playerLinks} of {info.people} people
@@ -162,7 +165,7 @@ async function SettingsContent() {
                   >
                     Edit
                   </summary>
-                  <ActionForm action={updateVenueAction} className="pb-1">
+                  <ActionForm action={updateVenueAction} draft={`venue:${v.id}`} className="pb-1">
                     <input type="hidden" name="venueId" value={v.id} />
                     <input type="hidden" name="version" value={v.version} />
                     <Field label="Name">
@@ -189,7 +192,10 @@ async function SettingsContent() {
                         className={`${inputClass} py-2`}
                       />
                     </Field>
-                    <SubmitButton className={btn.secondary}>Save {v.name}</SubmitButton>
+                    <div className="flex gap-2 *:flex-1">
+                      <CancelButton />
+                      <SubmitButton className={btn.secondary}>Save {v.name}</SubmitButton>
+                    </div>
                   </ActionForm>
                 </details>
               </li>

@@ -14,7 +14,7 @@ import {
 import type { ChargeView } from "@/core/commands";
 import { ConfirmForm } from "./ConfirmForm";
 import { CopyText } from "./CopyText";
-import { ActionForm, SubmitButton } from "./forms";
+import { ActionForm, CancelButton, SubmitButton } from "./forms";
 import { btn, Card, cx, Field, inputClass, selectClass } from "./ui";
 
 const shortDate = (iso: string, timeZone: string) =>
@@ -208,7 +208,7 @@ export function ChargeCard({
           )}
           <details className="text-sm">
             <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-2">Edit or delete</summary>
-            <ActionForm action={updateChargeAction} className="pt-1">
+            <ActionForm action={updateChargeAction} draft={`charge:${c.id}`} className="pt-1">
               <input type="hidden" name="chargeId" value={c.id} />
               <input type="hidden" name="split" value={c.split} />
               <div className="grid grid-cols-2 gap-3">
@@ -225,7 +225,10 @@ export function ChargeCard({
                 </Field>
               </div>
               <CollectorSelect people={people} value={c.collector?.id ?? ""} />
-              <SubmitButton className={btn.secondary}>Save draft</SubmitButton>
+              <div className="flex gap-2 *:flex-1">
+                <CancelButton />
+                <SubmitButton className={btn.secondary}>Save draft</SubmitButton>
+              </div>
             </ActionForm>
             <form action={deleteChargeAction} className="pt-2">
               <input type="hidden" name="chargeId" value={c.id} />

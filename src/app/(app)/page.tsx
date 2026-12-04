@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { switchCrewAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { EventCard } from "@/app/_ui/EventCard";
 import { timeAgo } from "@/app/_ui/time";
@@ -44,28 +44,11 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           {memberships.length > 1 ? (
             // Keyed by crew: Next keeps this page mounted across navigations and the select would
             // keep the last choice, naming a crew other than the one shown (defaultValue only seeds it).
-            <form key={crew.crewId} action={switchCrewAction} className="flex items-center gap-1">
-              <label className="sr-only" htmlFor="crew">
-                Crew
-              </label>
-              <select
-                id="crew"
-                name="crewId"
-                defaultValue={crew.crewId}
-                className="min-h-11 rounded-lg bg-transparent text-sm font-semibold text-ink-2"
-              >
-                {memberships.map((m) => (
-                  <option key={m.crewId} value={m.crewId}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-              <button className={btn.quiet}>Switch</button>
-            </form>
+            <CrewSwitcher key={crew.crewId} current={crew.crewId} crews={memberships} />
           ) : (
-            <span className="text-sm font-semibold text-ink-2">{crew.name}</span>
+            <span className="min-w-0 truncate text-sm font-semibold text-ink-2">{crew.name}</span>
           )}
-          <Link href="/events/new" className={btn.primary}>
+          <Link href="/events/new" className={cx(btn.primary, "flex-none")}>
             <svg
               width="18"
               height="18"

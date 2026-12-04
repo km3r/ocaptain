@@ -57,7 +57,3 @@ export async function picked(): Promise<string | null> {
 export async function rememberPick(token: string, personId: string) {
   (await cookies()).set(COOKIES.rsvpAs, personId, cookieOptions(token));
 }
-
-export async function forgetPick(token: string) {
-  (await cookies()).set(COOKIES.rsvpAs, "", { ...cookieOptions(token), maxAge: 0 });
-}
