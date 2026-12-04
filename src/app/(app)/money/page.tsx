@@ -61,7 +61,9 @@ async function Content() {
             <span className="text-[15px] text-[#c9ccd3]">
               {m.byPerson.length
                 ? `owed by ${m.byPerson.length} ${m.byPerson.length === 1 ? "person" : "people"}`
-                : "all settled"}
+                : m.drafts.length
+                  ? `${m.drafts.length} ${m.drafts.length === 1 ? "draft" : "drafts"} to finalize`
+                  : "all settled"}
             </span>
           </p>
           <p className="text-[13px] text-[#c9ccd3]">

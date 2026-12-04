@@ -14,9 +14,9 @@ import { CopyText } from "@/app/_ui/CopyText";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
 import { btn, Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getCrew, getPerson, getPlayerLink, type PersonView } from "@/core/commands";
+import { getCrew, getPerson, getPlayerLink, type CommandContext, type PersonView } from "@/core/commands";
 import { read } from "@/lib/run";
-import { requireCrew, requireCrewAt } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Person" };
 
@@ -30,7 +30,7 @@ export default function PersonPage({ params }: PageProps<"/people/[id]">) {
 
 async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params">) {
   const { id } = await params;
-  const session = await requireCrewAt({ person: id }, `/people/${id}`);
+  const session = await requireCrewAt({ person: id });
   const { ctx } = session;
   const p = await read(ctx, getPerson, { person: id });
   const c = p.contact;
@@ -77,8 +77,8 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
             <SubmitButton>Save</SubmitButton>
           </ActionForm>
         </Card>
-        {!p.archived && <PlayerLinkCard p={p} />}
-        {!p.archived && <AccountCard p={p} />}
+        {!p.archived && <PlayerLinkCard p={p} ctx={ctx} />}
+        {!p.archived && <AccountCard p={p} ctx={ctx} />}
         <form action={archivePersonAction} className="px-1">
           <input type="hidden" name="personId" value={p.id} />
           <input type="hidden" name="archived" value={p.archived ? "false" : "true"} />
@@ -93,8 +93,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
 }
 
 /** Player link (DESIGN §4): optional; every screen works without one. */
-async function PlayerLinkCard({ p }: { p: PersonView }) {
-  const { ctx } = await requireCrew();
+async function PlayerLinkCard({ p, ctx }: { p: PersonView; ctx: CommandContext }) {
   const [crew, link] = await Promise.all([
     read(ctx, getCrew, {}),
     p.hasPlayerLink ? read(ctx, getPlayerLink, { person: p.id }) : null,
@@ -161,8 +160,7 @@ async function PlayerLinkCard({ p }: { p: PersonView }) {
 }
 
 /** Accounts on people (ADR 0011): who signs in as this person. Never shows which account. */
-async function AccountCard({ p }: { p: PersonView }) {
-  const { ctx } = await requireCrew();
+async function AccountCard({ p, ctx }: { p: PersonView; ctx: CommandContext }) {
   const crew = await read(ctx, getCrew, {});
   return (
     <Card aria-labelledby="account" className="flex flex-col gap-3 text-sm">

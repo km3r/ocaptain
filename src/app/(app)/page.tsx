@@ -42,7 +42,9 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
       <header className="flex flex-col gap-3.5 px-5 pt-5 pb-3">
         <div className="flex items-center justify-between gap-2">
           {memberships.length > 1 ? (
-            <form action={switchCrewAction} className="flex items-center gap-1">
+            // Keyed by crew: Next keeps this page mounted across navigations and the select would
+            // keep the last choice, naming a crew other than the one shown (defaultValue only seeds it).
+            <form key={crew.crewId} action={switchCrewAction} className="flex items-center gap-1">
               <label className="sr-only" htmlFor="crew">
                 Crew
               </label>

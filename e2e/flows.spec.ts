@@ -150,11 +150,12 @@ test("two captains editing the same person: the second save is refused, not lost
   await expect(b.getByLabel("Nickname")).toHaveValue("D-Train");
 });
 
-test("a captain of two crews with one name: labelled, links follow the record, stale tabs write where they say", async ({
+test("a captain of two crews with one name: labelled, records open in their crew, only the switcher switches", async ({
   browser,
 }) => {
   // Another captain starts a crew called the same as Maya's and makes her a co-captain.
   const alexAccount = newAccount("Alex");
+  const alexLabel = `Thursday Crew (${alexAccount.name}’s)`;
   const alex = await (await browser.newContext()).newPage();
   await alex.goto("/sign-up");
   await signUp(alex, alexAccount);
@@ -179,29 +180,82 @@ test("a captain of two crews with one name: labelled, links follow the record, s
 
   // The switcher tells the two apart; she's in Alex's now.
   const crew = maya.getByLabel("Crew");
-  await expect(crew.getByRole("option")).toHaveText(["Thursday Crew (yours)", `Thursday Crew (${alexAccount.name}’s)`]);
-  await expect(crew.locator("option:checked")).toHaveText(`Thursday Crew (${alexAccount.name}’s)`);
+  await expect(crew.getByRole("option")).toHaveText(["Thursday Crew (yours)", alexLabel]);
+  await expect(crew.locator("option:checked")).toHaveText(alexLabel);
 
-  // A link to her own crew's event opens there, instead of "not here".
+  // Pages within the app: the bottom bar (client-side navigation, as people use it).
+  const tab = async (page: Page, name: string) => {
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+    await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
+  };
+  const outstanding = maya.getByRole("region", { name: "Outstanding" });
+  /** The home page's switcher; done once its action has answered. */
+  const switchTo = async (page: Page, label: string) => {
+    await page.getByLabel("Crew").selectOption({ label });
+    const answered = page.waitForResponse((r) => r.request().method() === "POST");
+    await page.getByRole("button", { name: "Switch" }).click();
+    await answered;
+    await expect(page.getByLabel("Crew").locator("option:checked")).toHaveText(label);
+  };
+  /** The crew a page names (CrewScope); Next keeps earlier pages in the DOM, hidden. */
+  const crewTag = (page: Page, label: string) =>
+    page.getByRole("paragraph").filter({ hasText: label }).locator("visible=true");
+
+  // A link to her own crew's event shows it in her crew, and switches nothing: Money is still Alex's.
   await maya.goto(mine ?? "/");
   await expect(maya.getByRole("heading", { name: "Saturday 4s" })).toBeVisible();
-  await expect(maya.getByText("Thursday Crew (yours)")).toBeVisible();
+  await expect(crewTag(maya, "Thursday Crew (yours)")).toBeVisible();
+  await tab(maya, "Money");
+  await expect(crewTag(maya, alexLabel)).toBeVisible();
+  await expect(outstanding).toContainText("all settled");
 
-  // People open in her crew; another tab switches to Alex's; adding from the first tab still adds to hers.
-  await maya.goto("/people");
-  const other = await maya.context().newPage();
-  await other.goto("/");
-  await other.getByLabel("Crew").selectOption({ label: `Thursday Crew (${alexAccount.name}’s)` });
-  await other.getByRole("button", { name: "Switch" }).click();
-  await expect(other.getByLabel("Crew").locator("option:checked")).toHaveText(/Alex/);
+  // The switcher switches, and says so; Money follows.
+  await tab(maya, "Home");
+  await switchTo(maya, "Thursday Crew (yours)");
+  await expect(maya.getByRole("heading", { name: "Needs attention" })).toBeVisible();
+  await expect(crew.locator("option:checked")).toHaveText("Thursday Crew (yours)");
+  await tab(maya, "Money");
+  await expect(outstanding).toContainText("owed by");
+
+  // Back to Alex's: Back to Money shows Alex's money, and Home's switcher names the crew it shows.
+  await tab(maya, "Home");
+  await switchTo(maya, alexLabel);
+  await maya.goBack();
+  await expect(maya).toHaveURL(/\/money$/);
+  await expect(crewTag(maya, alexLabel)).toBeVisible();
+  await expect(outstanding).toContainText("all settled");
+  await tab(maya, "Home");
+  await expect(crew.locator("option:checked")).toHaveText(alexLabel);
+  await expect(maya.getByRole("heading", { name: "Needs attention" })).toHaveCount(0);
+
+  // A page of her crew left open (another tab) writes to her crew, and leaves Alex's current.
+  const stale = await maya.context().newPage();
+  await stale.goto("/people");
+  await expect(crewTag(stale, alexLabel)).toBeVisible();
+  await maya.bringToFront();
+  await switchTo(maya, "Thursday Crew (yours)");
+  await expect(crew.locator("option:checked")).toHaveText("Thursday Crew (yours)");
+  await stale.goto("/people");
+  await expect(crewTag(stale, "Thursday Crew (yours)")).toBeVisible();
+  await maya.goto("/");
+  await switchTo(maya, alexLabel);
   const name = `Stale Tab ${run}`;
-  await maya.getByLabel("Name", { exact: true }).fill(name);
-  await maya.getByRole("button", { name: "Add player" }).click();
-  await expect(maya.getByText(`Added ${name}`)).toBeVisible();
+  await stale.getByLabel("Name", { exact: true }).fill(name);
+  await stale.getByRole("button", { name: "Add player" }).click();
+  await expect(stale.getByText(`Added ${name}`)).toBeVisible();
+  await maya.goto("/");
+  await expect(crew.locator("option:checked")).toHaveText(alexLabel);
   await maya.goto("/people");
-  await expect(maya.getByText("Thursday Crew (yours)")).toBeVisible();
-  await expect(maya.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await expect(crewTag(maya, alexLabel)).toBeVisible();
+  await expect(maya.getByText(name)).toHaveCount(0);
   await alex.goto("/people");
   await expect(alex.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(alex.getByText(name)).toHaveCount(0);
+  await stale.goto("/people");
+  await expect(crewTag(stale, "Thursday Crew (yours)")).toHaveCount(0);
+  await maya.goto("/");
+  await switchTo(maya, "Thursday Crew (yours)");
+  await expect(crew.locator("option:checked")).toHaveText("Thursday Crew (yours)");
+  await maya.goto("/people");
+  await expect(maya.getByRole("link", { name: new RegExp(name) })).toBeVisible();
 });

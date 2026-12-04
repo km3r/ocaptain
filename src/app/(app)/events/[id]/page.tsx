@@ -39,7 +39,7 @@ export default function EventPage({ params }: PageProps<"/events/[id]">) {
 
 async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params">) {
   const { id } = await params;
-  const session = await requireCrewAt({ event: id }, `/events/${id}`);
+  const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
   const [e, update, people] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),

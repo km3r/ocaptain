@@ -20,7 +20,7 @@ export default function EventMoney({ params }: PageProps<"/events/[id]/money">) 
 
 async function Content({ params }: Pick<PageProps<"/events/[id]/money">, "params">) {
   const { id } = await params;
-  const session = await requireCrewAt({ event: id }, `/events/${id}/money`);
+  const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
   const [e, charges, people] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
