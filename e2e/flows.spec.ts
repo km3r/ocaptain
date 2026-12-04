@@ -3,7 +3,7 @@
  * against a fresh demo crew (scripts/e2e-server.mts). Rules are unit-tested;
  * these check the pages, forms, redirects and cookies around them.
  */
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { DEMO_LOGIN } from "../src/db/seed";
 
 const run = Date.now().toString(36);
@@ -38,10 +38,20 @@ async function openPerson(page: Page, name: string) {
   await page.goto(href ?? "/people");
 }
 
+let captainSession: Awaited<ReturnType<BrowserContext["storageState"]>> | undefined;
+
+/**
+ * The demo captain, signed in, in a browser of their own. Signs in once per
+ * worker and copies that session into later browsers: the server allows 8
+ * sign-ins per email in 15 minutes (src/core/rate-limit.ts), which the suite
+ * would otherwise use up, leaving a retry nothing but "Too many tries".
+ */
 async function captain(browser: Browser) {
-  const page = await (await browser.newContext()).newPage();
-  await signIn(page);
+  const page = await (await browser.newContext({ storageState: captainSession })).newPage();
+  if (captainSession) await page.goto("/");
+  else await signIn(page);
   await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+  captainSession ??= await page.context().storageState();
   return page;
 }
 
@@ -175,7 +185,9 @@ test("two captains editing the same person: the second save is refused, not lost
   const a = await captain(browser);
   const b = await captain(browser);
   for (const p of [a, b]) await openPerson(p, "Diego");
-  await a.getByLabel("Nickname").fill("D-Train");
+  // New each attempt: a retry finds Diego as the last attempt left him, and saving the same nickname changes nothing.
+  const nickname = `D-Train ${Date.now().toString(36)}`;
+  await a.getByLabel("Nickname").fill(nickname);
   await a.getByRole("button", { name: "Save", exact: true }).click();
   await expect(a.getByText("Saved.")).toBeVisible();
 
@@ -183,14 +195,16 @@ test("two captains editing the same person: the second save is refused, not lost
   await b.getByRole("button", { name: "Save", exact: true }).click();
   await expect(b.getByText(/Diego changed since you opened it/)).toBeVisible();
   await b.reload();
-  await expect(b.getByLabel("Nickname")).toHaveValue("D-Train");
+  await expect(b.getByLabel("Nickname")).toHaveValue(nickname);
 });
 
 test("a captain of two crews with one name: labelled, records open in their crew, only the switcher switches", async ({
   browser,
 }) => {
   // Another captain starts a crew called the same as Maya's and makes her a co-captain.
-  const alexAccount = newAccount("Alex");
+  // Named per attempt: a retry finds Maya still in the last attempt's crew, which must not share this label.
+  // Short, as before: a long label widens the switcher past a phone screen.
+  const alexAccount = { ...newAccount("Alex"), name: `Alex ${run.slice(-3)}` };
   const alexLabel = `Thursday Crew (${alexAccount.name}’s)`;
   const alex = await (await browser.newContext()).newPage();
   await alex.goto("/sign-up");
@@ -216,7 +230,9 @@ test("a captain of two crews with one name: labelled, records open in their crew
 
   // The switcher tells the two apart; she's in Alex's now.
   const crew = maya.getByLabel("Crew");
-  await expect(crew.getByRole("option")).toHaveText(["Thursday Crew (yours)", alexLabel]);
+  for (const label of ["Thursday Crew (yours)", alexLabel]) {
+    await expect(crew.getByRole("option", { name: label, exact: true })).toHaveCount(1);
+  }
   await expect(crew.locator("option:checked")).toHaveText(alexLabel);
 
   // Pages within the app: the bottom bar (client-side navigation, as people use it).
