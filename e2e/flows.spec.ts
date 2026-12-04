@@ -3,7 +3,7 @@
  * against a fresh demo crew (scripts/e2e-server.mts). Rules are unit-tested;
  * these check the pages, forms, redirects and cookies around them.
  */
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { DEMO_LOGIN } from "../src/db/seed";
 
 const run = Date.now().toString(36);
@@ -38,10 +38,20 @@ async function openPerson(page: Page, name: string) {
   await page.goto(href ?? "/people");
 }
 
+let captainSession: Awaited<ReturnType<BrowserContext["storageState"]>> | undefined;
+
+/**
+ * The demo captain, signed in, in a browser of their own. Signs in once per
+ * worker and copies that session into later browsers: the server allows 8
+ * sign-ins per email in 15 minutes (src/core/rate-limit.ts), which the suite
+ * would otherwise use up, leaving a retry nothing but "Too many tries".
+ */
 async function captain(browser: Browser) {
-  const page = await (await browser.newContext()).newPage();
-  await signIn(page);
+  const page = await (await browser.newContext({ storageState: captainSession })).newPage();
+  if (captainSession) await page.goto("/");
+  else await signIn(page);
   await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+  captainSession ??= await page.context().storageState();
   return page;
 }
 
@@ -182,7 +192,9 @@ test("editing a person: a clashing second save is refused, not lost; unsaved edi
   const a = await captain(browser);
   const b = await captain(browser);
   for (const p of [a, b]) await openPerson(p, "Diego");
-  await a.getByLabel("Nickname").fill("D-Train");
+  // New each attempt: a retry finds Diego as the last attempt left him, and saving the same nickname changes nothing.
+  const nickname = `D-Train ${Date.now().toString(36)}`;
+  await a.getByLabel("Nickname").fill(nickname);
   await a.getByRole("button", { name: "Save", exact: true }).click();
   await expect(a.getByText("Saved.")).toBeVisible();
 
@@ -191,7 +203,7 @@ test("editing a person: a clashing second save is refused, not lost; unsaved edi
   await expect(b.getByText(/Diego changed since you opened it/)).toBeVisible();
   // B's unsaved "Big D" is kept as a draft, but doesn't come back over A's newer save.
   await b.reload();
-  await expect(b.getByLabel("Nickname")).toHaveValue("D-Train");
+  await expect(b.getByLabel("Nickname")).toHaveValue(nickname);
   await expect(b.getByText(/Someone saved this since you started editing/)).toBeVisible();
 
   // Unsaved edits survive switching tabs (no sign-in of its own: sign-ins are rate limited per email).
@@ -213,7 +225,8 @@ test("a captain of two crews with one name: labelled, records open in their crew
   browser,
 }) => {
   // Another captain starts a crew called the same as Maya's and makes her a co-captain.
-  const alexAccount = newAccount("Alex");
+  // Named per attempt: a retry finds Maya still in the last attempt's crew, which must not share this label.
+  const alexAccount = { ...newAccount("Alex"), name: `Alex ${run.slice(-3)}` };
   const alexLabel = `Thursday Crew (${alexAccount.name}’s)`;
   const alex = await (await browser.newContext()).newPage();
   await alex.goto("/sign-up");
@@ -239,7 +252,9 @@ test("a captain of two crews with one name: labelled, records open in their crew
 
   // The switcher tells the two apart; she's in Alex's now.
   const crew = maya.getByLabel("Crew");
-  await expect(crew.getByRole("option")).toHaveText(["Thursday Crew (yours)", alexLabel]);
+  for (const label of ["Thursday Crew (yours)", alexLabel]) {
+    await expect(crew.getByRole("option", { name: label, exact: true })).toHaveCount(1);
+  }
   await expect(crew.locator("option:checked")).toHaveText(alexLabel);
 
   // Pages within the app: the bottom bar (client-side navigation, as people use it).
