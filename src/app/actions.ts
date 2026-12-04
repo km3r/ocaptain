@@ -25,12 +25,14 @@ import {
   finalizeCharge,
   inviteCoCaptain,
   issuePlayerLink,
+  issueRsvpLink,
   removeCoCaptain,
   revokeCoCaptainInvite,
   transferOwnership,
   unlinkAccount,
   markPaid,
   revokePlayerLink,
+  revokeRsvpLink,
   updateCrew,
   updateSeries,
   resplitCharge,
@@ -609,6 +611,28 @@ export async function revokePlayerLinkAction(_prev: FormState, fd: FormData): Pr
     { person: str(fd, "personId") ?? "" },
     { confirmToken: str(fd, "confirmToken") },
   );
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  return { ok: r.summary };
+}
+
+// ── Shared RSVP links (ADR 0013) ──────────────────────────────────────────
+
+const linkTarget = (fd: FormData) => {
+  const eventId = str(fd, "eventId");
+  const seriesId = str(fd, "seriesId");
+  return eventId ? { eventId } : { seriesId: seriesId ?? "" };
+};
+
+export async function issueRsvpLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(fd, issueRsvpLink, linkTarget(fd), { confirmToken: str(fd, "confirmToken") });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  return { ok: r.summary };
+}
+
+export async function revokeRsvpLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(fd, revokeRsvpLink, linkTarget(fd), { confirmToken: str(fd, "confirmToken") });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
   return { ok: r.summary };

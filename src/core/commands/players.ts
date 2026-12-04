@@ -262,7 +262,7 @@ function calendarFeed(ctx: Pick<RunContext, "playerLinkSecret">, nonce: string):
 }
 
 /** How far back an event still shows (it's probably still on). */
-const RECENT_MS = 3 * 3600_000;
+export const RECENT_MS = 3 * 3600_000;
 
 /** Upcoming events for a person, with what decides whether each one is theirs. */
 async function candidateEvents(ctx: RunContext, me: PersonRow, q: { days: number } | { eventId: string }) {
@@ -394,13 +394,19 @@ async function playerView(
   };
 }
 
-function playerEvent(
+/**
+ * One event as a player sees it. `me` is who's answering: null on a shared
+ * RSVP link before anyone picks a name. `ownShares: false` leaves out what
+ * `me` personally owes (a shared link isn't private to them, ADR 0013).
+ */
+export function playerEvent(
   ctx: RunContext,
   b: EventBundle,
-  me: PersonRow,
+  me: PersonRow | null,
   mode: RsvpMode,
   mine: EventBundle["rsvps"][number] | undefined,
   rosterRole: "regular" | "sub" | undefined,
+  { ownShares = true }: { ownShares?: boolean } = {},
 ): PlayerEvent {
   const { ev } = b;
   const money = (n: number) => formatCents(n, ctx.crew.currency);
@@ -413,7 +419,7 @@ function playerEvent(
 
   let cost: string | null = null;
   for (const c of b.charges) {
-    const share = c.shares.find((x) => x.personId === me.id);
+    const share = me && ownShares ? c.shares.find((x) => x.personId === me.id) : undefined;
     if (c.status === "final" && share) cost = `${money(share.amountCents)} · ${share.paidAt ? "paid" : "to pay"}`;
     else if (c.status === "draft" && !cost && c.splitKind === "per_head" && c.perHeadCents !== null)
       cost = `${money(c.perHeadCents)} each`;

@@ -3,7 +3,11 @@ import { cookieNames } from "./cookie-names";
 
 describe("cookieNames", () => {
   it("keeps production's names, so nobody is signed out by a deploy", () => {
-    expect(cookieNames(true, "/srv/app")).toEqual({ authPrefix: undefined, crew: "ocaptain_crew" });
+    expect(cookieNames(true, "/srv/app")).toEqual({
+      authPrefix: undefined,
+      crew: "ocaptain_crew",
+      rsvpAs: "ocaptain_rsvp_as",
+    });
     expect(cookieNames(true, "/srv/other")).toEqual(cookieNames(true, "/srv/app"));
   });
 
@@ -14,6 +18,8 @@ describe("cookieNames", () => {
     expect(a.crew).toMatch(/^ocaptain_crew_dev_[0-9a-f]{8}$/);
     expect(b.authPrefix).not.toBe(a.authPrefix);
     expect(b.crew).not.toBe(a.crew);
+    expect(a.rsvpAs).toMatch(/^ocaptain_rsvp_as_dev_[0-9a-f]{8}$/);
+    expect(b.rsvpAs).not.toBe(a.rsvpAs);
     expect(cookieNames(false, "C:/code/ocaptain/.claude/worktrees/a")).toEqual(a);
   });
 });

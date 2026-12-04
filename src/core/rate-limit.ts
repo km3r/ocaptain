@@ -29,6 +29,11 @@ export const RATE_RULES = {
   /** Player links: page views and calendar fetches per IP, answers per person. */
   playerIp: { max: 120, windowMs: MIN },
   playerWrite: { max: 30, windowMs: MIN },
+  /** Shared RSVP links (ADR 0013): page views per IP, answers per IP, names added per IP and per link. */
+  linkIp: { max: 120, windowMs: MIN },
+  linkWrite: { max: 30, windowMs: MIN },
+  linkJoinIp: { max: 5, windowMs: 60 * MIN },
+  linkJoin: { max: 30, windowMs: 24 * 60 * MIN },
   /** Co-captain invite links: page views per IP, join attempts per account. */
   joinIp: { max: 30, windowMs: MIN },
   joinUser: { max: 10, windowMs: 15 * MIN },

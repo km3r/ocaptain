@@ -34,6 +34,7 @@ Today this lives across group chats, notes apps and Venmo requests. Recurring pa
 - Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions. They're signed (`nonce.HMAC`; the DB stores only the nonce), so organizers can copy a link again without rotating it ([ADR 0008](decisions/0008-player-links.md)).
 - On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days.
 - A collector's payment handle shows on player links only if that person opted in (`showPaymentHandle`, default off).
+- **Shared RSVP links** ([ADR 0013](decisions/0013-shared-rsvp-links.md)): one optional link per event or per series (`/r/<token>`), for the group chat. Whoever opens it picks their name (the roster and anyone who answered, or the whole crew when there's no roster), or adds it ("Not on the list?" adds a person to the crew, or finds the one with that name), then answers under the same rules as a player link. It's an honor system: anyone with it can answer for anyone listed. It never shows what anyone owes. Activity shows each answer as "Shared RSVP link", with Undo.
 
 ## 3. Concepts (domain model)
 
@@ -140,6 +141,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /mcp                    MCP endpoint for agents (not a page)
 /p/[token]              Player view (mobile): my events, RSVP, what I owe
 /p/[token]/account      Keep this player link on an account (optional)
+/r/[token]              Shared RSVP link for one event or a series: pick or add your name, then answer
 /me                     My games: the player view for each crew the account plays in
 /join/[token]           Co-captain invite: sign in or up, then join
 /cal/[token]/games.ics  Read-only calendar feed for one person (subscribe from /me or a player link)
@@ -231,6 +233,8 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 **Added in M4**: `get_crew` and `get_player_view` (read); `update_crew` (`admin`: name, default RSVP mode); `update_series` (`schedule`: name, chat link, RSVP mode, single-middle rule); `get_player_link` (read, needs `admin`), `issue_player_link` (create or rotate) and `revoke_player_link` (consequential, `admin`). `set_my_rsvp` exists for player links only and is not an agent tool: agents use `set_rsvps` ([ADR 0008](decisions/0008-player-links.md)).
 
 **Added in M6** ([ADR 0011](decisions/0011-captains-and-player-accounts.md)): `add_me` (`schedule`: put the organizer the agent acts for on the people list, or mark an existing person as them); `unlink_account` (`admin`); `invite_co_captain` (consequential, `admin`: returns a one-time `/join/` link once, never logged) and `revoke_co_captain_invite` (`admin`); `remove_co_captain` (consequential, `admin`: only the owner removes others, anyone can leave). `get_crew` now gives organizer ids, open invites (admin) and `you` (your role and person). People show `hasAccount` and `isYou`, never which account. Then: `transfer_ownership` (consequential, `admin`, owner only); `save_lineup_template`, `apply_lineup_template` and `delete_lineup_template` (`lineup`; `get_series` lists `lineupTemplates`); `expectedVersion` on `update_person` and `update_series`. `set_my_calendar_feed` is player-only (a link or an account), like `set_my_rsvp`. `get_attention` items for season fees have `eventId: null` and a `seriesId`.
+
+**Shared RSVP links** ([ADR 0013](decisions/0013-shared-rsvp-links.md)): `get_rsvp_link` (read, needs `admin`), `issue_rsvp_link` (create or replace) and `revoke_rsvp_link` (consequential, `admin`), for an `eventId` or a `seriesId`; `get_rsvp_link_view` (read: what the link shows, optionally as one `person`). `draft_chat_update` ends with the link when the caller has `admin`. `answer_by_link` and `join_by_link` run only on the link and are not agent tools. The event and series pages have an "RSVP link for the chat" card.
 
 **Added after M6**: `update_venue` (`schedule`: rename, address, map link, court notes; undoable; `expectedVersion` from `list_venues`, which now returns each venue's `version`). Every event at the venue shows the change. Venues are edited under Settings → Venues.
 

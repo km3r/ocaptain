@@ -28,7 +28,7 @@ export function newLinkNonce(): string {
  * What a token is for. Each purpose signs differently, so a calendar feed
  * token (read-only) can never be used as a player link (which can RSVP).
  */
-type Purpose = "player-link" | "calendar-feed";
+type Purpose = "player-link" | "calendar-feed" | "event-rsvp" | "series-rsvp";
 
 function signature(secret: string, nonce: string, purpose: Purpose): Buffer {
   return createHmac("sha256", secret).update(`ocaptain/${purpose}/v1:${nonce}`).digest().subarray(0, SIG_BYTES);
@@ -117,4 +117,45 @@ export async function resolveCalendarFeed(
     .from(s.people)
     .where(and(eq(s.people.calendarToken, nonce), isNull(s.people.archivedAt)));
   return p ?? null;
+}
+
+// ── Shared RSVP links (ADR 0013) ─────────────────────────────────────────
+// One link per event or series, for the group chat: whoever opens it picks
+// their name. Same scheme (`events.rsvp_link_token` / `series.rsvp_link_token`
+// hold the nonce), a signature per kind, so neither can pass as the other or
+// as a player link.
+
+export type RsvpLinkKind = "event" | "series";
+
+export const rsvpLinkToken = (secret: string, kind: RsvpLinkKind, nonce: string) =>
+  sign(secret, nonce, kind === "event" ? "event-rsvp" : "series-rsvp");
+export const rsvpLinkPath = (token: string) => `/r/${token}`;
+
+export function rsvpLinkUrl(secret: string, kind: RsvpLinkKind, nonce: string): string {
+  const origin = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
+  return `${origin}${rsvpLinkPath(rsvpLinkToken(secret, kind, nonce))}`;
+}
+
+export type RsvpLinkTarget =
+  | { kind: "event"; crewId: string; id: string; title: string }
+  | { kind: "series"; crewId: string; id: string; title: string };
+
+/**
+ * The event or series a shared link opens, or null (bad signature, replaced,
+ * turned off, or an archived series). A cancelled event still resolves: its
+ * page says so.
+ */
+export async function resolveRsvpLink(db: Queryable, secret: string, token: string): Promise<RsvpLinkTarget | null> {
+  const eventNonce = verify(secret, token, "event-rsvp");
+  if (eventNonce) {
+    const [ev] = await db.select().from(s.events).where(eq(s.events.rsvpLinkToken, eventNonce));
+    return ev ? { kind: "event", crewId: ev.crewId, id: ev.id, title: ev.title } : null;
+  }
+  const seriesNonce = verify(secret, token, "series-rsvp");
+  if (!seriesNonce) return null;
+  const [row] = await db
+    .select()
+    .from(s.series)
+    .where(and(eq(s.series.rsvpLinkToken, seriesNonce), isNull(s.series.archivedAt)));
+  return row ? { kind: "series", crewId: row.crewId, id: row.id, title: row.name } : null;
 }

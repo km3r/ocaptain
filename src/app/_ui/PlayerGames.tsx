@@ -53,7 +53,8 @@ const STATUS_TEXT: Record<string, string> = {
   invited: "NOT ANSWERED YET",
 };
 
-function EventCard({ e, rsvp }: { e: PlayerEvent; rsvp: RsvpBinding }) {
+/** One event card. Without `rsvp` (a shared link before anyone picks a name) it says how to answer instead. */
+export function EventCard({ e, rsvp }: { e: PlayerEvent; rsvp: RsvpBinding | null }) {
   const counts = [
     `${e.counts.in}${e.capacity ? ` of ${e.capacity} spots` : " in"}`,
     e.counts.maybe ? `${e.counts.maybe} maybe` : null,
@@ -95,7 +96,13 @@ function EventCard({ e, rsvp }: { e: PlayerEvent; rsvp: RsvpBinding }) {
 
       {e.canRsvp ? (
         <>
-          <PlayerRsvp rsvp={rsvp} eventId={e.id} title={e.title} status={e.myStatus} note={e.myNote} />
+          {rsvp ? (
+            <PlayerRsvp rsvp={rsvp} eventId={e.id} title={e.title} status={e.myStatus} note={e.myNote} />
+          ) : (
+            <p className="rounded-xl bg-accent-tint px-3 py-2.5 text-[13px] font-semibold text-accent-ink">
+              Pick your name above to answer.
+            </p>
+          )}
           {e.rsvpCloses && <p className="text-xs text-muted">RSVPs close {e.rsvpCloses}</p>}
         </>
       ) : (

@@ -469,12 +469,14 @@ export const series = sqliteTable(
     coedMinOnCourt: integer("coed_min_on_court"),
     /** House rule: lineups may use a single front-row-locked middle (typewriter). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
+    /** Nonce for the series' shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
+    rsvpLinkToken: text("rsvp_link_token"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     /** Bumped by edits to the series settings (update_series). */
     version: version(),
     createdAt: createdAt(),
   },
-  (t) => [index("series_crew_idx").on(t.crewId)],
+  (t) => [index("series_crew_idx").on(t.crewId), uniqueIndex("series_rsvp_link_idx").on(t.rsvpLinkToken)],
 );
 
 export const seriesRoster = sqliteTable(
@@ -524,10 +526,16 @@ export const events = sqliteTable(
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
+    /** Nonce for the event's shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
+    rsvpLinkToken: text("rsvp_link_token"),
     version: version(),
     createdAt: createdAt(),
   },
-  (t) => [index("events_crew_start_idx").on(t.crewId, t.startsAt), index("events_series_idx").on(t.seriesId)],
+  (t) => [
+    index("events_crew_start_idx").on(t.crewId, t.startsAt),
+    index("events_series_idx").on(t.seriesId),
+    uniqueIndex("events_rsvp_link_idx").on(t.rsvpLinkToken),
+  ],
 );
 
 export const rsvps = sqliteTable(
@@ -637,7 +645,8 @@ export const chargeShares = sqliteTable(
   ],
 );
 
-export const ACTOR_KINDS = ["user", "agent", "player", "system"] as const;
+/** "link": someone on a shared event or series RSVP link (ADR 0013). */
+export const ACTOR_KINDS = ["user", "agent", "player", "link", "system"] as const;
 export type ActorKind = (typeof ACTOR_KINDS)[number];
 
 /**

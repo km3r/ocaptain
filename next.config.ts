@@ -6,8 +6,8 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   /**
    * Security headers everywhere (M5). Player links (ADR 0008), co-captain
-   * invites and calendar feeds (ADR 0011) carry their credential in the
-   * path, so /p/*, /join/* and /cal/* also stay out of Referer headers,
+   * invites and calendar feeds (ADR 0011) and shared RSVP links (ADR 0013)
+   * carry their credential in the path, so /p/*, /join/*, /cal/* and /r/* also stay out of Referer headers,
    * search engines and shared caches. For the same key, the later rule wins.
    */
   async headers() {
@@ -35,7 +35,7 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
         ],
       },
-      ...["/p/:path*", "/join/:path*", "/cal/:path*"].map((source) => ({
+      ...["/p/:path*", "/join/:path*", "/cal/:path*", "/r/:path*"].map((source) => ({
         source,
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },

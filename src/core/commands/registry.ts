@@ -37,6 +37,7 @@ import {
   setMyCalendarFeed,
   setMyRsvp,
 } from "./players";
+import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
 import { setRsvps } from "./rsvps";
 import { createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
 import { applyLineupTemplate, deleteLineupTemplate, saveLineupTemplate } from "./templates";
@@ -66,6 +67,8 @@ const list = (): readonly AnyCommand[] => [
   getCrew,
   getPlayerView,
   getPlayerLink,
+  getRsvpLink,
+  getRsvpLinkView,
   // writes
   setRsvps,
   createEvent,
@@ -92,6 +95,8 @@ const list = (): readonly AnyCommand[] => [
   updateCrew,
   issuePlayerLink,
   revokePlayerLink,
+  issueRsvpLink,
+  revokeRsvpLink,
   addMe,
   unlinkAccount,
   inviteCoCaptain,
@@ -110,8 +115,12 @@ const list = (): readonly AnyCommand[] => [
  */
 const playerOnly = (): readonly AnyCommand[] => [setMyRsvp, setMyCalendarFeed];
 
+/** Commands only a shared RSVP link runs (ADR 0013). Not MCP tools either, for the same reason. */
+const linkOnly = (): readonly AnyCommand[] => [answerByLink, joinByLink];
+
 let all: readonly AnyCommand[] | undefined;
 let players: readonly AnyCommand[] | undefined;
+let links: readonly AnyCommand[] | undefined;
 let byName: Map<string, AnyCommand> | undefined;
 
 export function allCommands(): readonly AnyCommand[] {
@@ -124,8 +133,13 @@ export function playerOnlyCommands(): readonly AnyCommand[] {
   return players;
 }
 
-/** Any command by name, player-only ones included. */
+export function linkOnlyCommands(): readonly AnyCommand[] {
+  links ??= linkOnly();
+  return links;
+}
+
+/** Any command by name, player-only and link-only ones included. */
 export function getCommand(name: string): AnyCommand | undefined {
-  byName ??= new Map([...allCommands(), ...playerOnlyCommands()].map((c) => [c.name, c]));
+  byName ??= new Map([...allCommands(), ...playerOnlyCommands(), ...linkOnlyCommands()].map((c) => [c.name, c]));
   return byName.get(name);
 }

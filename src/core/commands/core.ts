@@ -20,6 +20,8 @@ export type Scope = (typeof SCOPES)[number];
 export const ALL_SCOPES: ReadonlySet<Scope> = new Set(SCOPES);
 /** What a player link can do, at most; commands must also be marked `forPlayers`. */
 export const PLAYER_SCOPES: ReadonlySet<Scope> = new Set(["read", "rsvp"]);
+/** What a shared RSVP link can do, at most; commands must also be marked `forLinks`. */
+export const LINK_SCOPES: ReadonlySet<Scope> = new Set(["read", "rsvp"]);
 /** Default grant for a newly connected agent (DESIGN §11.2). */
 export const DEFAULT_AGENT_SCOPES: readonly Scope[] = ["read", "rsvp", "lineup", "schedule"];
 
@@ -27,6 +29,12 @@ export type Actor =
   | { kind: "user"; userId: string }
   | { kind: "agent"; userId: string; clientName: string }
   | { kind: "player"; personId: string }
+  /**
+   * Someone on a shared event or series RSVP link (ADR 0013). Not a person:
+   * they pick a name per request, so commands take the person as input and
+   * keep to the link's event or series.
+   */
+  | { kind: "link"; link: { kind: "event" | "series"; id: string } }
   | { kind: "system" };
 
 /** Stable identity string, used to bind confirm tokens to whoever previewed. */
@@ -38,6 +46,8 @@ export function actorId(a: Actor): string {
       return `user:${a.userId}/agent:${a.clientName}`;
     case "player":
       return `player:${a.personId}`;
+    case "link":
+      return `link:${a.link.kind}:${a.link.id}`;
     case "system":
       return "system";
   }
@@ -158,6 +168,11 @@ interface Base<I extends z.ZodType> {
    * Every other command refuses players, whatever their scopes.
    */
   forPlayers?: boolean;
+  /**
+   * Someone on a shared RSVP link may run this (actor kind "link"). Every
+   * other command refuses them, `forPlayers` ones included.
+   */
+  forLinks?: boolean;
 }
 
 export interface ReadCommand<I extends z.ZodType = z.ZodType, O = unknown> extends Base<I> {

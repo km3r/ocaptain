@@ -101,6 +101,8 @@ async function run(
 ): Promise<ExecuteResult<unknown>> {
   if (ctx.actor.kind === "player" && !cmd.forPlayers)
     throw new CommandError("forbidden", "A player link can't do that. Ask an organizer.");
+  if (ctx.actor.kind === "link" && !cmd.forLinks)
+    throw new CommandError("forbidden", "A shared RSVP link can't do that. Ask an organizer.");
   requireScope(ctx, cmd.scope, cmd.name);
   const parsed = cmd.input.safeParse(rawInput);
   if (!parsed.success)
@@ -243,6 +245,9 @@ function actorIdOfEntry(e: typeof s.activity.$inferSelect): string {
       return actorId({ kind: "agent", userId: e.actorUserId ?? "", clientName: e.clientName ?? "" });
     case "player":
       return actorId({ kind: "player", personId: e.actorPersonId ?? "" });
+    case "link":
+      // The activity row doesn't keep which link; link commands don't take idempotency keys.
+      return "link";
     case "system":
       return actorId({ kind: "system" });
   }
