@@ -11,7 +11,7 @@ import {
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { ConfirmForm } from "@/app/_ui/ConfirmForm";
 import { CopyText } from "@/app/_ui/CopyText";
-import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
 import { btn, Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { getCrew, getPerson, getPlayerLink, type CommandContext, type PersonView } from "@/core/commands";
@@ -43,7 +43,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
       />
       <div className="flex flex-col gap-4 px-4">
         <Card className="flex flex-col gap-3">
-          <ActionForm action={updatePersonAction}>
+          <ActionForm action={updatePersonAction} draft={`person:${p.id}`}>
             <input type="hidden" name="personId" value={p.id} />
             <input type="hidden" name="version" value={p.version} />
             <div className="grid grid-cols-2 gap-3">
@@ -74,7 +74,10 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
             <Field label="Notes">
               <textarea name="notes" rows={2} defaultValue={c?.notes ?? ""} className={`${inputClass} py-2`} />
             </Field>
-            <SubmitButton>Save</SubmitButton>
+            <div className="flex gap-2 *:flex-1">
+              <CancelButton />
+              <SubmitButton>Save</SubmitButton>
+            </div>
           </ActionForm>
         </Card>
         {!p.archived && <PlayerLinkCard p={p} ctx={ctx} />}

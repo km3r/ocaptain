@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { EventCard } from "@/app/_ui/EventCard";
-import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import {
   btn,
@@ -169,7 +169,7 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
 
         <details className="rounded-2xl border border-line bg-surface px-4 py-1">
           <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Series settings</summary>
-          <ActionForm action={updateSeriesAction} className="pb-4">
+          <ActionForm action={updateSeriesAction} draft={`series:${x.id}`} className="pb-4">
             <input type="hidden" name="seriesId" value={x.id} />
             <input type="hidden" name="version" value={x.version} />
             <Field label="Name">
@@ -213,7 +213,10 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
                 Allow a single middle (typewriter) in lineups
               </label>
             )}
-            <SubmitButton className={btn.secondary}>Save series settings</SubmitButton>
+            <div className="flex gap-2 *:flex-1">
+              <CancelButton />
+              <SubmitButton className={btn.secondary}>Save series settings</SubmitButton>
+            </div>
           </ActionForm>
         </details>
 

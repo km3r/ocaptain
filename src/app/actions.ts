@@ -339,8 +339,6 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
   const weeks = int(fd, "weeks");
   const firstDate = str(fd, "firstDate");
   const time = str(fd, "time");
-  const coedCategory = str(fd, "coedCategory");
-  const coedMin = int(fd, "coedMinOnCourt");
   const r = await write(fd, createSeries, {
     kind: str(fd, "kind") as never,
     name: str(fd, "name") ?? "",
@@ -349,7 +347,6 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
     chatUrl: str(fd, "chatUrl"),
     chatLabel: str(fd, "chatLabel"),
     allowTypewriter: bool(fd, "allowTypewriter"),
-    coed: coedCategory && coedMin ? { category: coedCategory, minOnCourt: coedMin } : undefined,
     roster: [
       ...all(fd, "regulars").map((person) => ({ person, role: "regular" as const })),
       ...all(fd, "subs").map((person) => ({ person, role: "sub" as const })),
