@@ -12,9 +12,11 @@ import { crewHolding, listMemberships, listMyPlayers, type Membership, type MyPl
 import { ALL_SCOPES, PLAYER_SCOPES, type CommandContext } from "@/core/commands";
 import { db } from "@/db/client";
 import { auth } from "./auth";
+import { COOKIES } from "./cookie-names";
 import { crewStamp } from "./forms";
 
-export const CREW_COOKIE = "ocaptain_crew";
+/** Which crew opens; per checkout in development (cookie-names.ts). */
+export const CREW_COOKIE = COOKIES.crew;
 
 /**
  * Remember which crew to open. Server functions and route handlers only

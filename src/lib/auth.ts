@@ -19,6 +19,7 @@ import { listMemberships } from "@/core/account";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
 import { MIN_PASSWORD_LENGTH, OAUTH_SCOPES } from "./auth-config";
+import { COOKIES } from "./cookie-names";
 import { sendEmail } from "./email";
 
 export const BASE_URL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
@@ -91,7 +92,11 @@ If it wasn't you, ignore this email; your password stays the same.`,
       agentCrewId: { type: "string", required: false, input: false },
     },
   },
-  advanced: { database: { generateId: () => crypto.randomUUID() } },
+  advanced: {
+    database: { generateId: () => crypto.randomUUID() },
+    // Per checkout in development, so two worktrees' dev servers don't sign each other out (cookie-names.ts).
+    ...(COOKIES.authPrefix ? { cookiePrefix: COOKIES.authPrefix } : {}),
+  },
   plugins: [
     jwt(),
     mcp({

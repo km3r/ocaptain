@@ -20,6 +20,7 @@ Option 1, **Better Auth 1.7**, set up in `src/lib/auth.ts`:
 
 - Email and password, with a minimum length of 10. No email verification until there's an email sender (M5).
 - 30-day sessions stored in libSQL (`user`, `session`, `account` and `verification` tables, migration `0004_auth`). `crew_members.user_id` now references `user.id`.
+- Cookie names: Better Auth's defaults in production. In development `advanced.cookiePrefix` is `ocaptain-dev-<hash of the checkout folder>` (2026-12-03), because browsers share localhost cookies across ports and two worktrees' dev servers kept overwriting each other's session cookie (each rejects the other's signature: signed out at random).
 - `nextCookies()` is last in the plugin list, so `auth.api.*` calls inside server actions can set cookies.
 - `src/lib/session.ts` turns the session into a `CommandContext`. It picks the crew from a cookie, falls back to the first membership, and sends users with no crew to `/welcome`. (ADR 0012: server actions act in the crew of the page they came from, and record pages switch to the record's crew.) **Crew membership is checked here for the UI, and in `src/lib/mcp-auth.ts` for agents.** Commands trust `ctx.crewId`.
 - M1.5 adds `@better-auth/oauth-provider` and `@better-auth/mcp` against the same user table. Scopes map to the command scopes (`read rsvp lineup schedule money admin`), and the token resolves to the same `CommandContext` shape with `actor.kind = "agent"`.

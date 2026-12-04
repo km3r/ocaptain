@@ -28,6 +28,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - Player links: `src/app/p/[token]` (no session). Players run only commands marked `forPlayers`. Needs `PLAYER_LINK_SECRET`.
 - Accounts (ADR 0011): `people.user_id` links a person to an account (a captain who plays, or a player who claimed their link; `/me`). Co-captains join through `/join/[token]` (`crew_invites`, hashed). Joining and claiming live in `src/core/account.ts`, not in commands.
 - Local login: `npm run db:seed` prints the demo organizer's email and a demo player link. The password is `DEMO_LOGIN` in `src/db/seed.ts`.
+- In development, cookie names carry a hash of the checkout folder (`src/lib/cookie-names.ts`), so dev servers from several worktrees on localhost don't sign each other out (cookies ignore ports, and the desktop app's built-in browser is shared across sessions). Production keeps `better-auth.*` and `ocaptain_crew`.
 - OAuth needs `BETTER_AUTH_URL` to equal the origin in use. The preview config (`.claude/launch.json`) runs on :3001 and sets it.
 - `drizzle/`: generated SQL migrations. Never hand-edit an applied one. Migrations must be backward compatible (add now; rename or drop in a later release). CI migrates production before the new code is live (ADR 0010).
 - Hosting and hardening (ADR 0009, docs/DEPLOY.md): `src/lib/env.ts` checks env at start, `src/core/rate-limit.ts` limits server actions, `/p` and `/mcp` (Better Auth only limits its own HTTP routes). New public paths that take input need a limit.
