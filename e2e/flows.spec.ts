@@ -148,9 +148,8 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   const page = await (await browser.newContext()).newPage();
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible();
-  await page.getByText("Not on the list? Add your name").click();
   const name = `Kai ${run}`;
-  await page.getByLabel("Your name").fill(name);
+  await page.getByLabel("Not on the list? Add your name").fill(name);
   await page.getByRole("button", { name: "Add me" }).click();
   await expect(page.getByText(`Answering as ${name}`)).toBeVisible();
 
@@ -165,6 +164,12 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
       .nth(1)
       .getByRole("button", { name: "Maybe" }),
   ).toHaveAttribute("aria-pressed", "true");
+
+  // Someone else on the same phone: switch names without losing the add box.
+  await page.getByText("Not Kai? Switch or add your name").click();
+  await expect(page.getByLabel("Not on the list? Add your name")).toBeVisible();
+  await page.getByRole("button", { name: "Jordan", exact: true }).click();
+  await expect(page.getByText("Answering as Jordan")).toBeVisible();
 
   // The captain sees who answered, through the link.
   await maya.goto("/settings");
