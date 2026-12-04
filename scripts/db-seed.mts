@@ -5,10 +5,10 @@
  */
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { eq } from "drizzle-orm";
-import { playerLinkSecret, playerLinkUrl } from "../src/core/player-links";
+import { playerLinkSecret, playerLinkUrl, rsvpLinkUrl } from "../src/core/player-links";
 import { createDb } from "../src/db/client";
 import { migrateDb } from "../src/db/migrate";
-import { crews, people } from "../src/db/schema";
+import { crews, events, people } from "../src/db/schema";
 import { DEMO_LOGIN, seedDemo, seedDemoOrganizer } from "../src/db/seed";
 
 // Same env as `next dev`, so the printed player link works there.
@@ -38,3 +38,6 @@ console.log(`Sign in as ${DEMO_LOGIN.email} (password in src/db/seed.ts, DEMO_LO
 const jordan = await db.query.people.findFirst({ where: eq(people.id, out.people.jordan) });
 if (jordan?.playerToken && process.env.PLAYER_LINK_SECRET)
   console.log(`Jordan's player link: ${playerLinkUrl(playerLinkSecret(), jordan.playerToken)}`);
+const pickup = await db.query.events.findFirst({ where: eq(events.id, out.pickupId) });
+if (pickup?.rsvpLinkToken && process.env.PLAYER_LINK_SECRET)
+  console.log(`Saturday 4s RSVP link (anyone): ${rsvpLinkUrl(playerLinkSecret(), "event", pickup.rsvpLinkToken)}`);

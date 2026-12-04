@@ -1,6 +1,6 @@
 export * from "./core";
 export { execute, type ExecuteOptions, type ExecuteResult, type CommandFailure } from "./execute";
-export { allCommands, getCommand, playerOnlyCommands } from "./registry";
+export { allCommands, getCommand, linkOnlyCommands, playerOnlyCommands } from "./registry";
 export * from "./captains";
 export * from "./crew";
 export * from "./events";
@@ -9,6 +9,7 @@ export * from "./lineups";
 export * from "./money";
 export * from "./people";
 export * from "./players";
+export * from "./rsvp-links";
 export * from "./rsvps";
 export * from "./series";
 export * from "./templates";

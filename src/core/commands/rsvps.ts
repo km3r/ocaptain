@@ -69,7 +69,8 @@ export const setRsvps = defineWrite({
       throw new CommandError("forbidden", "Players can only set their own RSVP.");
 
     const existing = await ctx.db.select().from(s.rsvps).where(eq(s.rsvps.eventId, ev.id));
-    const setBy = ctx.actor.kind === "player" ? ("player" as const) : ("organizer" as const);
+    // A shared link's answers are the players' own, like a player link's.
+    const setBy = actor.kind === "player" || actor.kind === "link" ? ("player" as const) : ("organizer" as const);
     const changes: RsvpChange[] = [];
     const undo: z.infer<typeof undoSchema>["changes"] = [];
 

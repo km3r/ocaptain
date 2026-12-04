@@ -270,6 +270,8 @@ export async function seedDemo(db: Db, now = new Date()) {
         rsvpDeadline: at(toIsoDate(parseIsoDate(sat) - DAY), "18:00"),
         chatUrl: "https://chat.whatsapp.com/example",
         chatLabel: "WhatsApp",
+        // A shared RSVP link for the group chat (ADR 0013).
+        rsvpLinkToken: newLinkNonce(),
       })
       .returning(),
   );

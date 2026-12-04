@@ -100,7 +100,7 @@ async function seriesChargeSnapshots(ctx: RunContext) {
 export interface ActivityView {
   id: string;
   at: string;
-  /** "Maya", "Maya via Claude", "Diego (player link)", "ocaptain". */
+  /** "Maya", "Maya via Claude", "Diego (player link)", "Shared RSVP link", "ocaptain". */
   actor: string;
   actorKind: s.ActorKind;
   command: string;
@@ -147,6 +147,8 @@ async function actorLabeler(ctx: RunContext, rows: ActivityRow[]) {
         return `${user} via ${r.clientName ?? "an agent"}`;
       case "player":
         return `${people.find((p) => p.id === r.actorPersonId)?.name ?? "A player"} (player link)`;
+      case "link":
+        return "Shared RSVP link";
       case "system":
         return "ocaptain";
     }
