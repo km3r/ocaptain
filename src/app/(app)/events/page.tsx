@@ -29,10 +29,12 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
   const range = past
     ? { from: toIsoDate(parseIsoDate(today) - 90 * DAY), to: toIsoDate(parseIsoDate(today) - DAY) }
     : { from: today, to: toIsoDate(parseIsoDate(today) + 120 * DAY) };
-  const [events, series] = await Promise.all([
+  const [events, allSeries] = await Promise.all([
     read(ctx, listEvents, { ...range, includeCancelled: true, limit: 200 }),
-    read(ctx, listSeries, {}),
+    read(ctx, listSeries, { includeArchived: true }),
   ]);
+  const series = allSeries.filter((x) => !x.archived);
+  const archived = allSeries.filter((x) => x.archived);
   const ordered = past ? [...events].reverse() : events;
 
   return (
@@ -77,8 +79,29 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
             </ul>
           ) : (
             <p className="px-2 pb-2 text-sm text-muted">
-              No series yet. A series groups a league season or a weekly open gym.
+              {archived.length
+                ? "No active series."
+                : "No series yet. A series groups a league season or a weekly open gym."}
             </p>
+          )}
+          {archived.length > 0 && (
+            <details className="px-2 text-sm">
+              <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-2">
+                Archived ({archived.length})
+              </summary>
+              <ul className="flex flex-col">
+                {archived.map((x) => (
+                  <li key={x.id}>
+                    <Link
+                      href={`/series/${x.id}`}
+                      className="flex min-h-11 items-center underline-offset-4 hover:underline"
+                    >
+                      {x.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </Card>
 

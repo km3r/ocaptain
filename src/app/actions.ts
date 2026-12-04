@@ -12,6 +12,7 @@ import { AccountError, acceptInvite, claimPlayerLink, createCrew, newCrewInput, 
 import {
   addMe,
   archivePerson,
+  archiveSeries,
   cancelEvent,
   createEvent,
   createPerson,
@@ -372,6 +373,16 @@ export async function setRosterAction(_prev: FormState, fd: FormData): Promise<F
     seriesId: str(fd, "seriesId") ?? "",
     add: all(fd, "add").map((person) => ({ person, role })),
     remove: all(fd, "remove"),
+  });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/** Archive or restore a series. Its events stay as they are; the page lists any still scheduled. */
+export async function archiveSeriesAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(fd, archiveSeries, {
+    seriesId: str(fd, "seriesId") ?? "",
+    archived: str(fd, "archived") !== "false",
+    expectedVersion: int(fd, "version"),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }

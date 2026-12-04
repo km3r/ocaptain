@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
+import { archiveSeriesAction, deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { EventCard } from "@/app/_ui/EventCard";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
@@ -53,13 +53,14 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
     (x.rsvpMode ?? crew.rsvpMode) === "players" ? "players answer for themselves" : "organizers record RSVPs",
   ].filter(Boolean);
   const typewriter = supportsSystem(getFormat(x.format as FormatId), "typewriter");
+  const stillScheduled = x.upcoming.filter((e) => e.status === "scheduled").length;
 
   return (
     <CrewScope session={session}>
       <PageHeader
         title={x.name}
         back={{ href: "/events", label: "Events" }}
-        eyebrow={kindLabel(x.kind)}
+        eyebrow={x.archived ? `${kindLabel(x.kind)} · Archived` : kindLabel(x.kind)}
         actions={
           <span className="flex gap-2">
             <Link href={`/series/${x.id}/money`} className={btn.secondary}>
@@ -72,6 +73,14 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
         }
       />
       <div className="flex flex-col gap-4 px-4">
+        {x.archived && (
+          <p role="status" className="rounded-2xl border border-line-strong bg-ground px-4 py-3 text-sm text-ink-2">
+            <span className="font-semibold text-ink">Archived.</span> It’s hidden from the series list and its RSVP link
+            is off.
+            {stillScheduled > 0 &&
+              ` ${stillScheduled} upcoming ${stillScheduled === 1 ? "event is" : "events are"} still scheduled; cancel any that won’t happen.`}
+          </p>
+        )}
         <p className="px-1 text-sm text-ink-2">
           {rules.join(" · ")}
           {x.chat && (
@@ -228,6 +237,20 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
             <Empty>No upcoming events.</Empty>
           )}
         </div>
+
+        <ActionForm action={archiveSeriesAction} className="px-1">
+          <input type="hidden" name="seriesId" value={x.id} />
+          <input type="hidden" name="version" value={x.version} />
+          <input type="hidden" name="archived" value={x.archived ? "false" : "true"} />
+          <SubmitButton className={x.archived ? btn.secondary : btn.warn}>
+            {x.archived ? "Restore series" : "Archive series"}
+          </SubmitButton>
+          <p className="text-xs text-muted">
+            {x.archived
+              ? "Restoring brings it back to the series list and turns its RSVP link back on."
+              : "Archiving hides it from the series list and turns off its RSVP link. Events, RSVPs, lineups and money stay; upcoming events aren’t cancelled."}
+          </p>
+        </ActionForm>
       </div>
     </CrewScope>
   );
