@@ -15,7 +15,16 @@ import {
   type ExecuteResult,
 } from "@/core/commands";
 import type { InputOf, OutputOf } from "@/core/commands/execute";
-import { requireCrew } from "./session";
+import { actingCrew } from "./session";
+
+/** Why a write was refused before it ran: the page's crew isn't this account's anymore. */
+const NOT_YOUR_CREW: CommandFailure = {
+  ok: false,
+  error: {
+    code: "forbidden",
+    message: "You're not a captain of that crew anymore. Reload to see your crews.",
+  },
+};
 
 export async function read<C extends AnyCommand>(ctx: CommandContext, cmd: C, input: InputOf<C>): Promise<OutputOf<C>> {
   const r = await execute(ctx, cmd, input);
@@ -24,12 +33,20 @@ export async function read<C extends AnyCommand>(ctx: CommandContext, cmd: C, in
   throw new Error(r.ok ? `${cmd.name} returned a preview` : r.error.message);
 }
 
+/**
+ * Run a command for a server action, in the crew of the page it came from:
+ * pass the action's FormData (or the crew id a client component was given).
+ * See actingCrew in src/lib/session.ts.
+ */
 export async function write<C extends AnyCommand>(
+  from: FormData | string | undefined,
   cmd: C,
   input: InputOf<C>,
   opts?: ExecuteOptions,
 ): Promise<ExecuteResult<OutputOf<C>>> {
-  const { ctx } = await requireCrew();
+  const session = await actingCrew(from);
+  if (!session) return NOT_YOUR_CREW;
+  const { ctx } = session;
   const r = await execute(ctx, cmd, input, opts);
   if (r.ok && r.status === "done") revalidatePath("/", "layout");
   return r;

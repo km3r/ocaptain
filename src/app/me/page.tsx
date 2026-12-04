@@ -6,7 +6,7 @@ import { myCalendarAction, myRsvpAction, signOutAction, unlinkMeAction } from "@
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
 import { PlayerGames } from "@/app/_ui/PlayerGames";
 import { btn, Skeleton } from "@/app/_ui/ui";
-import { listMemberships } from "@/core/account";
+import { labelCrews, listMemberships } from "@/core/account";
 import { getPlayerView } from "@/core/commands";
 import { db } from "@/db/client";
 import { read } from "@/lib/run";
@@ -32,6 +32,11 @@ async function MyGamesContent() {
   await connection(); // Personal and time-dependent.
   const user = await requireUser();
   const [players, memberships] = await Promise.all([myPlayers(user.id), listMemberships(db(), user.id)]);
+  const labels = await labelCrews(
+    db(),
+    user.id,
+    players.map((p) => ({ crewId: p.crewId, name: p.crewName })),
+  );
   const first = user.name.split(/\s+/)[0] || user.name;
   return (
     <>
@@ -48,7 +53,14 @@ async function MyGamesContent() {
       </header>
 
       {players.length ? (
-        players.map((p) => <CrewGames key={p.personId} personId={p.personId} several={players.length > 1} />)
+        players.map((p) => (
+          <CrewGames
+            key={p.personId}
+            personId={p.personId}
+            crewLabel={labels.get(p.crewId) ?? p.crewName}
+            several={players.length > 1}
+          />
+        ))
       ) : (
         <section className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
           <p>You’re not on a crew’s list yet.</p>
@@ -69,13 +81,22 @@ async function MyGamesContent() {
   );
 }
 
-async function CrewGames({ personId, several }: { personId: string; several: boolean }) {
+async function CrewGames({
+  personId,
+  crewLabel,
+  several,
+}: {
+  personId: string;
+  /** The crew's name, plus whose it is when two of this account's crews share it. */
+  crewLabel: string;
+  several: boolean;
+}) {
   const { ctx, player } = await requirePlayer(personId);
   const v = await read(ctx, getPlayerView, { days: 14 });
   return (
-    <section aria-label={v.crewName} className="flex flex-col gap-3.5">
-      {several && <h2 className="font-display mt-2 text-xl font-semibold">{v.crewName}</h2>}
-      {!several && <span className="-mb-2 text-[13px] font-semibold text-ink-2">{v.crewName}</span>}
+    <section aria-label={crewLabel} className="flex flex-col gap-3.5">
+      {several && <h2 className="font-display mt-2 text-xl font-semibold">{crewLabel}</h2>}
+      {!several && <span className="-mb-2 text-[13px] font-semibold text-ink-2">{crewLabel}</span>}
       <PlayerGames v={v} rsvp={{ action: myRsvpAction, hidden: { personId } }} />
       <CalendarSubscribe feed={v.calendarFeed ?? null} action={myCalendarAction} hidden={{ personId }} />
       <details className="text-sm text-ink-2">

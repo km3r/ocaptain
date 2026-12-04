@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { deleteLineupAction, makePrimaryLineupAction, newLineupAction, saveLineupTemplateAction } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { TemplatePicker } from "@/app/_ui/TemplatePicker";
 import { btn, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { getEvent, getLineup, getSeries } from "@/core/commands";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 import { LineupBuilder, type BuilderPerson } from "./LineupBuilder";
 
 export const metadata: Metadata = { title: "Lineup" };
@@ -22,7 +23,8 @@ export default function LineupPage({ params }: PageProps<"/events/[id]/lineups/[
 
 async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupId]">, "params">) {
   const { id, lineupId } = await params;
-  const { ctx } = await requireCrew();
+  const session = await requireCrewAt({ event: id }, `/events/${id}/lineups/${lineupId}`);
+  const { ctx } = session;
   const [e, l] = await Promise.all([read(ctx, getEvent, { eventId: id }), read(ctx, getLineup, { lineupId })]);
   if (l.eventId !== e.id) notFound();
   const series = e.series ? await read(ctx, getSeries, { seriesId: e.series.id }) : null;
@@ -39,7 +41,7 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
       people.push({ id: s.person.id, name: s.person.name, positions: [], status: null });
 
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader
         back={{ href: `/events/${e.id}`, label: e.title }}
         title="Lineups"
@@ -54,6 +56,7 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
       />
       <LineupBuilder
         key={`${l.id}:${l.version}`}
+        crewId={session.crew.crewId}
         eventId={e.id}
         eventTitle={e.title}
         format={l.format}
@@ -101,6 +104,6 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
         </form>
         <p className="text-center text-xs text-muted">Deleting can be undone from Settings → Activity.</p>
       </div>
-    </>
+    </CrewScope>
   );
 }

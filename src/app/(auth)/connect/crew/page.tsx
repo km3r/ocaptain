@@ -49,7 +49,7 @@ async function Crews({ searchParams }: Pick<PageProps<"/connect/crew">, "searchP
             >
               <input type="radio" name="crewId" value={c.crewId} defaultChecked={i === 0} className="accent-accent" />
               <span className="flex flex-col">
-                <span className="font-semibold">{c.name}</span>
+                <span className="font-semibold">{c.label}</span>
                 <span className="text-[13px] text-muted">{c.timezone.replaceAll("_", " ")}</span>
               </span>
             </label>

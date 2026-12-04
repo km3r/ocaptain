@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { EventCard } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import {
@@ -19,7 +20,7 @@ import {
 import { getCrew, getSeries, listPeople } from "@/core/commands";
 import { FORMATS, getFormat, supportsSystem, type FormatId } from "@/domain/formats";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Series" };
 
@@ -33,7 +34,8 @@ export default function SeriesPage({ params }: PageProps<"/series/[id]">) {
 
 async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params">) {
   const { id } = await params;
-  const { ctx } = await requireCrew();
+  const session = await requireCrewAt({ series: id }, `/series/${id}`);
+  const { ctx } = session;
   const [x, people, crew] = await Promise.all([
     read(ctx, getSeries, { seriesId: id }),
     read(ctx, listPeople, {}),
@@ -51,7 +53,7 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
   const typewriter = supportsSystem(getFormat(x.format as FormatId), "typewriter");
 
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader
         title={x.name}
         back={{ href: "/events", label: "Events" }}
@@ -220,6 +222,6 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
           )}
         </div>
       </div>
-    </>
+    </CrewScope>
   );
 }

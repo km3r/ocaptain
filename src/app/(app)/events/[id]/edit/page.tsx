@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { updateEventAction } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { CancelEvent } from "@/app/_ui/CancelEvent";
 import { EventFields } from "@/app/_ui/EventFields";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { getEvent, listVenues } from "@/core/commands";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Edit event" };
 
@@ -21,10 +22,11 @@ export default function EditEvent({ params }: PageProps<"/events/[id]/edit">) {
 
 async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">, "params">) {
   const { id } = await params;
-  const { ctx, crew } = await requireCrew();
+  const session = await requireCrewAt({ event: id }, `/events/${id}/edit`);
+  const { ctx, crew } = session;
   const [e, venues] = await Promise.all([read(ctx, getEvent, { eventId: id }), read(ctx, listVenues, {})]);
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader title={`Edit ${e.title}`} back={{ href: `/events/${e.id}`, label: e.title }} />
       <div className="flex flex-col gap-6 px-5">
         <ActionForm action={updateEventAction}>
@@ -44,6 +46,6 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
           </Card>
         )}
       </div>
-    </>
+    </CrewScope>
   );
 }

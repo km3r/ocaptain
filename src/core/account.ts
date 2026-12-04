@@ -5,7 +5,7 @@
  * commands. The joining and claiming accounts aren't acting in the crew yet,
  * so these write their own activity rows.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import * as s from "@/db/schema";
@@ -41,6 +41,79 @@ export interface Membership {
   /** ISO 4217, e.g. "USD". */
   currency: string;
   role: "owner" | "organizer";
+  /** The owner's account name, to tell crews apart; null if the crew has no owner account. */
+  ownerName: string | null;
+  /** What to call the crew in a list of this account's crews: its name, plus whose it is when names repeat. */
+  label: string;
+}
+
+export interface NamedCrew {
+  crewId: string;
+  name: string;
+  ownerName: string | null;
+  /** This account owns it. */
+  mine?: boolean;
+}
+
+/**
+ * Labels for crews shown side by side (a crew switcher, a picker). Two crews
+ * can share a name (a captain co-captains another crew called the same), so
+ * a repeated name gets whose crew it is, and a number if that still repeats.
+ */
+export function crewLabels(crews: readonly NamedCrew[]): Map<string, string> {
+  const key = (s: string) => s.trim().toLocaleLowerCase();
+  const count = (keys: string[]) => keys.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>());
+  const byName = count(crews.map((c) => key(c.name)));
+  const first = crews.map((c) => {
+    if ((byName.get(key(c.name)) ?? 0) < 2) return c.name;
+    const whose = c.mine ? "yours" : c.ownerName ? `${c.ownerName}’s` : null;
+    return whose ? `${c.name} (${whose})` : c.name;
+  });
+  const byLabel = count(first.map(key));
+  const seen = new Map<string, number>();
+  const out = new Map<string, string>();
+  crews.forEach((c, i) => {
+    const label = first[i] ?? c.name;
+    const k = key(label);
+    if ((byLabel.get(k) ?? 0) < 2) return out.set(c.crewId, label);
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    out.set(c.crewId, `${label} · ${n}`);
+  });
+  return out;
+}
+
+/** crewLabels for any crews an account sees (e.g. the ones it plays in), looking up whose each is. */
+export async function labelCrews(
+  db: Queryable,
+  userId: string,
+  crews: readonly { crewId: string; name: string }[],
+): Promise<Map<string, string>> {
+  const ids = crews.map((c) => c.crewId);
+  if (new Set(crews.map((c) => c.name.trim().toLocaleLowerCase())).size === crews.length)
+    return new Map(crews.map((c) => [c.crewId, c.name]));
+  const [owners, mine] = await Promise.all([
+    ownerNames(db, ids),
+    db
+      .select({ crewId: s.crewMembers.crewId })
+      .from(s.crewMembers)
+      .where(
+        and(eq(s.crewMembers.userId, userId), eq(s.crewMembers.role, "owner"), inArray(s.crewMembers.crewId, ids)),
+      ),
+  ]);
+  const owned = new Set(mine.map((r) => r.crewId));
+  return crewLabels(crews.map((c) => ({ ...c, ownerName: owners.get(c.crewId) ?? null, mine: owned.has(c.crewId) })));
+}
+
+/** Owner account names by crew. */
+async function ownerNames(db: Queryable, crewIds: string[]): Promise<Map<string, string>> {
+  if (!crewIds.length) return new Map();
+  const rows = await db
+    .select({ crewId: s.crewMembers.crewId, name: s.user.name })
+    .from(s.crewMembers)
+    .innerJoin(s.user, eq(s.user.id, s.crewMembers.userId))
+    .where(and(inArray(s.crewMembers.crewId, crewIds), eq(s.crewMembers.role, "owner")));
+  return new Map(rows.map((r) => [r.crewId, r.name]));
 }
 
 export async function createCrew(db: Db, userId: string, input: z.input<typeof newCrewInput>): Promise<Membership> {
@@ -49,15 +122,26 @@ export async function createCrew(db: Db, userId: string, input: z.input<typeof n
     const [crew] = await tx.insert(s.crews).values({ name, timezone }).returning();
     if (!crew) throw new Error("insert returned no row");
     await tx.insert(s.crewMembers).values({ crewId: crew.id, userId, role: "owner" });
-    if (addMe) {
-      const [u] = await tx.select({ name: s.user.name }).from(s.user).where(eq(s.user.id, userId));
-      if (u) await tx.insert(s.people).values({ crewId: crew.id, name: u.name, userId });
-    }
-    return { crewId: crew.id, name: crew.name, timezone: crew.timezone, currency: crew.currency, role: "owner" };
+    const [u] = await tx.select({ name: s.user.name }).from(s.user).where(eq(s.user.id, userId));
+    if (addMe && u) await tx.insert(s.people).values({ crewId: crew.id, name: u.name, userId });
+    return {
+      crewId: crew.id,
+      name: crew.name,
+      timezone: crew.timezone,
+      currency: crew.currency,
+      role: "owner",
+      ownerName: u?.name ?? null,
+      label: crew.name,
+    };
   });
 }
 
-export async function listMemberships(db: Db, userId: string): Promise<Membership[]> {
+/**
+ * The crews this account organizes, by name. Ties (two crews with one name)
+ * keep a fixed order, oldest membership first, so the default crew when none
+ * is chosen never flips between requests.
+ */
+export async function listMemberships(db: Queryable, userId: string): Promise<Membership[]> {
   const rows = await db
     .select({
       crewId: s.crews.id,
@@ -69,8 +153,39 @@ export async function listMemberships(db: Db, userId: string): Promise<Membershi
     .from(s.crewMembers)
     .innerJoin(s.crews, eq(s.crews.id, s.crewMembers.crewId))
     .where(eq(s.crewMembers.userId, userId))
-    .orderBy(asc(s.crews.name));
-  return rows;
+    .orderBy(asc(s.crews.name), asc(s.crewMembers.createdAt), asc(s.crews.id));
+  const owners = await ownerNames(
+    db,
+    rows.map((r) => r.crewId),
+  );
+  const named = rows.map((r) => ({ ...r, ownerName: owners.get(r.crewId) ?? null }));
+  const labels = crewLabels(named.map((r) => ({ ...r, mine: r.role === "owner" })));
+  return named.map((r) => ({ ...r, label: labels.get(r.crewId) ?? r.name }));
+}
+
+/**
+ * Which of this account's crews holds an event, series or person: lets a
+ * link to a record in another of their crews open in that crew instead of
+ * "not here". Null when none of their crews has it.
+ */
+export async function crewHolding(
+  db: Queryable,
+  userId: string,
+  ref: { event: string } | { series: string } | { person: string },
+): Promise<string | null> {
+  const [table, id] =
+    "event" in ref
+      ? ([s.events, ref.event] as const)
+      : "series" in ref
+        ? ([s.series, ref.series] as const)
+        : ([s.people, ref.person] as const);
+  const [row] = await db
+    .select({ crewId: table.crewId })
+    .from(table)
+    .innerJoin(s.crewMembers, and(eq(s.crewMembers.crewId, table.crewId), eq(s.crewMembers.userId, userId)))
+    .where(eq(table.id, id))
+    .limit(1);
+  return row?.crewId ?? null;
 }
 
 async function log(
