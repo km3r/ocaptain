@@ -56,7 +56,7 @@ Crew ──< Person ──< PersonPosition
   - Pickup events can live without a series (ad-hoc).
 - **Event**: one occurrence. Start/end, venue, opponent/court (league), notes, **chat link override**, capacity, RSVP deadline, status (`scheduled | cancelled`). Inherits format, chat and venue from its series.
 - **Rsvp**: (event, person) → `in | maybe | out | invited | waitlist`, plus a note ("late, 7:30"), who set it (organizer/self) and when.
-- **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to events.
+- **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to any event in that series as a new option (people since archived are left out).
 - **LineupSlot**: (lineup, slot key, person). Slot keys come from the format (e.g. `S`, `OH1`, `MB2`, `L`, `BENCH*`). Order matters for rotation.
 - **Charge**: money attached to an event _or_ a series. Total amount, label ("court rental", "league fee"), split rule, who collects (a person), status `draft | final`.
 - **ChargeShare**: (charge, person) → amount owed (cents), `paid_at`, method note, `marked_by` (audit and undo). Shares are **materialised**, so changing the attendee list prompts "re-split?" instead of silently changing what people owe.
@@ -142,6 +142,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /p/[token]/account      Keep this player link on an account (optional)
 /me                     My games: the player view for each crew the account plays in
 /join/[token]           Co-captain invite: sign in or up, then join
+/cal/[token]/games.ics  Read-only calendar feed for one person (subscribe from /me or a player link)
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
@@ -178,11 +179,11 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 - **M0** ✅ Scaffold, CI, schema, seed data, domain logic + tests.
 - **M1** ✅ Command layer + activity log, auth ([ADR 0006](decisions/0006-auth-better-auth.md)), People, Series, Events, organizer RSVPs, Home with coverage.
 - **M1.5** ✅ MCP server (`/mcp`) over the M1 commands, OAuth for agents, `get_attention`, Agents settings page. _Agents can run the crew from here on._
-- **M2** ✅ Lineups (builder, options, warnings, suggestions). Series lineup templates are deferred (TECH_DEBT).
+- **M2** ✅ Lineups (builder, options, warnings, suggestions). Series lineup templates followed after M6.
 - **M3** ✅ Charges & paid tracking, Money page, copy-to-chat ([ADR 0003](decisions/0003-money-shares.md) addendum: re-split policy).
 - **M4** ✅ Player links (optional self-RSVP, waitlist, calendar), crew and series settings, RSVP mode and deadline on events ([ADR 0008](decisions/0008-player-links.md)).
 - **M5** ✅ Deploy: start-up env checks, migrations as a deploy step, rate limits, password reset and change, security headers, daily housekeeping, installable PWA with an offline page ([ADR 0009](decisions/0009-hosting-and-hardening.md), [DEPLOY.md](DEPLOY.md)). CI deploys from GitHub ([ADR 0010](decisions/0010-deploy-from-ci.md)). Live since 2026-12-03.
-- **M6** ✅ Captains on their own list (`add_me`), co-captains by invite link, optional player accounts (`/me`) ([ADR 0011](decisions/0011-captains-and-player-accounts.md)).
+- **M6** ✅ Captains on their own list (`add_me`), co-captains by invite link, optional player accounts (`/me`) ([ADR 0011](decisions/0011-captains-and-player-accounts.md)). Then: ownership transfer, read-only calendar feeds, edit conflicts on people and series, series lineup templates, unpaid season fees in Needs attention, and Playwright end-to-end tests gating deploys.
 - Each milestone ships its commands to **both** the UI and MCP (parity test, §11.7).
 
 ## 11. Agent interface: run ocaptain from Claude Duet (or any MCP client)
@@ -229,7 +230,7 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 
 **Added in M4**: `get_crew` and `get_player_view` (read); `update_crew` (`admin`: name, default RSVP mode); `update_series` (`schedule`: name, chat link, RSVP mode, single-middle rule); `get_player_link` (read, needs `admin`), `issue_player_link` (create or rotate) and `revoke_player_link` (consequential, `admin`). `set_my_rsvp` exists for player links only and is not an agent tool: agents use `set_rsvps` ([ADR 0008](decisions/0008-player-links.md)).
 
-**Added in M6** ([ADR 0011](decisions/0011-captains-and-player-accounts.md)): `add_me` (`schedule`: put the organizer the agent acts for on the people list, or mark an existing person as them); `unlink_account` (`admin`); `invite_co_captain` (consequential, `admin`: returns a one-time `/join/` link once, never logged) and `revoke_co_captain_invite` (`admin`); `remove_co_captain` (consequential, `admin`: only the owner removes others, anyone can leave). `get_crew` now gives organizer ids, open invites (admin) and `you` (your role and person). People show `hasAccount` and `isYou`, never which account.
+**Added in M6** ([ADR 0011](decisions/0011-captains-and-player-accounts.md)): `add_me` (`schedule`: put the organizer the agent acts for on the people list, or mark an existing person as them); `unlink_account` (`admin`); `invite_co_captain` (consequential, `admin`: returns a one-time `/join/` link once, never logged) and `revoke_co_captain_invite` (`admin`); `remove_co_captain` (consequential, `admin`: only the owner removes others, anyone can leave). `get_crew` now gives organizer ids, open invites (admin) and `you` (your role and person). People show `hasAccount` and `isYou`, never which account. Then: `transfer_ownership` (consequential, `admin`, owner only); `save_lineup_template`, `apply_lineup_template` and `delete_lineup_template` (`lineup`; `get_series` lists `lineupTemplates`); `expectedVersion` on `update_person` and `update_series`. `set_my_calendar_feed` is player-only (a link or an account), like `set_my_rsvp`. `get_attention` items for season fees have `eventId: null` and a `seriesId`.
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

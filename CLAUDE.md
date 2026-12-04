@@ -9,6 +9,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - `npm run dev`: app at http://localhost:3000
 - `npm run check`: typecheck, lint, tests. **Run before every commit.**
 - `npm run test` / `npm run test:watch`: Vitest
+- `npm run e2e`: Playwright end-to-end tests (`e2e/`). Builds into `.next-e2e` and serves a fresh demo crew on :3100 (`scripts/e2e-server.mts`), so it runs next to `next dev`. `E2E_SKIP_BUILD=1` reuses the last build. CI runs it before deploying. Next keeps the previous page in the DOM, hidden, after a client-side navigation: open pages with `page.goto` when labels repeat.
 - `npm run db:generate`: new migration after editing `src/db/schema.ts` (commit the SQL)
 - `npm run db:migrate`: apply migrations to `DATABASE_URL` (a deploy step; never at request time)
 - `npm run db:prune`: housekeeping (stale OAuth clients, expired sessions), same as `/api/maintenance`

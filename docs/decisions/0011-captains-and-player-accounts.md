@@ -43,4 +43,16 @@ Constraints: player accounts must stay optional (DESIGN §2, every screen works 
 - New public paths `/join/<token>` and `/p/<token>/account`: rate-limited per IP and per account, and kept out of Referer headers and search engines like `/p`.
 - Agents can invite co-captains only with the `admin` scope and a confirm token, and get the link back once to send.
 - No players-only sign-up: an account becomes a player only by claiming a link, or by a captain adding themselves. A "request to join" flow can come later.
-- Calendar export stays on the player link (calendar apps can't send a session cookie); `/me` has none yet (TECH_DEBT).
+- Calendar subscriptions: see the addendum.
+
+## Addendum (2026-12-03): handing over, calendar feeds
+
+**The owner can step down.** `transfer_ownership` (consequential, `admin`, owner only) makes a co-captain the owner and the old owner a co-captain, who can then leave. It's one-sided: the new owner is already trusted with everything but removing co-captains, and only they can hand it back.
+
+**Calendar feeds are their own read-only link.** Calendar apps store a subscribed URL and fetch it for years, and subscribing to a player link put an RSVP-capable credential in them. So each person can make a separate feed URL (`/cal/<token>/games.ics`), from `/me` or their player link:
+
+- Same `nonce.HMAC` scheme as player links (`people.calendar_token` holds the nonce), signed for a different purpose, so neither token works as the other.
+- It serves the player view's next 60 days and nothing else (`read` only).
+- Reset replaces it; archiving the person turns it off. Organizers and agents never see it, and it's never written to the activity log.
+- `set_my_calendar_feed` is player-only, like `set_my_rsvp`.
+- The old `/p/<token>/calendar.ics` keeps working for calendars already subscribed to it.
