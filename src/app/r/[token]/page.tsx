@@ -8,7 +8,7 @@ import { getRsvpLinkView } from "@/core/commands";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, picked } from "@/lib/rsvp-link";
 import { read } from "@/lib/run";
-import { forgetNameAction, joinAction, linkRsvpAction, pickNameAction } from "../actions";
+import { joinAction, linkRsvpAction, pickNameAction } from "../actions";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export const metadata: Metadata = {
@@ -51,6 +51,8 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
   const v = await read(session.ctx, getRsvpLinkView, personId ? { person: personId } : {});
   const series = v.link.kind === "series";
 
+  const rsvp = v.me ? { action: linkRsvpAction, hidden: { token, personId: v.me.id } } : null;
+
   return (
     <>
       <header className="flex flex-col gap-1">
@@ -58,33 +60,54 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
         <h1 className="font-display text-[30px] leading-tight font-bold tracking-tight">{v.link.title}</h1>
         <p className="text-sm text-ink-2">
           {series ? "Every upcoming game in this series. " : ""}
-          {v.me ? `Hey ${v.me.greeting}, tap In, Maybe or Can’t.` : "Pick your name, then tap In, Maybe or Can’t."}
+          {!v.open
+            ? "Here’s who’s in."
+            : v.me
+              ? `Hey ${v.me.greeting}, tap In, Maybe or Can’t.`
+              : "Pick your name, or add it, then tap In, Maybe or Can’t."}
         </p>
       </header>
 
-      {v.me ? (
-        <form
-          action={forgetNameAction}
-          className="flex min-h-11 items-center justify-between gap-2 rounded-2xl border border-line bg-surface px-4 py-2 text-sm"
+      {!v.open ? (
+        v.events.length > 0 && (
+          <p className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink-2">
+            Nobody can answer on this link right now: your organizer records RSVPs here, or they’ve closed. Say so in
+            the chat if your plans change.
+          </p>
+        )
+      ) : v.me ? (
+        <section
+          aria-label="Who’s answering"
+          className="flex flex-col rounded-2xl border border-line bg-surface px-4 py-1.5 text-sm"
         >
-          <input type="hidden" name="token" value={token} />
-          <span>
-            Answering as <strong>{v.me.name}</strong>
-          </span>
-          <button className={btn.quiet}>Not you?</button>
-        </form>
+          <p className="flex min-h-11 items-center">
+            <span>
+              Answering as <strong>{v.me.name}</strong>
+            </span>
+          </p>
+          <details className="border-t border-line">
+            <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-accent">
+              Not {v.me.greeting}? Switch or add your name
+            </summary>
+            <div className="pb-3">
+              <NameChooser token={token} people={v.people} />
+            </div>
+          </details>
+        </section>
       ) : (
-        <PickName token={token} people={v.people} open={v.open} />
+        <section
+          aria-labelledby="who"
+          className="flex flex-col gap-3 rounded-2xl border border-line bg-surface px-4 py-3.5"
+        >
+          <h2 id="who" className="font-display text-lg font-bold">
+            Who are you?
+          </h2>
+          <NameChooser token={token} people={v.people} />
+        </section>
       )}
 
       {v.events.length ? (
-        v.events.map((e) => (
-          <EventCard
-            key={e.id}
-            e={e}
-            rsvp={v.me ? { action: linkRsvpAction, hidden: { token, personId: v.me.id } } : null}
-          />
-        ))
+        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} />)
       ) : (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
           No upcoming games here yet. Check back later.
@@ -98,15 +121,10 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
   );
 }
 
-function PickName({ token, people, open }: { token: string; people: { id: string; name: string }[]; open: boolean }) {
+/** The names to pick from, and a box to add yours (shown, not tucked away: it's how newcomers get in). */
+function NameChooser({ token, people }: { token: string; people: { id: string; name: string }[] }) {
   return (
-    <section
-      aria-labelledby="who"
-      className="flex flex-col gap-3 rounded-2xl border border-line bg-surface px-4 py-3.5"
-    >
-      <h2 id="who" className="font-display text-lg font-bold">
-        Who are you?
-      </h2>
+    <div className="flex flex-col gap-3">
       {people.length > 0 && (
         <ActionForm action={pickNameAction}>
           <input type="hidden" name="token" value={token} />
@@ -125,20 +143,16 @@ function PickName({ token, people, open }: { token: string; people: { id: string
           </div>
         </ActionForm>
       )}
-      {open && (
-        <details className="border-t border-line pt-1" open={people.length === 0}>
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-ink-2">
-            Not on the list? Add your name
-          </summary>
-          <ActionForm action={joinAction} resetOnOk>
-            <input type="hidden" name="token" value={token} />
-            <Field label="Your name" hint="First name and last initial, so the organizer knows who you are.">
-              <input name="name" required minLength={2} maxLength={60} autoComplete="name" className={inputClass} />
-            </Field>
-            <SubmitButton className={btn.secondary}>Add me</SubmitButton>
-          </ActionForm>
-        </details>
-      )}
-    </section>
+      <ActionForm action={joinAction} resetOnOk className="border-t border-line pt-3">
+        <input type="hidden" name="token" value={token} />
+        <Field
+          label={people.length ? "Not on the list? Add your name" : "Your name"}
+          hint="First name and last initial, so the organizer knows who you are."
+        >
+          <input name="name" required minLength={2} maxLength={60} autoComplete="name" className={inputClass} />
+        </Field>
+        <SubmitButton className={btn.secondary}>Add me</SubmitButton>
+      </ActionForm>
+    </div>
   );
 }

@@ -11,7 +11,7 @@ import { rsvpLinkPath } from "@/core/player-links";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import { str, strOrNull, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
-import { DEAD_RSVP_LINK, forgetPick, linkSession, rememberPick } from "@/lib/rsvp-link";
+import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
 import { failMessage } from "@/lib/run";
 
 /** Pick a name from the list: remembered on this device for this link. */
@@ -27,12 +27,6 @@ export async function pickNameAction(_prev: FormState, fd: FormData): Promise<Fo
   await rememberPick(token, r.result.me.id);
   revalidatePath(rsvpLinkPath(token));
   return null;
-}
-
-export async function forgetNameAction(fd: FormData): Promise<void> {
-  const token = str(fd, "token") ?? "";
-  await forgetPick(token);
-  revalidatePath(rsvpLinkPath(token));
 }
 
 /** "Not on the list?": add a name (or find the person who has it) and pick it. */
