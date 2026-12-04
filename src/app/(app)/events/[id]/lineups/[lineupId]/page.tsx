@@ -23,7 +23,7 @@ export default function LineupPage({ params }: PageProps<"/events/[id]/lineups/[
 
 async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupId]">, "params">) {
   const { id, lineupId } = await params;
-  const session = await requireCrewAt({ event: id }, `/events/${id}/lineups/${lineupId}`);
+  const session = await requireCrewAt({ event: id });
   const { ctx } = session;
   const [e, l] = await Promise.all([read(ctx, getEvent, { eventId: id }), read(ctx, getLineup, { lineupId })]);
   if (l.eventId !== e.id) notFound();

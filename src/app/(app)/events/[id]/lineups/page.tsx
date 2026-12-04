@@ -22,7 +22,7 @@ export default function Lineups({ params }: PageProps<"/events/[id]/lineups">) {
 
 async function LineupsContent({ params }: Pick<PageProps<"/events/[id]/lineups">, "params">) {
   const { id } = await params;
-  const session = await requireCrewAt({ event: id }, `/events/${id}/lineups`);
+  const session = await requireCrewAt({ event: id });
   const { ctx } = session;
   const e = await read(ctx, getEvent, { eventId: id });
   const open = e.lineups.find((l) => l.isPrimary) ?? e.lineups[0];

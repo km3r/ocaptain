@@ -34,7 +34,7 @@ export default function SeriesPage({ params }: PageProps<"/series/[id]">) {
 
 async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params">) {
   const { id } = await params;
-  const session = await requireCrewAt({ series: id }, `/series/${id}`);
+  const session = await requireCrewAt({ series: id });
   const { ctx } = session;
   const [x, people, crew] = await Promise.all([
     read(ctx, getSeries, { seriesId: id }),

@@ -9,7 +9,7 @@ import { Field, inputClass, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { listSeries, listVenues } from "@/core/commands";
 import { SERIES_KINDS } from "@/db/schema";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrew, requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "New event" };
 
@@ -25,9 +25,11 @@ export default function NewEvent({ searchParams }: PageProps<"/events/new">) {
 }
 
 async function NewEventForm({ searchParams }: Pick<PageProps<"/events/new">, "searchParams">) {
-  const session = await requireCrew();
-  const { ctx, crew } = session;
   const preselect = (await searchParams).series;
+  // "Add event" on a series page: the series' crew, which may not be the current one.
+  const session =
+    typeof preselect === "string" && preselect ? await requireCrewAt({ series: preselect }) : await requireCrew();
+  const { ctx, crew } = session;
   const [series, venues] = await Promise.all([read(ctx, listSeries, {}), read(ctx, listVenues, {})]);
   return (
     <CrewScope session={session} tag="below">

@@ -21,7 +21,7 @@ export default function SeriesMoney({ params }: PageProps<"/series/[id]/money">)
 
 async function Content({ params }: Pick<PageProps<"/series/[id]/money">, "params">) {
   const { id } = await params;
-  const session = await requireCrewAt({ series: id }, `/series/${id}/money`);
+  const session = await requireCrewAt({ series: id });
   const { ctx, crew } = session;
   const [ser, charges, people] = await Promise.all([
     read(ctx, getSeries, { seriesId: id }),

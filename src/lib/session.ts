@@ -19,7 +19,9 @@ import { crewStamp } from "./forms";
 export const CREW_COOKIE = COOKIES.crew;
 
 /**
- * Remember which crew to open. Server functions and route handlers only
+ * Remember which crew to open. Only the crew switcher, starting a crew and
+ * joining one call this (ADR 0012): opening a record or saving a form in
+ * another crew never changes the current crew. Server functions only
  * (cookies can't be set while rendering). Kept for 400 days (the most
  * browsers allow) so a closed browser doesn't fall back to the first crew.
  */
@@ -31,11 +33,6 @@ export async function rememberCrew(crewId: string) {
     path: "/",
     maxAge: 400 * 86_400,
   });
-}
-
-/** Where to send someone to switch crews and land on `next` (src/app/switch-crew/route.ts). */
-export function switchCrewHref(crewId: string, next: string) {
-  return `/switch-crew?${new URLSearchParams({ to: crewId, next })}`;
 }
 
 export interface SessionUser {
@@ -85,38 +82,38 @@ function sessionFor(user: SessionUser, crew: Membership, memberships: Membership
 }
 
 /**
- * requireCrew for a page about one record (`path` is the page's own path).
- * A captain of several crews can follow a link to a record in another of
- * them (shared by a co-captain, from history, from another tab): switch to
- * that crew and come back, instead of "not here".
+ * requireCrew for a page about one record: the session of the crew that
+ * holds it. A captain of several crews reaches records of a crew other than
+ * the current one through Back, history, another tab or a co-captain's link;
+ * the page shows the record in its own crew (CrewScope names it, and its
+ * forms act there) without switching, so Home, Events, People and Money
+ * keep showing the crew the captain chose. A record in none of their crews
+ * gets the current crew, whose commands answer not_found.
  */
 export async function requireCrewAt(
   ref: { event: string } | { series: string } | { person: string },
-  path: string,
 ): Promise<CrewSession> {
   const session = await requireCrew();
   if (session.memberships.length < 2) return session;
   const holder = await crewHolding(db(), session.user.id, ref);
-  if (holder && holder !== session.crew.crewId) redirect(switchCrewHref(holder, path));
-  return session;
+  const crew = holder === session.crew.crewId ? undefined : session.memberships.find((m) => m.crewId === holder);
+  return crew ? sessionFor(session.user, crew, session.memberships) : session;
 }
 
 /**
  * The crew a server action acts in: the one the submitting page showed (its
- * crew stamp, CrewScope), so a page left open in another tab, or reached
- * with Back after a switch, writes where it says and never into the crew
- * chosen since. Acting in it makes it the current crew again. Without a
- * stamp (no JavaScript), the current crew. Null when the stamp names a crew
- * this account no longer organizes: act nowhere.
+ * crew stamp, CrewScope), so a record of another crew, a page left open in
+ * another tab, or one reached with Back after a switch, writes where it says
+ * and never into the crew chosen since. It doesn't change the current crew.
+ * Without a stamp (no JavaScript), the current crew. Null when the stamp
+ * names a crew this account no longer organizes: act nowhere.
  */
 export async function actingCrew(from: FormData | string | undefined): Promise<CrewSession | null> {
   const stamp = typeof from === "string" ? from : from ? crewStamp(from) : undefined;
   const current = await requireCrew();
   if (!stamp || stamp === current.crew.crewId) return current;
   const crew = current.memberships.find((m) => m.crewId === stamp);
-  if (!crew) return null;
-  await rememberCrew(crew.crewId);
-  return sessionFor(current.user, crew, current.memberships);
+  return crew ? sessionFor(current.user, crew, current.memberships) : null;
 }
 
 /** The people this account is, one per crew (ADR 0011). */

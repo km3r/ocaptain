@@ -23,7 +23,7 @@ export default function EditEvent({ params }: PageProps<"/events/[id]/edit">) {
 
 async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">, "params">) {
   const { id } = await params;
-  const session = await requireCrewAt({ event: id }, `/events/${id}/edit`);
+  const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
   const [e, venues] = await Promise.all([read(ctx, getEvent, { eventId: id }), read(ctx, listVenues, {})]);
   return (
