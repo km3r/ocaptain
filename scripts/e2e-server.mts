@@ -1,0 +1,58 @@
+/**
+ * The server Playwright tests run against (playwright.config.ts starts it):
+ * a fresh demo database, a production build in its own folder (so it never
+ * touches a running `next dev`), and `next start` on :3100. Test secrets only.
+ *
+ *   npm run e2e            build, start, run the tests
+ *   E2E_SKIP_BUILD=1 …     reuse the last e2e build (local runs)
+ */
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { createDb } from "../src/db/client";
+import { migrateDb } from "../src/db/migrate";
+import { seedDemo, seedDemoOrganizer } from "../src/db/seed";
+
+export const E2E_PORT = 3100;
+const DB_FILE = "./data/e2e.db";
+const DIST = ".next-e2e";
+
+const env: NodeJS.ProcessEnv = {
+  ...process.env,
+  NODE_ENV: "production",
+  NEXT_DIST_DIR: DIST,
+  DATABASE_URL: `file:${DB_FILE}`,
+  DATABASE_AUTH_TOKEN: "",
+  BETTER_AUTH_URL: `http://localhost:${E2E_PORT}`,
+  // Test-only values, long enough for the start-up checks and all different.
+  BETTER_AUTH_SECRET: "e2e-better-auth-secret-not-for-production-0001",
+  CONFIRM_SECRET: "e2e-confirm-secret-not-for-production-00000002",
+  PLAYER_LINK_SECRET: "e2e-player-link-secret-not-for-production-03",
+  CRON_SECRET: "e2e-cron-secret-0004",
+  RESEND_API_KEY: "",
+  EMAIL_FROM: "",
+};
+Object.assign(process.env, env);
+
+mkdirSync("data", { recursive: true });
+if (existsSync(DB_FILE)) rmSync(DB_FILE);
+const db = createDb(`file:${DB_FILE}`);
+await migrateDb(db);
+const seeded = await seedDemo(db);
+await seedDemoOrganizer(db, seeded.crewId);
+console.log(`[e2e] Seeded a fresh demo crew into ${DB_FILE}`);
+
+const next = (args: string[]) => ({ cmd: process.execPath, args: ["node_modules/next/dist/bin/next", ...args] });
+
+if (!(process.env.E2E_SKIP_BUILD && existsSync(DIST))) {
+  console.log(`[e2e] Building into ${DIST}…`);
+  const b = next(["build"]);
+  const built = spawnSync(b.cmd, b.args, { env, stdio: "inherit" });
+  if (built.status !== 0) process.exit(built.status ?? 1);
+}
+
+const s = next(["start", "--port", String(E2E_PORT)]);
+const server = spawn(s.cmd, s.args, { env, stdio: "inherit" });
+const stop = () => server.kill();
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+server.on("exit", (code) => process.exit(code ?? 0));

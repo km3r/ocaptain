@@ -41,10 +41,33 @@ jobs:
           # Build-only placeholder so Better Auth doesn't warn; real secrets live in Vercel.
           BETTER_AUTH_SECRET: ci-build-placeholder-not-a-real-secret-000
 
-  # Production deploy (docs/DEPLOY.md, ADR 0010): only from main, only after `check` passes.
+  # End-to-end: the real app in Chromium against a fresh demo crew (playwright.config.ts, e2e/).
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - name: Keep the report and traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  # Production deploy (docs/DEPLOY.md, ADR 0010): only from main, only after `check` and `e2e` pass.
   # Build first, so a broken build never touches the schema; then migrate; then ship the prebuilt output.
   deploy:
-    needs: check
+    needs: [check, e2e]
     # Skipped until the repository variable PRODUCTION_URL is set (docs/DEPLOY.md step 3).
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.PRODUCTION_URL != ''
     runs-on: ubuntu-latest

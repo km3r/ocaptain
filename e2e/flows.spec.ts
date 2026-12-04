@@ -1,0 +1,151 @@
+/**
+ * The flows that matter most, in a real browser on a phone-sized screen,
+ * against a fresh demo crew (scripts/e2e-server.mts). Rules are unit-tested;
+ * these check the pages, forms, redirects and cookies around them.
+ */
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { DEMO_LOGIN } from "../src/db/seed";
+
+const run = Date.now().toString(36);
+/** Throwaway test accounts on the e2e server only. */
+const newAccount = (who: string) => ({
+  name: `${who} E2E`,
+  email: `${who.toLowerCase()}-${run}@ocaptain.test`,
+  password: `e2e-${run}-${who}-pw`,
+});
+
+async function signIn(page: Page, email = DEMO_LOGIN.email, password = DEMO_LOGIN.password) {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+async function signUp(page: Page, a: ReturnType<typeof newAccount>) {
+  await page.getByLabel("Your name").fill(a.name);
+  await page.getByLabel("Email").fill(a.email);
+  await page.getByLabel("Password").fill(a.password);
+  await page.getByRole("button", { name: "Create account" }).click();
+}
+
+/**
+ * Open a person's page by a fresh load. (After a client-side navigation Next
+ * keeps the previous page in the DOM, hidden, so labels would match twice.)
+ */
+async function openPerson(page: Page, name: string) {
+  await page.goto("/people");
+  const href = await page.getByRole("link", { name: new RegExp(`^${name}`) }).getAttribute("href");
+  await page.goto(href ?? "/people");
+}
+
+async function captain(browser: Browser) {
+  const page = await (await browser.newContext()).newPage();
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+  return page;
+}
+
+test("the captain sees the week, including an unpaid season fee", async ({ browser }) => {
+  const page = await captain(browser);
+  const attention = page.getByRole("region", { name: /Needs attention/ });
+  await expect(attention).toContainText("season fee");
+  await expect(page.getByRole("navigation", { name: "Filter by kind" }).getByRole("link")).toHaveCount(5);
+  await page.getByRole("link", { name: "League", exact: true }).click();
+  await expect(page).toHaveURL(/kind=league/);
+});
+
+test("the captain adds themselves and subscribes to their games from /me", async ({ browser, request }) => {
+  const page = await captain(browser);
+  await page.goto("/people");
+  const card = page.getByRole("region", { name: "Playing too?" });
+  await expect(card.getByLabel("Who are you on the list?")).toHaveValue(/.+/); // "I'm Maya" preselected
+  await card.getByRole("button", { name: "Add me" }).click();
+  await expect(page.getByText("Maya (you)")).toBeVisible();
+
+  await page.goto("/me");
+  await expect(page.getByRole("heading", { name: "Hey Maya" })).toBeVisible();
+  await page.getByRole("button", { name: "Add my games to my calendar" }).click();
+  const url = await page.getByLabel("Calendar link").inputValue();
+  expect(url).toMatch(/\/cal\/.+\/games\.ics$/);
+  expect(await page.getByRole("link", { name: "Open in my calendar app" }).getAttribute("href")).toMatch(/^webcal:/);
+
+  const feed = await request.get(url);
+  expect(feed.status()).toBe(200);
+  expect(feed.headers()["content-type"]).toContain("text/calendar");
+  expect(await feed.text()).toContain("BEGIN:VEVENT");
+});
+
+test("a co-captain joins with an invite link, signing up on the way", async ({ browser }) => {
+  const maya = await captain(browser);
+  await maya.goto("/settings");
+  await maya.getByRole("button", { name: "Invite a co-captain…" }).click();
+  await maya.getByRole("button", { name: "Make invite link" }).click();
+  const link = await maya.getByLabel("Co-captain invite link").inputValue();
+  expect(link).toMatch(/\/join\/[A-Za-z0-9_-]{32}$/);
+
+  const casey = newAccount("Casey");
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Co-captain Thursday Crew" })).toBeVisible();
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page.getByText("Then you'll join the crew as a co-captain.")).toBeVisible();
+  await signUp(page, casey);
+  await page.getByRole("button", { name: `Join as ${casey.name}` }).click();
+  await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+  await page.goto("/settings");
+  await expect(page.getByRole("region", { name: "Captains" })).toContainText("you're a co-captain");
+
+  // The link is spent.
+  const late = await (await browser.newContext()).newPage();
+  await late.goto(link);
+  await expect(late.getByRole("heading", { name: "Invite not working" })).toBeVisible();
+
+  // The owner can manage the new co-captain.
+  await maya.reload();
+  await expect(maya.getByText(`Manage ${casey.name}`)).toBeVisible();
+});
+
+test("a player answers on their link, then keeps it on an account", async ({ browser }) => {
+  const maya = await captain(browser);
+  await openPerson(maya, "Jordan");
+  const link = await maya.getByLabel("Jordan’s player link").inputValue();
+
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Hey Jordan" })).toBeVisible();
+  // Open gym repeats weekly: answer for the first one.
+  const openGym = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first();
+  await openGym.getByRole("button", { name: "In" }).click();
+  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(openGym.getByRole("button", { name: "In" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("link", { name: "Keep this on an account (optional)" }).click();
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await signUp(page, newAccount("Jordan"));
+  await page.getByRole("button", { name: "Save to my account" }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await expect(page.getByText("Thursday Crew").first()).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first().getByRole("button", { name: "In" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // The organizer sees that Jordan has an account, not which one.
+  await maya.reload();
+  await expect(maya.getByRole("region", { name: "Account" })).toContainText("Linked");
+  await expect(maya.getByRole("region", { name: "Account" })).not.toContainText("@ocaptain.test");
+});
+
+test("two captains editing the same person: the second save is refused, not lost", async ({ browser }) => {
+  const a = await captain(browser);
+  const b = await captain(browser);
+  for (const p of [a, b]) await openPerson(p, "Diego");
+  await a.getByLabel("Nickname").fill("D-Train");
+  await a.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(a.getByText("Saved.")).toBeVisible();
+
+  await b.getByLabel("Nickname").fill("Big D");
+  await b.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(b.getByText(/Diego changed since you opened it/)).toBeVisible();
+  await b.reload();
+  await expect(b.getByLabel("Nickname")).toHaveValue("D-Train");
+});

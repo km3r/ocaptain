@@ -18,7 +18,9 @@
     "db:studio": "drizzle-kit studio",
     "db:prune": "tsx scripts/db-prune.mts",
     "check": "npm run typecheck && npm run lint && npm run test",
-    "mcp:smoke": "tsx scripts/mcp-smoke.mts"
+    "mcp:smoke": "tsx scripts/mcp-smoke.mts",
+    "e2e": "playwright test",
+    "e2e:serve": "tsx scripts/e2e-server.mts"
   },
   "dependencies": {
     "@better-auth/mcp": "^1.7.29",
@@ -35,6 +37,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.4",
     "@types/react": "^19",

@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // End-to-end tests build into their own folder (scripts/e2e-server.mts), next to a running `next dev`.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   /**
    * Security headers everywhere (M5). Player links (ADR 0008), co-captain
    * invites and calendar feeds (ADR 0011) carry their credential in the
