@@ -1,6 +1,7 @@
 /** Events: one occurrence of a league night, tournament, pickup or open gym. */
 import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
+import { getFormat, supportsSystem, type FormatId } from "@/domain/formats";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { localDate, localTime as toLocalTime, zonedToUtc } from "@/domain/time";
 import * as s from "@/db/schema";
@@ -72,13 +73,42 @@ const eventFields = {
     .optional()
     .describe("Local date and time RSVPs close"),
   rsvpMode: rsvpMode.nullable().optional().describe("Null = inherit from the series, then the crew"),
+  allowTypewriter: z
+    .boolean()
+    .nullable()
+    .optional()
+    .describe(
+      "One-off events only (series events follow the series' rule, see update_series): allow single-middle (typewriter) lineups. 6s 5-1 and 6-2 only. Null = off",
+    ),
 };
+
+/**
+ * The single-middle house rule lives on the series; a one-off event carries
+ * its own (DESIGN §5.1). Returns the value to store.
+ */
+function checkTypewriterRule(
+  allow: boolean | null | undefined,
+  inSeries: boolean,
+  format: FormatId,
+): boolean | null | undefined {
+  if (!allow) return allow === undefined ? undefined : null;
+  if (inSeries)
+    throw new CommandError(
+      "invalid_input",
+      "This event is in a series, so it follows the series' single-middle house rule.",
+      undefined,
+      "Use update_series with allowTypewriter.",
+    );
+  if (!supportsSystem(getFormat(format), "typewriter"))
+    throw new CommandError("invalid_input", `${getFormat(format).label} doesn't support single-middle lineups.`);
+  return true;
+}
 
 export const createEvent = defineWrite({
   name: "create_event",
   title: "Create an event",
   description:
-    "Create one event. With seriesId it inherits kind, format, venue and chat from the series (title defaults to the series name). Ad-hoc events (e.g. pickup) need title, kind and format. Times are crew-local.",
+    "Create one event. With seriesId it inherits kind, format, venue, chat and house rules from the series (title defaults to the series name). One-off events need title, kind and format (e.g. 6s_5-1, 6s_6-2), and can allow single-middle lineups with allowTypewriter. Times are crew-local.",
   scope: "schedule",
   idempotent: false,
   destructive: false,
@@ -107,6 +137,7 @@ export const createEvent = defineWrite({
         "invalid_input",
         "Pick a series (seriesId), or give a one-off event a title, kind and format.",
       );
+    const allowTypewriter = checkTypewriterRule(input.allowTypewriter, !!series, format);
     const venueId =
       input.venue === undefined
         ? (series?.defaultVenueId ?? null)
@@ -133,6 +164,7 @@ export const createEvent = defineWrite({
           ? zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, ctx.crew.timezone)
           : null,
         rsvpMode: input.rsvpMode ?? null,
+        allowTypewriter: allowTypewriter ?? null,
       })
       .returning();
     if (!ev) throw new Error("insert returned no row");
@@ -179,7 +211,9 @@ type EventColumn =
   | "chatLabel"
   | "capacity"
   | "rsvpDeadline"
-  | "rsvpMode";
+  | "rsvpMode"
+  | "format"
+  | "allowTypewriter";
 type EventPatch = Partial<Pick<EventRow, EventColumn>>;
 
 /** Dates don't survive JSON; the undo data stores them as ms. */
@@ -197,7 +231,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline or RSVP mode. Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -205,6 +239,7 @@ export const updateEvent = defineWrite({
     eventId,
     expectedVersion,
     title: z.string().trim().min(1).max(120).optional(),
+    format: formatId.optional().describe("e.g. 6s_5-1 or 6s_6-2. Only while the event has no lineups"),
     date: isoDate.optional(),
     time: localTime.optional(),
     durationMinutes: z
@@ -239,6 +274,23 @@ export const updateEvent = defineWrite({
       if (input[k] !== undefined) Object.assign(patch, { [k]: input[k] });
     if (input.rsvpDeadline !== undefined)
       patch.rsvpDeadline = input.rsvpDeadline && zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, tz);
+    if (input.format !== undefined && input.format !== ev.format) {
+      const [l] = await ctx.db.select({ n: count() }).from(s.lineups).where(eq(s.lineups.eventId, ev.id));
+      if ((l?.n ?? 0) > 0)
+        throw new CommandError(
+          "conflict",
+          `${ev.title} already has lineups for ${getFormat(ev.format).label}. Delete them to change the format.`,
+          undefined,
+          "Use delete_lineup on each of get_event's lineups first.",
+        );
+      patch.format = input.format;
+    }
+    const format = patch.format ?? ev.format;
+    const allow = checkTypewriterRule(input.allowTypewriter, ev.seriesId !== null, format);
+    if (allow !== undefined) patch.allowTypewriter = allow;
+    // A format without single middle drops the event's own rule with it.
+    else if (patch.format && ev.allowTypewriter && !supportsSystem(getFormat(format), "typewriter"))
+      patch.allowTypewriter = null;
 
     const changed = Object.fromEntries(
       Object.entries(patch).filter(

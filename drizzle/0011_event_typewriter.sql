@@ -1,0 +1,1 @@
+ALTER TABLE `events` ADD `allow_typewriter` integer;

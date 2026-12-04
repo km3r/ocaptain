@@ -54,7 +54,7 @@ Crew ──< Person ──< PersonPosition
 - **Venue**: name, address, map link, court notes ("court 3 is the bad one", parking).
 - **Series**: a group of events that share settings. Kind (`league | tournament | pickup | open_gym`), **format** (see §5), default venue, **chat link** (+ label like "GroupMe"), season roster (subset of people), RSVP mode, fee, **house rules** (coed minimum; whether single-middle typewriter lineups are allowed, §5.1).
   - Pickup events can live without a series (ad-hoc).
-- **Event**: one occurrence. Start/end, venue, opponent/court (league), notes, **chat link override**, capacity, RSVP deadline, status (`scheduled | cancelled`). Inherits format, chat and venue from its series.
+- **Event**: one occurrence. Start/end, venue, opponent/court (league), notes, **chat link override**, capacity, RSVP deadline, status (`scheduled | cancelled`). Inherits format, chat and venue from its series. A one-off event (no series) picks its own format and can carry its own single-middle house rule (§5.1). The format can change only while the event has no lineups.
 - **Rsvp**: (event, person) → `in | maybe | out | invited | waitlist`, plus a note ("late, 7:30"), who set it (organizer/self) and when.
 - **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to any event in that series as a new option (people since archived are left out).
 - **LineupSlot**: (lineup, slot key, person). Slot keys come from the format (e.g. `S`, `OH1`, `MB2`, `L`, `BENCH*`). Order matters for rotation.
@@ -105,14 +105,14 @@ Crew ──< Person ──< PersonPosition
 
 ### 5.1 Single-middle "typewriter" (house rule)
 
-Some rec leagues let a team with **one middle** keep that player at the net the whole match. It's off by default and enabled per series (`allowTypewriter`). Lineups in that series can then pick system `typewriter`. Supported on `6s_5-1` and `6s_6-2`.
+Some rec leagues let a team with **one middle** keep that player at the net the whole match. It's off by default and enabled per series (`allowTypewriter`), or per event for a one-off event with no series (`events.allowTypewriter`, set in New/Edit event or `create_event` / `update_event`). Series events always follow their series. Lineups can then pick system `typewriter`. Supported on `6s_5-1` and `6s_6-2`.
 
 - **Slots**: the format's `MB1` becomes the **locked middle** (shown "Stays front"). `MB2` becomes **FLEX**, which takes anyone and never raises an off-position warning.
 - **The middle's path**: zone **4 → 3 → 2 → back to 4** (carriage return), one step per rotation. The middle never reaches the back row and so **never serves**.
 - **Everyone else**: the other five keep their serve order and fill the five free zones in zone order (1, 2, 3, 5, 6 when the middle is in 4). Each moves one spot clockwise per rotation, except on the carriage return when a few shift two spots. All five serve in turn.
 - **Cycle**: lcm(3, 5) = 15 rotations before the court repeats.
 - **Libero**: no automatic replacement (no back-row middle). The libero subs for a back-row player of the captain's choosing.
-- **Checks**: a typewriter lineup in a series without the house rule gets a `system_not_allowed` warning. Formats without the system get `system_unsupported`. Switching a lineup's system moves the second middle's player to FLEX and back (`switchLineupSystem`).
+- **Checks**: a typewriter lineup where the house rule is off gets a `system_not_allowed` warning. Formats without the system get `system_unsupported`. Switching a lineup's system moves the second middle's player to FLEX and back (`switchLineupSystem`).
 
 | Rotation | Z1 (serves) | Z2     | Z3     | Z4     | Z5  | Z6   |
 | -------- | ----------- | ------ | ------ | ------ | --- | ---- |

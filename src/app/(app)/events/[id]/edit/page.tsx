@@ -4,6 +4,7 @@ import { updateEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CancelEvent } from "@/app/_ui/CancelEvent";
 import { EventFields } from "@/app/_ui/EventFields";
+import { EditEventFormatFields } from "@/app/_ui/EventFormatFields";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { getEvent, listVenues } from "@/core/commands";
@@ -35,6 +36,12 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
           <Field label="Title">
             <input name="title" required defaultValue={e.title} className={inputClass} />
           </Field>
+          <EditEventFormatFields
+            format={e.format}
+            allowTypewriter={e.houseRules.allowTypewriterOverride ?? false}
+            inSeries={e.series !== null}
+            lineupCount={e.lineupCount}
+          />
           <EventFields venues={venues} e={e} timeZone={crew.timezone} />
           <SubmitButton>Save changes</SubmitButton>
         </ActionForm>

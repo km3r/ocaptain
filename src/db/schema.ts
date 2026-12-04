@@ -519,6 +519,8 @@ export const events = sqliteTable(
     rsvpDeadline: integer("rsvp_deadline", { mode: "timestamp_ms" }),
     /** Null = inherit from series, then crew. */
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
+    /** Single-middle house rule for a one-off event. Null = follow the series (off without one). */
+    allowTypewriter: integer("allow_typewriter", { mode: "boolean" }),
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
@@ -555,7 +557,7 @@ export const lineups = sqliteTable(
     eventId: text("event_id").references(() => events.id, { onDelete: "cascade" }),
     seriesId: text("series_id").references(() => series.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    /** "typewriter" only where the series allows it (checked by checkLineup). */
+    /** "typewriter" only where the house rule allows it (checked by checkLineup). */
     system: text("system", { enum: LINEUP_SYSTEMS }).notNull().default("standard"),
     isPrimary: integer("is_primary", { mode: "boolean" }).notNull().default(false),
     version: version(),

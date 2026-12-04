@@ -21,6 +21,7 @@ import { CommandError, defineRead, defineWrite, notFound, type Queryable, type R
 import { resolvePeople } from "./resolve";
 import { eventId, personRef } from "./schemas";
 import {
+  allowsTypewriter,
   lineupChecks,
   lineupView,
   loadEventBundles,
@@ -160,13 +161,13 @@ export const suggestLineupCommand = defineRead({
   name: "suggest_lineup",
   title: "Suggest a lineup",
   description:
-    "Proposes a lineup from who's in, using each person's ranked positions (best overall fit; first choices before second choices before off-position). Doesn't save anything: show it to the user, then save with upsert_lineup using `saveAs` as `slots`. Without `system`, picks single middle when the series allows it and exactly one middle is in.",
+    "Proposes a lineup from who's in, using each person's ranked positions (best overall fit; first choices before second choices before off-position). Doesn't save anything: show it to the user, then save with upsert_lineup using `saveAs` as `slots`. Without `system`, picks single middle when the house rule (series, or a one-off event's own) allows it and exactly one middle is in.",
   scope: "read",
   input: z.object({ eventId, system: system.optional() }),
   async run(ctx, input): Promise<SuggestionView> {
     const b = await bundleFor(ctx, input.eventId);
     const format = requireLineupFormat(b);
-    const allow = b.series?.allowTypewriter ?? false;
+    const allow = allowsTypewriter(b);
     const attendees = b.rsvps.map((r) => ({
       id: r.person.id,
       name: r.person.name,
@@ -183,7 +184,7 @@ export const suggestLineupCommand = defineRead({
       systemReason:
         input.system || chosen === "standard"
           ? null
-          : "Only one middle is in, and the series allows a single middle who stays in the front row.",
+          : "Only one middle is in, and the house rule allows a single middle who stays in the front row.",
       slots: lineupSlots(format, chosen).map((sl) => {
         const pid = assignments[sl.key];
         return { key: sl.key, label: sl.label, person: pid ? { id: pid, name: b.nameOf(pid) } : null };

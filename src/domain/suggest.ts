@@ -106,7 +106,7 @@ export function suggestLineup(
 
 /**
  * Which system to suggest when the caller doesn't say: single middle when the
- * series allows it, the format supports it, and exactly one middle is in.
+ * house rule allows it, the format supports it, and exactly one middle is in.
  */
 export function suggestSystem(
   format: FormatDef,
