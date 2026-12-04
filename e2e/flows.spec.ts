@@ -149,3 +149,59 @@ test("two captains editing the same person: the second save is refused, not lost
   await b.reload();
   await expect(b.getByLabel("Nickname")).toHaveValue("D-Train");
 });
+
+test("a captain of two crews with one name: labelled, links follow the record, stale tabs write where they say", async ({
+  browser,
+}) => {
+  // Another captain starts a crew called the same as Maya's and makes her a co-captain.
+  const alexAccount = newAccount("Alex");
+  const alex = await (await browser.newContext()).newPage();
+  await alex.goto("/sign-up");
+  await signUp(alex, alexAccount);
+  await alex.getByLabel("Crew name").fill("Thursday Crew");
+  await alex.getByRole("button", { name: "Start crew" }).click();
+  await expect(alex.getByRole("heading", { name: "This week" })).toBeVisible();
+  await alex.goto("/settings");
+  await alex.getByRole("button", { name: "Invite a co-captain…" }).click();
+  await alex.getByRole("button", { name: "Make invite link" }).click();
+  const invite = await alex.getByLabel("Co-captain invite link").inputValue();
+
+  const maya = await captain(browser);
+  await maya.goto("/events");
+  const mine = await maya
+    .getByRole("link", { name: /Saturday 4s/ })
+    .first()
+    .getAttribute("href");
+  expect(mine).toMatch(/^\/events\//);
+  await maya.goto(invite);
+  await maya.getByRole("button", { name: /^Join as / }).click();
+  await expect(maya.getByRole("heading", { name: "This week" })).toBeVisible();
+
+  // The switcher tells the two apart; she's in Alex's now.
+  const crew = maya.getByLabel("Crew");
+  await expect(crew.getByRole("option")).toHaveText(["Thursday Crew (yours)", `Thursday Crew (${alexAccount.name}’s)`]);
+  await expect(crew.locator("option:checked")).toHaveText(`Thursday Crew (${alexAccount.name}’s)`);
+
+  // A link to her own crew's event opens there, instead of "not here".
+  await maya.goto(mine ?? "/");
+  await expect(maya.getByRole("heading", { name: "Saturday 4s" })).toBeVisible();
+  await expect(maya.getByText("Thursday Crew (yours)")).toBeVisible();
+
+  // People open in her crew; another tab switches to Alex's; adding from the first tab still adds to hers.
+  await maya.goto("/people");
+  const other = await maya.context().newPage();
+  await other.goto("/");
+  await other.getByLabel("Crew").selectOption({ label: `Thursday Crew (${alexAccount.name}’s)` });
+  await other.getByRole("button", { name: "Switch" }).click();
+  await expect(other.getByLabel("Crew").locator("option:checked")).toHaveText(/Alex/);
+  const name = `Stale Tab ${run}`;
+  await maya.getByLabel("Name", { exact: true }).fill(name);
+  await maya.getByRole("button", { name: "Add player" }).click();
+  await expect(maya.getByText(`Added ${name}`)).toBeVisible();
+  await maya.goto("/people");
+  await expect(maya.getByText("Thursday Crew (yours)")).toBeVisible();
+  await expect(maya.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await alex.goto("/people");
+  await expect(alex.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(alex.getByText(name)).toHaveCount(0);
+});

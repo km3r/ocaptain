@@ -8,6 +8,7 @@ import {
   updateCrewAction,
   updateVenueAction,
 } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
@@ -43,177 +44,180 @@ export default function Settings() {
 }
 
 async function SettingsContent() {
-  const { ctx, user, crew } = await requireCrew();
+  const session = await requireCrew();
+  const { ctx, user, crew } = session;
   const [venues, activity, info] = await Promise.all([
     read(ctx, listVenues, {}),
     read(ctx, listActivity, { limit: 40 }),
     read(ctx, getCrew, {}),
   ]);
   return (
-    <div className="flex flex-col gap-4 px-4">
-      <Card aria-labelledby="crew" className="flex flex-col gap-3 text-sm">
-        <SectionTitle id="crew">Crew</SectionTitle>
-        <ActionForm action={updateCrewAction}>
-          <Field label="Name">
-            <input name="name" required defaultValue={info.name} className={inputClass} />
-          </Field>
-          <Field
-            label="Who answers RSVPs by default"
-            hint="Series and events can override this. Organizers can always set anyone's RSVP."
-          >
-            <select name="rsvpMode" defaultValue={info.rsvpMode} className={selectClass}>
-              <option value="organizer">Organizers record RSVPs</option>
-              <option value="players">Players answer on their links</option>
-            </select>
-          </Field>
-          <SubmitButton className={btn.secondary}>Save crew settings</SubmitButton>
-        </ActionForm>
-        <p className="text-ink-2">
-          Times in {info.timezone.replaceAll("_", " ")} · {info.currency} · {info.playerLinks} of {info.people} people
-          have a player link, {info.accounts} an account (manage on each{" "}
-          <Link href="/people" className="underline underline-offset-4">
-            person
-          </Link>
-          ).
-        </p>
-        <p className="border-t border-line pt-3 text-ink-2">
-          Signed in as {user.name} ({user.email})
-        </p>
-        <form action={signOutAction}>
-          <button className={btn.secondary}>Sign out</button>
-        </form>
-      </Card>
+    <CrewScope session={session} tag="below">
+      <div className="flex flex-col gap-4 px-4">
+        <Card aria-labelledby="crew" className="flex flex-col gap-3 text-sm">
+          <SectionTitle id="crew">Crew</SectionTitle>
+          <ActionForm action={updateCrewAction}>
+            <Field label="Name">
+              <input name="name" required defaultValue={info.name} className={inputClass} />
+            </Field>
+            <Field
+              label="Who answers RSVPs by default"
+              hint="Series and events can override this. Organizers can always set anyone's RSVP."
+            >
+              <select name="rsvpMode" defaultValue={info.rsvpMode} className={selectClass}>
+                <option value="organizer">Organizers record RSVPs</option>
+                <option value="players">Players answer on their links</option>
+              </select>
+            </Field>
+            <SubmitButton className={btn.secondary}>Save crew settings</SubmitButton>
+          </ActionForm>
+          <p className="text-ink-2">
+            Times in {info.timezone.replaceAll("_", " ")} · {info.currency} · {info.playerLinks} of {info.people} people
+            have a player link, {info.accounts} an account (manage on each{" "}
+            <Link href="/people" className="underline underline-offset-4">
+              person
+            </Link>
+            ).
+          </p>
+          <p className="border-t border-line pt-3 text-ink-2">
+            Signed in as {user.name} ({user.email})
+          </p>
+          <form action={signOutAction}>
+            <button className={btn.secondary}>Sign out</button>
+          </form>
+        </Card>
 
-      <Captains info={info} />
+        <Captains info={info} />
 
-      <details className="rounded-2xl border border-line bg-surface px-4 py-1">
-        <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Change password</summary>
-        <ActionForm action={changePasswordAction} resetOnOk className="pb-4">
-          <Field label="Current password">
-            <input
-              name="currentPassword"
-              type="password"
-              autoComplete="current-password"
-              required
-              className={inputClass}
-            />
-          </Field>
-          <Field
-            label="New password"
-            hint={`At least ${MIN_PASSWORD_LENGTH} characters. Signs out your other devices.`}
-          >
-            <input
-              name="newPassword"
-              type="password"
-              autoComplete="new-password"
-              minLength={MIN_PASSWORD_LENGTH}
-              required
-              className={inputClass}
-            />
-          </Field>
-          <SubmitButton className={btn.secondary}>Change password</SubmitButton>
-        </ActionForm>
-      </details>
+        <details className="rounded-2xl border border-line bg-surface px-4 py-1">
+          <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Change password</summary>
+          <ActionForm action={changePasswordAction} resetOnOk className="pb-4">
+            <Field label="Current password">
+              <input
+                name="currentPassword"
+                type="password"
+                autoComplete="current-password"
+                required
+                className={inputClass}
+              />
+            </Field>
+            <Field
+              label="New password"
+              hint={`At least ${MIN_PASSWORD_LENGTH} characters. Signs out your other devices.`}
+            >
+              <input
+                name="newPassword"
+                type="password"
+                autoComplete="new-password"
+                minLength={MIN_PASSWORD_LENGTH}
+                required
+                className={inputClass}
+              />
+            </Field>
+            <SubmitButton className={btn.secondary}>Change password</SubmitButton>
+          </ActionForm>
+        </details>
 
-      <Link
-        href="/settings/agents"
-        className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 hover:border-ink"
-      >
-        <span className="flex flex-col">
-          <span className="font-semibold">Agents</span>
-          <span className="text-sm text-ink-2">Let Claude or another agent help run {crew.name}</span>
-        </span>
-        <Chevron />
-      </Link>
+        <Link
+          href="/settings/agents"
+          className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 hover:border-ink"
+        >
+          <span className="flex flex-col">
+            <span className="font-semibold">Agents</span>
+            <span className="text-sm text-ink-2">Let Claude or another agent help run {crew.name}</span>
+          </span>
+          <Chevron />
+        </Link>
 
-      <Card aria-labelledby="activity" className="flex flex-col gap-2">
-        <SectionTitle id="activity" aside="People and agents">
-          Activity
-        </SectionTitle>
-        {activity.entries.length ? (
-          <ul className="flex flex-col divide-y divide-line">
-            {activity.entries.map((a) => (
-              <li key={a.id} className="py-1.5">
-                <ActivityLine a={a} ago={timeAgo(a.at, activity.asOf)} />
+        <Card aria-labelledby="activity" className="flex flex-col gap-2">
+          <SectionTitle id="activity" aside="People and agents">
+            Activity
+          </SectionTitle>
+          {activity.entries.length ? (
+            <ul className="flex flex-col divide-y divide-line">
+              {activity.entries.map((a) => (
+                <li key={a.id} className="py-1.5">
+                  <ActivityLine a={a} ago={timeAgo(a.at, activity.asOf)} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Nothing yet. Changes made here or by an agent show up with Undo.</Empty>
+          )}
+        </Card>
+
+        <Card aria-labelledby="venues" className="flex flex-col gap-3">
+          <SectionTitle id="venues">Venues</SectionTitle>
+          {venues.length === 0 && <Empty>No venues yet. Add the gyms and beaches you play at.</Empty>}
+          <ul className="flex flex-col divide-y divide-line text-sm">
+            {venues.map((v) => (
+              <li key={v.id} className="flex flex-col py-2">
+                <span className="font-semibold">{v.name}</span>
+                {v.address && <span className="text-muted">{v.address}</span>}
+                {v.notes && <span className="text-ink-2">{v.notes}</span>}
+                <details>
+                  <summary
+                    aria-label={`Edit ${v.name}`}
+                    className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-ink-2"
+                  >
+                    Edit
+                  </summary>
+                  <ActionForm action={updateVenueAction} className="pb-1">
+                    <input type="hidden" name="venueId" value={v.id} />
+                    <input type="hidden" name="version" value={v.version} />
+                    <Field label="Name">
+                      <input name="name" required maxLength={80} defaultValue={v.name} className={inputClass} />
+                    </Field>
+                    <Field label="Address">
+                      <input name="address" maxLength={200} defaultValue={v.address ?? ""} className={inputClass} />
+                    </Field>
+                    <Field label="Map link">
+                      <input
+                        name="mapUrl"
+                        type="url"
+                        placeholder="https://"
+                        defaultValue={v.mapUrl ?? ""}
+                        className={inputClass}
+                      />
+                    </Field>
+                    <Field label="Court notes">
+                      <textarea
+                        name="notes"
+                        rows={2}
+                        maxLength={1000}
+                        defaultValue={v.notes ?? ""}
+                        className={`${inputClass} py-2`}
+                      />
+                    </Field>
+                    <SubmitButton className={btn.secondary}>Save {v.name}</SubmitButton>
+                  </ActionForm>
+                </details>
               </li>
             ))}
           </ul>
-        ) : (
-          <Empty>Nothing yet. Changes made here or by an agent show up with Undo.</Empty>
-        )}
-      </Card>
-
-      <Card aria-labelledby="venues" className="flex flex-col gap-3">
-        <SectionTitle id="venues">Venues</SectionTitle>
-        {venues.length === 0 && <Empty>No venues yet. Add the gyms and beaches you play at.</Empty>}
-        <ul className="flex flex-col divide-y divide-line text-sm">
-          {venues.map((v) => (
-            <li key={v.id} className="flex flex-col py-2">
-              <span className="font-semibold">{v.name}</span>
-              {v.address && <span className="text-muted">{v.address}</span>}
-              {v.notes && <span className="text-ink-2">{v.notes}</span>}
-              <details>
-                <summary
-                  aria-label={`Edit ${v.name}`}
-                  className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-ink-2"
-                >
-                  Edit
-                </summary>
-                <ActionForm action={updateVenueAction} className="pb-1">
-                  <input type="hidden" name="venueId" value={v.id} />
-                  <input type="hidden" name="version" value={v.version} />
-                  <Field label="Name">
-                    <input name="name" required maxLength={80} defaultValue={v.name} className={inputClass} />
-                  </Field>
-                  <Field label="Address">
-                    <input name="address" maxLength={200} defaultValue={v.address ?? ""} className={inputClass} />
-                  </Field>
-                  <Field label="Map link">
-                    <input
-                      name="mapUrl"
-                      type="url"
-                      placeholder="https://"
-                      defaultValue={v.mapUrl ?? ""}
-                      className={inputClass}
-                    />
-                  </Field>
-                  <Field label="Court notes">
-                    <textarea
-                      name="notes"
-                      rows={2}
-                      maxLength={1000}
-                      defaultValue={v.notes ?? ""}
-                      className={`${inputClass} py-2`}
-                    />
-                  </Field>
-                  <SubmitButton className={btn.secondary}>Save {v.name}</SubmitButton>
-                </ActionForm>
-              </details>
-            </li>
-          ))}
-        </ul>
-        <ActionForm action={createVenueAction} resetOnOk className="border-t border-line pt-3">
-          <Field label="New venue">
-            <input name="name" required placeholder="Northside Gym" className={inputClass} />
-          </Field>
-          <Field label="Address">
-            <input name="address" className={inputClass} />
-          </Field>
-          <Field label="Map link">
-            <input name="mapUrl" type="url" placeholder="https://" className={inputClass} />
-          </Field>
-          <Field label="Court notes">
-            <textarea
-              name="notes"
-              rows={2}
-              maxLength={1000}
-              placeholder="Court 3 is the bad one. Park on the street."
-              className={`${inputClass} py-2`}
-            />
-          </Field>
-          <SubmitButton className={btn.secondary}>Add venue</SubmitButton>
-        </ActionForm>
-      </Card>
-    </div>
+          <ActionForm action={createVenueAction} resetOnOk className="border-t border-line pt-3">
+            <Field label="New venue">
+              <input name="name" required placeholder="Northside Gym" className={inputClass} />
+            </Field>
+            <Field label="Address">
+              <input name="address" className={inputClass} />
+            </Field>
+            <Field label="Map link">
+              <input name="mapUrl" type="url" placeholder="https://" className={inputClass} />
+            </Field>
+            <Field label="Court notes">
+              <textarea
+                name="notes"
+                rows={2}
+                maxLength={1000}
+                placeholder="Court 3 is the bad one. Park on the street."
+                className={`${inputClass} py-2`}
+              />
+            </Field>
+            <SubmitButton className={btn.secondary}>Add venue</SubmitButton>
+          </ActionForm>
+        </Card>
+      </div>
+    </CrewScope>
   );
 }

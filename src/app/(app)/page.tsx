@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { switchCrewAction } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { EventCard } from "@/app/_ui/EventCard";
 import { timeAgo } from "@/app/_ui/time";
@@ -22,7 +23,8 @@ export default function Home({ searchParams }: PageProps<"/">) {
 }
 
 async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const { ctx, crew, memberships } = await requireCrew();
+  const session = await requireCrew();
+  const { ctx, crew, memberships } = session;
   const kindParam = (await searchParams).kind;
   const kind = KINDS.find((k) => k === kindParam);
   const today = localDate(new Date(), crew.timezone);
@@ -36,7 +38,7 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
   const recent = latest && Date.parse(activity.asOf) - Date.parse(latest.at) < 2 * 86_400_000 ? latest : null;
 
   return (
-    <>
+    <CrewScope session={session} tag={false}>
       <header className="flex flex-col gap-3.5 px-5 pt-5 pb-3">
         <div className="flex items-center justify-between gap-2">
           {memberships.length > 1 ? (
@@ -52,7 +54,7 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
               >
                 {memberships.map((m) => (
                   <option key={m.crewId} value={m.crewId}>
-                    {m.name}
+                    {m.label}
                   </option>
                 ))}
               </select>
@@ -158,6 +160,6 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           </Empty>
         )}
       </div>
-    </>
+    </CrewScope>
   );
 }

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { AddChargeForm, ChargeCard, CollectedCard } from "@/app/_ui/money";
 import { KindBadge, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { draftWhoOwes, getEvent, listCharges, listPeople } from "@/core/commands";
 import { formatCents } from "@/domain/money";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Money" };
 
@@ -19,7 +20,8 @@ export default function EventMoney({ params }: PageProps<"/events/[id]/money">) 
 
 async function Content({ params }: Pick<PageProps<"/events/[id]/money">, "params">) {
   const { id } = await params;
-  const { ctx, crew } = await requireCrew();
+  const session = await requireCrewAt({ event: id }, `/events/${id}/money`);
+  const { ctx, crew } = session;
   const [e, charges, people] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, listCharges, { eventId: id }),
@@ -34,7 +36,7 @@ async function Content({ params }: Pick<PageProps<"/events/[id]/money">, "params
   const lastCollector = charges.findLast((c) => c.collector)?.collector?.id;
 
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader
         back={{ href: `/events/${e.id}`, label: e.title }}
         eyebrow={
@@ -62,6 +64,6 @@ async function Content({ params }: Pick<PageProps<"/events/[id]/money">, "params
           defaultCollector={lastCollector}
         />
       </div>
-    </>
+    </CrewScope>
   );
 }

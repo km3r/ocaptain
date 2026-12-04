@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { addRsvpsAction, newLineupAction } from "@/app/actions";
+import { CrewScope } from "@/app/_ui/CrewScope";
 import { CopyText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
@@ -24,7 +25,7 @@ import { draftChatUpdate, getEvent, listPeople, type CoverageView, type EventDet
 import { FORMATS, POSITION_LABELS } from "@/domain/formats";
 import { formatWhen } from "@/domain/time";
 import { read } from "@/lib/run";
-import { requireCrew } from "@/lib/session";
+import { requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Event" };
 
@@ -38,7 +39,8 @@ export default function EventPage({ params }: PageProps<"/events/[id]">) {
 
 async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params">) {
   const { id } = await params;
-  const { ctx, crew } = await requireCrew();
+  const session = await requireCrewAt({ event: id }, `/events/${id}`);
+  const { ctx, crew } = session;
   const [e, update, people] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, draftChatUpdate, { eventId: id }),
@@ -49,7 +51,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
   const addable = people.filter((p) => !listed.has(p.id));
 
   return (
-    <>
+    <CrewScope session={session}>
       <PageHeader
         back={{ href: "/", label: "This week" }}
         eyebrow={
@@ -256,7 +258,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           </Link>
         </Card>
       </div>
-    </>
+    </CrewScope>
   );
 }
 
