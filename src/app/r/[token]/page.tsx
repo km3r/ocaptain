@@ -140,7 +140,7 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
 }
 
 /** The names to pick from, and a box to add yours (shown, not tucked away: it's how newcomers get in). */
-function NameChooser({ token, people }: { token: string; people: { id: string; name: string }[] }) {
+function NameChooser({ token, people }: { token: string; people: { id: string; name: string; recent: boolean }[] }) {
   return (
     <div className="flex flex-col gap-3">
       {people.length > 0 && (

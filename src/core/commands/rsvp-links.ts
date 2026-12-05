@@ -12,7 +12,7 @@
  * Privacy: the page shows names and counts, like a player link, and never
  * anyone's contact details, notes, lineup category or what they personally owe.
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, max, ne } from "drizzle-orm";
 import { z } from "zod";
 import {
   describeSelfRsvpBlock,
@@ -224,8 +224,12 @@ export interface RsvpLinkView {
   link: { kind: RsvpLinkKind; id: string; title: string };
   /** The event, or the series' events in the next SERIES_LINK_DAYS days. `my*` fields are for `me`. */
   events: PlayerEvent[];
-  /** Names to pick from: the roster and anyone who answered, or the whole crew when there's no roster. */
-  people: { id: string; name: string }[];
+  /**
+   * Names to pick from: the roster and anyone who answered, or the whole crew when there's no roster.
+   * People who answered anything in this crew lately come first (`recent`, most recent first), then the rest
+   * by name (ideation review Q9).
+   */
+  people: { id: string; name: string; recent: boolean }[];
   /** Who's answering, once they've picked a name. */
   me: { id: string; name: string; greeting: string } | null;
   /** Someone can answer at least one event here right now (so a name can be added). */
@@ -269,9 +273,10 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
 
   // The roster and anyone who answered; with no roster, everyone (pickup, open gym).
   const listed = new Set([...roster.map((r) => r.personId), ...bundles.flatMap((b) => b.rsvps.map((r) => r.personId))]);
+  const lastAnswered = await recentAnswers(ctx);
   const people = (roster.length ? crewPeople.filter((p) => listed.has(p.id)) : crewPeople)
-    .map((p) => ({ id: p.id, name: p.name }))
-    .sort((a, z) => a.name.localeCompare(z.name));
+    .map((p) => ({ id: p.id, name: p.name, recent: lastAnswered.has(p.id) }))
+    .sort((a, z) => (lastAnswered.get(z.id) ?? 0) - (lastAnswered.get(a.id) ?? 0) || a.name.localeCompare(z.name));
 
   return {
     crewName: ctx.crew.name,
@@ -281,6 +286,26 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
     me: me ? { id: me.id, name: me.name, greeting: me.nickname ?? me.name.split(/\s+/)[0] ?? me.name } : null,
     open: events.some((e) => e.canRsvp),
   };
+}
+
+/** How far back "answered lately" looks for the name picker. */
+const RECENT_ANSWER_DAYS = 30;
+
+/** When each person of the crew last answered anything (in, maybe, out, waitlist), within the last 30 days. */
+async function recentAnswers(ctx: RunContext): Promise<Map<string, number>> {
+  const rows = await ctx.db
+    .select({ personId: s.rsvps.personId, at: max(s.rsvps.updatedAt) })
+    .from(s.rsvps)
+    .innerJoin(s.events, eq(s.events.id, s.rsvps.eventId))
+    .where(
+      and(
+        eq(s.events.crewId, ctx.crewId),
+        ne(s.rsvps.status, "invited"),
+        gte(s.rsvps.updatedAt, new Date(ctx.now.getTime() - RECENT_ANSWER_DAYS * 86_400_000)),
+      ),
+    )
+    .groupBy(s.rsvps.personId);
+  return new Map(rows.flatMap((r) => (r.at ? [[r.personId, r.at.getTime()] as const] : [])));
 }
 
 /** An active person of this crew by id, or null. A link only picks by id (from its own list or a join). */

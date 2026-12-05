@@ -6,6 +6,7 @@ import { LINK_SCOPES, type AnyCommand, type CommandContext } from "./core";
 import { getEvent, updateEvent } from "./events";
 import { execute, type InputOf, type OutputOf } from "./execute";
 import { draftChatUpdate, listActivity } from "./feed";
+import { createPerson } from "./people";
 import { getPlayerView, setMyRsvp } from "./players";
 import { allCommands, getCommand, linkOnlyCommands } from "./registry";
 import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
@@ -117,6 +118,28 @@ describe("what a shared link shows", () => {
     // No roster on a one-off pickup: the whole crew can pick their name.
     const crew = await t.db.select().from(s.people).where(eq(s.people.crewId, t.seeded.crewId));
     expect(v.people).toHaveLength(crew.filter((p) => !p.archivedAt).length);
+  });
+
+  it("lists people who answered lately first, then everyone else by name (Q9)", async () => {
+    const zed = await t.ok(t.ctx(), createPerson, { name: "Zed" });
+    const aaron = await t.ok(t.ctx(), createPerson, { name: "Aaron" });
+    const v = await t.ok(onLink("event", t.seeded.pickupId), getRsvpLinkView, {});
+    expect(v.people.slice(-2).map((p) => [p.name, p.recent])).toEqual([
+      ["Aaron", false],
+      ["Zed", false],
+    ]);
+    expect(v.people[0]?.recent).toBe(true);
+    // Answering moves someone up into the recent group.
+    await t.ok(onLink("event", t.seeded.pickupId), answerByLink, {
+      person: aaron.id,
+      eventId: t.seeded.pickupId,
+      status: "maybe",
+    });
+    const after = (await t.ok(t.ctx(), getRsvpLinkView, { eventId: t.seeded.pickupId })).people;
+    const at = after.findIndex((p) => p.id === aaron.id);
+    expect(after[at]?.recent).toBe(true);
+    expect(after.slice(0, at).every((p) => p.recent)).toBe(true);
+    expect(after.at(-1)).toMatchObject({ id: zed.id, recent: false });
   });
 
   it("a series link: its upcoming events, and the roster plus anyone who answered", async () => {
