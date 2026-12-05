@@ -4,6 +4,7 @@
  */
 import { cx, KindBadge } from "@/app/_ui/ui";
 import type { PlayerEvent, PlayerMoneyLine, PlayerView } from "@/core/commands";
+import { CopyHandle } from "./CopyText";
 import { PlayerRsvp, type RsvpBinding } from "./PlayerRsvp";
 
 export function PlayerGames({ v, rsvp }: { v: PlayerView; rsvp: RsvpBinding }) {
@@ -36,21 +37,17 @@ function MoneyLine({ l }: { l: PlayerMoneyLine }) {
         <span className="text-sm font-semibold text-[#7c2d12]">{l.title}</span>
         <span className="text-sm text-[#7c2d12]">{l.note}</span>
       </div>
-      {l.collector?.paymentHandle && (
-        <span className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-ink px-3.5 text-sm font-bold text-white">
-          {l.collector.paymentHandle}
-        </span>
-      )}
+      {l.collector?.paymentHandle && <CopyHandle handle={l.collector.paymentHandle} />}
     </section>
   );
 }
 
 const STATUS_TEXT: Record<string, string> = {
-  in: "IN",
-  maybe: "MAYBE",
-  out: "OUT",
-  waitlist: "ON THE WAITLIST",
-  invited: "NOT ANSWERED YET",
+  in: "In",
+  maybe: "Maybe",
+  out: "Out",
+  waitlist: "on the waitlist",
+  invited: "not answered yet",
 };
 
 /** One event card. Without `rsvp` (a shared link before anyone picks a name) it says how to answer instead. */

@@ -174,8 +174,12 @@ export const createSeries = defineWrite({
       ctx.crewId,
       input.roster.map((r) => r.person),
     );
-    if (new Set(people.map((p) => p.id)).size !== people.length)
-      throw new CommandError("invalid_input", "The roster lists someone twice.");
+    const twice = people.filter((p, i) => people.findIndex((q) => q.id === p.id) !== i);
+    if (twice.length)
+      throw new CommandError(
+        "invalid_input",
+        `The roster lists ${[...new Set(twice.map((p) => p.name))].join(", ")} twice. Make each person a regular or a sub, not both.`,
+      );
 
     const [row] = await ctx.db
       .insert(s.series)

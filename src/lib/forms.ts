@@ -12,6 +12,8 @@ export type FormState = {
   };
   /** A value shown once and never again (a new agent token). */
   secret?: string;
+  /** Event · Add people: names that aren't in the crew yet, offered as one "add them" tap. */
+  unknown?: { names: string[]; status: string };
 } | null;
 
 /**

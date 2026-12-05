@@ -245,14 +245,19 @@ export interface CoverageView {
   short: boolean;
   /** e.g. ["1 MB", "2 more players"]; empty when covered. */
   needs: string[];
-  positions: { position: Position; need: number; have: number; short: boolean; optional: boolean }[];
+  /** `flex`: names of "in" players who list this position as a later choice (information only, DESIGN §5). */
+  positions: { position: Position; need: number; have: number; short: boolean; optional: boolean; flex: string[] }[];
   /** Slots anyone can fill (4s hitters, rec, beach): players beyond the positional slots. */
   anySlots: { need: number; have: number; short: boolean } | null;
   /** The system coverage was computed for (from the primary lineup). */
   system: LineupSystem;
 }
 
-export function coverageView(c: Coverage, system: LineupSystem): CoverageView {
+export function coverageView(
+  c: Coverage,
+  system: LineupSystem,
+  names: ReadonlyMap<string, string> = new Map(),
+): CoverageView {
   return {
     inCount: c.inCount,
     onCourt: c.onCourt,
@@ -264,6 +269,7 @@ export function coverageView(c: Coverage, system: LineupSystem): CoverageView {
       have: p.have,
       short: p.short,
       optional: p.optional,
+      flex: p.flex.map((id) => names.get(id) ?? "someone"),
     })),
     anySlots: c.anySlots,
     system,
@@ -326,7 +332,14 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
     chat: chatUrl ? { url: chatUrl, label: ev.chatLabel ?? b.series?.chatLabel ?? "Chat" } : null,
     counts,
     capacity: ev.capacity,
-    coverage: format.onCourt > 0 ? coverageView(computeCoverage(format, b.rsvps.map(attendee), system), system) : null,
+    coverage:
+      format.onCourt > 0
+        ? coverageView(
+            computeCoverage(format, b.rsvps.map(attendee), system),
+            system,
+            new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])),
+          )
+        : null,
     lineupCount: b.lineups.length,
     unpaidCount: b.charges
       .filter((c) => c.status === "final")

@@ -132,11 +132,15 @@ export const createEvent = defineWrite({
     const title = input.title ?? series?.name;
     const kind = input.kind ?? series?.kind;
     const format = input.format ?? series?.format;
-    if (!title || !kind || !format)
+    if (!title || !kind || !format) {
+      const missing = [!title && "a title", !kind && "a kind", !format && "a format"].filter(Boolean);
       throw new CommandError(
         "invalid_input",
-        "Pick a series (seriesId), or give a one-off event a title, kind and format.",
+        `A one-off event needs ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}, or pick a series for it.`,
+        { missing: missing.map((m) => String(m).replace(/^an? /, "")) },
+        "Pass seriesId to use a series' title, kind and format, or pass title, kind and format.",
       );
+    }
     const allowTypewriter = checkTypewriterRule(input.allowTypewriter, !!series, format);
     const venueId =
       input.venue === undefined

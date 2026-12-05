@@ -293,7 +293,7 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
       {coverage.positions.length > 0 ? (
         <ul className="flex flex-col gap-1.5">
           {coverage.positions.map((p) => (
-            <li key={p.position} className="flex min-h-9 items-center gap-3 text-sm">
+            <li key={p.position} className="flex min-h-9 flex-wrap items-center gap-x-3 text-sm">
               <span className="w-28 flex-none font-semibold">{POSITION_LABELS[p.position]}</span>
               <span aria-hidden="true" className="flex flex-1 gap-1">
                 {Array.from({ length: Math.max(p.need, p.have) }, (_, i) => (
@@ -310,6 +310,11 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
                   {p.have}/{p.need}
                   {p.short ? " short" : ""}
                 </Chip>
+              )}
+              {p.short && p.flex.length > 0 && (
+                <span className="basis-full pl-31 text-[13px] text-ink-2">
+                  {p.flex.join(", ")} can play {p.position}
+                </span>
               )}
             </li>
           ))}

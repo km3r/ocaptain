@@ -4,10 +4,10 @@
  * follow the series' rule; a one-off event carries its own (DESIGN §5.1), so
  * the checkbox shows only for a one-off in a format that supports it.
  */
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { EventSummary } from "@/core/commands";
 import { FORMAT_IDS, FORMATS, getFormat, supportsSystem, type FormatId } from "@/domain/formats";
-import { Field, kindLabel, selectClass } from "./ui";
+import { Field, inputClass, kindLabel, selectClass } from "./ui";
 
 const typewriterOk = (f: string) =>
   (FORMAT_IDS as readonly string[]).includes(f) && supportsSystem(getFormat(f as FormatId), "typewriter");
@@ -35,12 +35,10 @@ export function NewEventFormatFields({
   series,
   kinds,
   preselect,
-  children,
 }: {
   series: { id: string; name: string }[];
   kinds: readonly EventSummary["kind"][];
   preselect: string;
-  children?: ReactNode;
 }) {
   const [seriesId, setSeriesId] = useState(preselect);
   const [format, setFormat] = useState("");
@@ -57,10 +55,12 @@ export function NewEventFormatFields({
           ))}
         </select>
       </Field>
-      {children}
+      <Field label="Title" hint={oneOff ? undefined : "Defaults to the series name."}>
+        <input name="title" required={oneOff} placeholder="Saturday pickup" className={inputClass} />
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Kind">
-          <select name="kind" defaultValue="" className={selectClass}>
+          <select name="kind" defaultValue="" required={oneOff} className={selectClass}>
             <option value="">{oneOff ? "Pick one" : "From series"}</option>
             {kinds.map((k) => (
               <option key={k} value={k}>
@@ -70,7 +70,13 @@ export function NewEventFormatFields({
           </select>
         </Field>
         <Field label="Format">
-          <select name="format" value={format} onChange={(e) => setFormat(e.target.value)} className={selectClass}>
+          <select
+            name="format"
+            value={format}
+            required={oneOff}
+            onChange={(e) => setFormat(e.target.value)}
+            className={selectClass}
+          >
             <option value="">{oneOff ? "Pick one" : "From series"}</option>
             <FormatOptions />
           </select>

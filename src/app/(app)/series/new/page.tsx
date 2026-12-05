@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { SkipDates } from "./SkipDates";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { Card, Field, inputClass, kindLabel, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
 import { listPeople, listVenues } from "@/core/commands";
@@ -72,6 +73,13 @@ async function NewSeriesForm() {
               <input name="chatLabel" placeholder="GroupMe" className={inputClass} />
             </Field>
           </div>
+          <Field label="Who answers RSVPs" hint="Events can override this.">
+            <select name="rsvpMode" defaultValue="" className={selectClass}>
+              <option value="">Same as the crew</option>
+              <option value="organizer">Organizers record RSVPs</option>
+              <option value="players">Players answer (own link or shared link)</option>
+            </select>
+          </Field>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" name="allowTypewriter" className="h-5 w-5 accent-accent" />
             Allow single-middle (typewriter) lineups · 6s 5-1 / 6-2 only
@@ -103,9 +111,7 @@ async function NewSeriesForm() {
               />
             </Field>
           </div>
-          <Field label="Skip dates" hint="YYYY-MM-DD, separated by spaces or commas. Skips push the season out a week.">
-            <input name="skipDates" placeholder="2026-12-24" className={inputClass} />
-          </Field>
+          <SkipDates />
         </Card>
 
         <Card className="flex flex-col gap-2">
@@ -113,28 +119,33 @@ async function NewSeriesForm() {
           {people.length ? (
             <ul className="flex flex-col">
               {people.map((p) => (
-                <li key={p.id} className="flex min-h-11 items-center gap-3 text-sm">
+                <li key={p.id} className="flex min-h-11 items-center gap-2 text-sm">
                   <span className="flex-1 font-semibold">{p.name}</span>
-                  <label className="flex min-h-11 items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      name="regulars"
-                      value={p.id}
-                      aria-label={`${p.name}: regular`}
-                      className="h-5 w-5 accent-accent"
-                    />{" "}
-                    Regular
-                  </label>
-                  <label className="flex min-h-11 items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      name="subs"
-                      value={p.id}
-                      aria-label={`${p.name}: sub`}
-                      className="h-5 w-5 accent-accent"
-                    />{" "}
-                    Sub
-                  </label>
+                  <fieldset className="flex overflow-hidden rounded-xl border border-line-strong">
+                    <legend className="sr-only">{p.name}</legend>
+                    {(
+                      [
+                        ["", "—"],
+                        ["regular", "Regular"],
+                        ["sub", "Sub"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <label
+                        key={value}
+                        className="flex min-h-11 cursor-pointer items-center px-2.5 text-[13px] font-semibold has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2"
+                      >
+                        <input
+                          type="radio"
+                          name={`role:${p.id}`}
+                          value={value}
+                          defaultChecked={value === ""}
+                          aria-label={value ? `${p.name}: ${label}` : `${p.name}: not on the roster`}
+                          className="sr-only"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </fieldset>
                 </li>
               ))}
             </ul>

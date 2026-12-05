@@ -339,7 +339,7 @@ export interface MoneySummary {
     name: string;
     owesCents: number;
     owes: string;
-    charges: { chargeId: string; title: string; amount: string }[];
+    charges: { chargeId: string; title: string; amount: string; owner: { kind: "event" | "series"; id: string } }[];
   }[];
   /** Finalised charges with something unpaid. */
   open: ChargeView[];
@@ -347,6 +347,36 @@ export interface MoneySummary {
   drafts: ChargeView[];
   /** Recently settled (all paid), newest first, up to 10. */
   settled: ChargeView[];
+}
+
+/** Unpaid finalised shares per person (get_money_summary's "who owes", and get_person's "owes"). */
+export async function moneyOwedBy(ctx: RunContext, views?: readonly ChargeView[]) {
+  const money = (n: number) => formatCents(n, ctx.crew.currency);
+  const out = new Map<
+    string,
+    {
+      name: string;
+      totalCents: number;
+      total: string;
+      charges: { chargeId: string; title: string; amount: string; owner: { kind: "event" | "series"; id: string } }[];
+    }
+  >();
+  for (const c of views ?? (await chargeViews(ctx))) {
+    if (c.status !== "final") continue;
+    for (const sh of c.shares.filter((x) => !x.paid && x.amountCents > 0)) {
+      const cur = out.get(sh.personId) ?? { name: sh.name, totalCents: 0, total: "", charges: [] };
+      cur.totalCents += sh.amountCents;
+      cur.total = money(cur.totalCents);
+      cur.charges.push({
+        chargeId: c.id,
+        title: `${c.owner.title} · ${c.label}`,
+        amount: sh.amount,
+        owner: { kind: c.owner.kind, id: c.owner.id },
+      });
+      out.set(sh.personId, cur);
+    }
+  }
+  return out;
 }
 
 export const getMoneySummary = defineRead({
@@ -360,22 +390,14 @@ export const getMoneySummary = defineRead({
     const all = await chargeViews(ctx);
     const money = (n: number) => formatCents(n, ctx.crew.currency);
     const final = all.filter((c) => c.status === "final");
-    const byPerson = new Map<string, MoneySummary["byPerson"][number]>();
-    for (const c of final)
-      for (const sh of c.shares.filter((x) => !x.paid && x.amountCents > 0)) {
-        const cur = byPerson.get(sh.personId) ?? {
-          personId: sh.personId,
-          name: sh.name,
-          owesCents: 0,
-          owes: "",
-          charges: [],
-        };
-        cur.owesCents += sh.amountCents;
-        cur.charges.push({ chargeId: c.id, title: `${c.owner.title} · ${c.label}`, amount: sh.amount });
-        byPerson.set(sh.personId, cur);
-      }
-    const people = [...byPerson.values()]
-      .map((p) => ({ ...p, owes: money(p.owesCents) }))
+    const people = [...(await moneyOwedBy(ctx, all)).entries()]
+      .map(([personId, p]) => ({
+        personId,
+        name: p.name,
+        owesCents: p.totalCents,
+        owes: p.total,
+        charges: p.charges,
+      }))
       .sort((a, z) => z.owesCents - a.owesCents || a.name.localeCompare(z.name));
     const outstandingCents = people.reduce((n, p) => n + p.owesCents, 0);
     return {

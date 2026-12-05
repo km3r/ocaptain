@@ -207,7 +207,7 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
               <select name="rsvpMode" defaultValue={x.rsvpMode ?? ""} className={selectClass}>
                 <option value="">Crew default ({crew.rsvpMode === "players" ? "players" : "organizers"})</option>
                 <option value="organizer">Organizers record RSVPs</option>
-                <option value="players">Players answer on their links</option>
+                <option value="players">Players answer (own link or shared link)</option>
               </select>
             </Field>
             {typewriter && (

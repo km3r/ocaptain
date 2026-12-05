@@ -76,13 +76,16 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
       </Field>
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-1 text-sm font-semibold">RSVPs</legend>
-        <Field label="Who answers" hint="Players answer on their own links; organizers can always set anyone.">
+        <Field
+          label="Who answers RSVPs"
+          hint="Players answer on their player link or a shared RSVP link; organizers can always set anyone."
+        >
           <select name="rsvpMode" defaultValue={e?.rsvpModeOverride ?? ""} className={selectClass}>
             <option value="">
               Same as the series or crew{e ? ` (${e.rsvpMode === "players" ? "players" : "organizers"})` : ""}
             </option>
             <option value="organizer">Organizers record RSVPs</option>
-            <option value="players">Players answer on their links</option>
+            <option value="players">Players answer (own link or shared link)</option>
           </select>
         </Field>
         <div className="grid grid-cols-2 gap-3">

@@ -66,7 +66,7 @@ async function SettingsContent() {
             >
               <select name="rsvpMode" defaultValue={info.rsvpMode} className={selectClass}>
                 <option value="organizer">Organizers record RSVPs</option>
-                <option value="players">Players answer on their links</option>
+                <option value="players">Players answer (own link or shared link)</option>
               </select>
             </Field>
             <div className="flex gap-2 *:flex-1">

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import {
   addMeAction,
@@ -11,10 +12,18 @@ import {
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { ConfirmForm } from "@/app/_ui/ConfirmForm";
 import { CopyText } from "@/app/_ui/CopyText";
+import { STATUS_LABEL } from "@/app/_ui/status";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
 import { btn, Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getCrew, getPerson, getPlayerLink, type CommandContext, type PersonView } from "@/core/commands";
+import {
+  getCrew,
+  getPerson,
+  getPlayerLink,
+  type CommandContext,
+  type PersonDetail,
+  type PersonView,
+} from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
 
@@ -42,6 +51,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
         eyebrow={p.archived ? "Archived" : undefined}
       />
       <div className="flex flex-col gap-4 px-4">
+        <HistoryCard p={p} />
         <Card className="flex flex-col gap-3">
           <ActionForm action={updatePersonAction} draft={`person:${p.id}`}>
             <input type="hidden" name="personId" value={p.id} />
@@ -105,7 +115,7 @@ async function PlayerLinkCard({ p, ctx }: { p: PersonView; ctx: CommandContext }
   const answers =
     crew.rsvpMode === "players"
       ? `${p.name} can answer for any event unless a series or event says organizers record RSVPs.`
-      : `${p.name} can answer only where a series or event is set to “players answer on their links”. Elsewhere it shows what you’ve recorded.`;
+      : `${p.name} can answer only where a series or event is set to “Players answer”. Elsewhere it shows what you’ve recorded.`;
   return (
     <Card aria-labelledby="player-link" className="flex flex-col gap-3">
       <SectionTitle id="player-link" aside={url ? "On" : "Off"}>
@@ -219,5 +229,57 @@ function UnlinkChoice({ name }: { name: string }) {
         </span>
       </span>
     </label>
+  );
+}
+
+/** What they owe and their recent games (DESIGN §6 "history, owed"); Money's "Who owes" links here. */
+function HistoryCard({ p }: { p: PersonDetail }) {
+  const chargeHref = (o: { kind: "event" | "series"; id: string }) =>
+    o.kind === "event" ? `/events/${o.id}/money` : `/series/${o.id}/money`;
+  return (
+    <Card aria-labelledby="history" className="flex flex-col gap-2 text-sm">
+      <SectionTitle id="history" aside={p.owes.totalCents > 0 ? `owes ${p.owes.total}` : "owes nothing"}>
+        Games and money
+      </SectionTitle>
+      {p.owes.charges.length > 0 && (
+        <ul className="flex flex-col">
+          {p.owes.charges.map((c) => (
+            <li key={c.chargeId}>
+              <Link
+                href={chargeHref(c.owner)}
+                className="-mx-2 flex min-h-11 items-center justify-between gap-2 rounded-xl px-2 hover:bg-ground"
+              >
+                <span>{c.title}</span>
+                <span className="font-semibold text-warn-ink">{c.amount}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.recentGames.length > 0 ? (
+        <ul className="flex flex-col border-t border-line pt-1">
+          {p.recentGames.map((g) => (
+            <li key={g.eventId}>
+              <Link
+                href={`/events/${g.eventId}`}
+                className="-mx-2 flex min-h-11 items-center justify-between gap-2 rounded-xl px-2 hover:bg-ground"
+              >
+                <span className="min-w-0">
+                  <span className="font-medium">{g.title}</span>
+                  <span className="block text-[13px] text-muted">
+                    {g.when}
+                    {g.upcoming ? " · upcoming" : ""}
+                    {g.cancelled ? " · cancelled" : ""}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[13px] font-semibold text-ink-2">{STATUS_LABEL[g.status]}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-muted">No games in the last two months.</p>
+      )}
+    </Card>
   );
 }

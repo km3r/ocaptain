@@ -7,6 +7,7 @@
 import { useActionState, useOptimistic, useRef, startTransition } from "react";
 import { setRsvpAction } from "@/app/actions";
 import type { RsvpStatus } from "@/domain/types";
+import { STATUS_LABEL } from "./status";
 import { cx } from "./ui";
 
 const CHOICES: { status: RsvpStatus; label: string }[] = [
@@ -15,14 +16,6 @@ const CHOICES: { status: RsvpStatus; label: string }[] = [
   { status: "out", label: "Out" },
   { status: "invited", label: "?" },
 ];
-
-export const STATUS_LABEL: Record<RsvpStatus, string> = {
-  in: "In",
-  maybe: "Maybe",
-  out: "Out",
-  invited: "Not answered",
-  waitlist: "Waitlist",
-};
 
 export const statusStyle = (s: RsvpStatus) =>
   ({

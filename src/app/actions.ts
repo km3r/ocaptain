@@ -206,17 +206,77 @@ export async function setRsvpAction(_prev: FormState, fd: FormData): Promise<For
 }
 
 /** "Add people": several names at once, comma or newline separated, one status. */
+/**
+ * Event · Add people. Names pasted from the group chat that aren't in the crew yet don't block the
+ * rest (UX review 2026-12-05 #2): the ones that match are saved, and the form offers one tap to add
+ * the others to the crew with the same answer (`addNew` + `newNames`).
+ */
 export async function addRsvpsAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const eventId = str(fd, "eventId") ?? "";
+  const status = (str(fd, "status") ?? "in") as RsvpStatus;
+  if (fd.get("addNew") === "1") {
+    const names = jsonNames(str(fd, "newNames"));
+    const newStatus = (str(fd, "newStatus") ?? status) as RsvpStatus;
+    const added: string[] = [];
+    for (const name of names) {
+      const r = await write(fd, createPerson, { name });
+      if (!r.ok) return { error: failMessage(r) };
+      if (r.status === "done") added.push(r.result.id);
+    }
+    const r = await write(fd, setRsvps, { eventId, rsvps: added.map((person) => ({ person, status: newStatus })) });
+    if (!r.ok) return { error: failMessage(r) };
+    return { ok: `Added ${listNames(names)} to the crew and marked them ${STATUS_WORD[newStatus]}.` };
+  }
   const names = [...all(fd, "personId"), ...(str(fd, "names") ?? "").split(/[,\n]/)]
     .map((n) => n.trim())
     .filter(Boolean);
   if (!names.length) return { error: "Pick or type at least one person." };
-  const status = (str(fd, "status") ?? "in") as RsvpStatus;
-  const r = await write(fd, setRsvps, {
-    eventId: str(fd, "eventId") ?? "",
-    rsvps: names.map((person) => ({ person, status })),
-  });
-  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+  const save = (refs: string[]) => write(fd, setRsvps, { eventId, rsvps: refs.map((person) => ({ person, status })) });
+  const r = await save(names);
+  if (r.ok) return { ok: r.status === "done" ? r.summary : undefined };
+  const unknown = unknownNames(r);
+  if (!unknown) return { error: failMessage(r) };
+  const known = names.filter((n) => !unknown.includes(n));
+  let saved: string | undefined;
+  if (known.length) {
+    const again = await save(known);
+    if (!again.ok) return { error: failMessage(again) };
+    saved = again.status === "done" ? again.summary : undefined;
+  }
+  return {
+    ...(saved ? { ok: saved } : {}),
+    unknown: { names: unknown, status },
+  };
+}
+
+const STATUS_WORD: Record<RsvpStatus, string> = {
+  in: "In",
+  maybe: "Maybe",
+  out: "Out",
+  invited: "invited",
+  waitlist: "on the waitlist",
+};
+
+/** The list the "add them" button carries back (a JSON array of names). */
+function jsonNames(raw: string | undefined): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(v) ? v.filter((n): n is string => typeof n === "string" && n.trim() !== "") : [];
+  } catch {
+    return [];
+  }
+}
+
+const listNames = (names: readonly string[]) =>
+  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** The names set_rsvps couldn't find, if that's the only problem (an ambiguous name needs a pick). */
+function unknownNames(r: { error: { code: string; details?: unknown } }): string[] | null {
+  if (r.error.code !== "not_found") return null;
+  const d = r.error.details as { unresolved?: { ref: string; problem: string }[] } | undefined;
+  const list = d?.unresolved;
+  if (!list?.length || list.some((u) => u.problem !== "not_found")) return null;
+  return list.map((u) => u.ref);
 }
 
 // ── Events ───────────────────────────────────────────────────────────────
@@ -348,10 +408,12 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
     chatUrl: str(fd, "chatUrl"),
     chatLabel: str(fd, "chatLabel"),
     allowTypewriter: bool(fd, "allowTypewriter"),
-    roster: [
-      ...all(fd, "regulars").map((person) => ({ person, role: "regular" as const })),
-      ...all(fd, "subs").map((person) => ({ person, role: "sub" as const })),
-    ],
+    rsvpMode: modeOf(fd) ?? undefined,
+    roster: [...fd.entries()].flatMap(([k, v]) =>
+      k.startsWith("role:") && (v === "regular" || v === "sub")
+        ? [{ person: k.slice(5), role: v as "regular" | "sub" }]
+        : [],
+    ),
     schedule:
       firstDate && time && weeks
         ? {
@@ -359,7 +421,7 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
             time,
             weeks,
             durationMinutes: int(fd, "durationMinutes"),
-            skipDates: (str(fd, "skipDates") ?? "").split(/[\s,]+/).filter(Boolean),
+            skipDates: [...all(fd, "skipDate"), ...(str(fd, "skipDates") ?? "").split(/[\s,]+/)].filter(Boolean),
           }
         : undefined,
   });
