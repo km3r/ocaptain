@@ -19,21 +19,23 @@ const thursday = () => t.ok(t.ctx(), getEvent, { eventId: t.seeded.thursdayId })
 
 describe("update_crew: emoji and colour", () => {
   it("defaults to a volleyball on sand", async () => {
+    // The demo crew has 🦈 and the default colour.
+    expect(await t.ok(t.ctx(), getCrew, {})).toMatchObject({ emoji: "🦈", color: "sand" });
+    await t.ok(t.ctx(), updateCrew, { emoji: "" });
     expect(await t.ok(t.ctx(), getCrew, {})).toMatchObject({ emoji: null, color: "sand" });
     expect((await thursday()).cover).toBe("🏐");
   });
 
   it("sets both, logs them, and undoes", async () => {
-    const crew = await t.ok(t.ctx(), updateCrew, { emoji: " 🦈 ", color: "clay" });
-    expect(crew).toMatchObject({ emoji: "🦈", color: "clay" });
+    const crew = await t.ok(t.ctx(), updateCrew, { emoji: " 🔥 ", color: "clay" });
+    expect(crew).toMatchObject({ emoji: "🔥", color: "clay" });
     const entry = await lastActivity();
-    expect(entry?.summary).toBe("Crew settings: emoji 🦈; colour clay");
+    expect(entry?.summary).toBe("Crew settings: emoji 🔥; colour clay");
     await t.ok(t.ctx(), undo, { activityId: entry?.id ?? "" });
-    expect(await t.ok(t.ctx(), getCrew, {})).toMatchObject({ emoji: null, color: "sand" });
+    expect(await t.ok(t.ctx(), getCrew, {})).toMatchObject({ emoji: "🦈", color: "sand" });
   });
 
   it("clears the emoji with null or an empty string", async () => {
-    await t.ok(t.ctx(), updateCrew, { emoji: "🦈" });
     expect(await t.ok(t.ctx(), updateCrew, { emoji: "" })).toMatchObject({ emoji: null });
     await t.ok(t.ctx(), updateCrew, { emoji: "🦈" });
     expect(await t.ok(t.ctx(), updateCrew, { emoji: null })).toMatchObject({ emoji: null });
@@ -41,7 +43,7 @@ describe("update_crew: emoji and colour", () => {
 
   it("saving the default colour on a crew that never picked one is a no-op", async () => {
     const before = (await t.activityRows()).length;
-    await t.ok(t.ctx(), updateCrew, { color: "sand", emoji: "" });
+    await t.ok(t.ctx(), updateCrew, { color: "sand", emoji: "🦈" });
     expect(await t.activityRows()).toHaveLength(before);
   });
 
@@ -119,6 +121,6 @@ describe("links carry the look", () => {
 
     const rv = await t.ok(t.ctx(), getRsvpLinkView, { eventId: t.seeded.pickupId });
     expect(rv.look).toEqual({ emoji: "🦈", color: "sky" });
-    expect(rv.events[0]?.cover).toBe("🦈");
+    expect(rv.events[0]?.cover).toBe("☀️");
   });
 });
