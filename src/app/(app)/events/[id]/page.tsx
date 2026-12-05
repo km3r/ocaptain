@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { addRsvpsAction, newLineupAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { CopyText } from "@/app/_ui/CopyText";
+import { UpdateText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
@@ -50,9 +50,10 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
   const { id } = await params;
   const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
-  const [e, update, people, rsvpLink] = await Promise.all([
+  const [e, update, quietUpdate, people, rsvpLink] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, draftChatUpdate, { eventId: id }),
+    read(ctx, draftChatUpdate, { eventId: id, nudge: false }),
     read(ctx, listPeople, {}),
     read(ctx, getRsvpLink, { eventId: id }),
   ]);
@@ -274,7 +275,12 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
 
         <Card aria-labelledby="update" className="flex flex-col gap-3">
           <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
-          <CopyText text={update.text} chat={update.chat} />
+          <UpdateText
+            withNames={update.text}
+            withoutNames={quietUpdate.text}
+            chat={update.chat}
+            shareUrl={update.rsvpUrl}
+          />
         </Card>
 
         {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}

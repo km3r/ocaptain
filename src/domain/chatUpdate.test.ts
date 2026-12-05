@@ -35,6 +35,25 @@ describe("buildUpdateText", () => {
     );
   });
 
+  it("names who hasn't answered and says when to answer by (Q7)", () => {
+    const text = buildUpdateText({
+      when: "Thu 7:00 pm",
+      title: "League",
+      inNames: ["Maya"],
+      maybeNames: ["Ren"],
+      noAnswerNames: ["Sam", "Lena"],
+      answerBy: "Wed 12/9 · 6:00 pm",
+    });
+    expect(text.split("\n").slice(1)).toEqual([
+      "IN (1): Maya",
+      "MAYBE: Ren",
+      "No answer yet: Sam, Lena",
+      "Maybe or not sure? Let us know by Wed 12/9 · 6:00 pm.",
+    ]);
+    // Nobody to chase: no deadline line either.
+    expect(buildUpdateText({ when: "x", title: "y", inNames: ["Maya"], answerBy: "Wed" })).not.toContain("Let us know");
+  });
+
   it("includes cost and RSVP link when given, and handles nobody in", () => {
     const text = buildUpdateText({
       when: "Sat 10:00 am",

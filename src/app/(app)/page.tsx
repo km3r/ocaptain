@@ -2,10 +2,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
-import { EventCard } from "@/app/_ui/EventCard";
+import { EventCard, hasEnded } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
 import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getAttention, getCrew, listEvents, type AttentionView } from "@/core/commands";
+import { draftChatUpdate, getAttention, getCrew, listEvents, type AttentionView } from "@/core/commands";
 import { localDate } from "@/domain/time";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { read } from "@/lib/run";
@@ -35,6 +35,14 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
     read(ctx, getCrew, {}),
   ]);
   const shown = kind ? events.filter((e) => e.kind === kind) : events;
+  // A ready-made update per upcoming event, for one-tap Share on its card.
+  const updates = new Map(
+    await Promise.all(
+      shown
+        .filter((e) => e.status === "scheduled" && !hasEnded(e, now))
+        .map(async (e) => [e.id, await read(ctx, draftChatUpdate, { eventId: e.id })] as const),
+    ),
+  );
   // A new crew: guide the setup instead of showing filters and an empty activity log.
   const settingUp = info.people < 4 || (events.length === 0 && attention.items.length === 0);
   const urgent = attention.items.filter((a) => a.severity === "high").length;
@@ -133,7 +141,10 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
       </div>
       <div className="flex flex-col gap-3 px-4">
         {shown.length ? (
-          shown.map((e) => <EventCard key={e.id} e={e} now={now} />)
+          shown.map((e) => {
+            const u = updates.get(e.id);
+            return <EventCard key={e.id} e={e} now={now} share={u ? { text: u.text, url: u.rsvpUrl } : null} />;
+          })
         ) : (
           <Empty>
             {kind ? `No ${kindLabel(kind).toLowerCase()} events in the next 10 days.` : "Nothing in the next 10 days."}{" "}

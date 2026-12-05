@@ -28,7 +28,13 @@ export function RsvpLinkCard({ info }: { info: RsvpLinkInfo }) {
       )}
       {info.url ? (
         <>
-          <CopyText text={info.url} label={`RSVP link for ${info.title}`} copyLabel="Copy link" rows={2} />
+          <CopyText
+            text={info.url}
+            label={`RSVP link for ${info.title}`}
+            copyLabel="Copy link"
+            rows={2}
+            shareUrl={info.url}
+          />
           <p className="text-sm">
             <a
               href={info.url}

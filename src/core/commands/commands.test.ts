@@ -529,6 +529,18 @@ describe("feed", () => {
     expect(d.text).toContain("NEED: 1 MB");
   });
 
+  it("draft_chat_update names who hasn't answered unless nudge is off, and says when RSVPs close (Q7)", async () => {
+    const pickup = t.seeded.pickupId;
+    const on = await t.ok(t.ctx(), draftChatUpdate, { eventId: pickup });
+    expect(on.text).toMatch(/No answer yet: Alex, Lena, Sam/);
+    expect(on.text).toMatch(/Let us know by Fri/);
+    expect(on.rsvpUrl).toMatch(/\/r\//);
+    const off = await t.ok(t.ctx(), draftChatUpdate, { eventId: pickup, nudge: false });
+    expect(off.text).not.toContain("No answer yet");
+    // Nobody left to chase in the text, so no deadline line either.
+    expect(off.text).not.toContain("Let us know");
+  });
+
   it("list_activity: newest first, then a cursor to catch up oldest first", async () => {
     const c = t.agent(["read", "rsvp"]);
     await t.ok(c, setRsvps, { eventId: thu(), rsvps: [{ person: "Ren", status: "in" }] });

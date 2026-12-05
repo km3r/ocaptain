@@ -10,6 +10,13 @@ export interface UpdateInput {
   coverage?: Coverage | null;
   costLine?: string | null;
   rsvpUrl?: string | null;
+  /**
+   * People asked who haven't answered (roster regulars, invited). Named in the text
+   * unless the organizer turns that off (ideation review Q7: chase the silent ones).
+   */
+  noAnswerNames?: readonly string[];
+  /** Crew-local close time ("Wed 12/9 · 6:00 pm") while RSVPs are still open. */
+  answerBy?: string | null;
 }
 
 /** Human-readable "needs" from coverage, e.g. ["1 MB", "1 more player"]. */
@@ -34,6 +41,9 @@ export function buildUpdateText(input: UpdateInput): string {
   lines.push([input.when, input.where, input.title].filter(Boolean).join(" · "));
   lines.push(`IN (${input.inNames.length}): ${input.inNames.join(", ") || "nobody yet"}`);
   if (input.maybeNames?.length) lines.push(`MAYBE: ${input.maybeNames.join(", ")}`);
+  if (input.noAnswerNames?.length) lines.push(`No answer yet: ${input.noAnswerNames.join(", ")}`);
+  if (input.answerBy && (input.maybeNames?.length || input.noAnswerNames?.length))
+    lines.push(`Maybe or not sure? Let us know by ${input.answerBy}.`);
   if (input.coverage) {
     const needs = describeNeeds(input.coverage);
     lines.push(needs.length ? `NEED: ${needs.join(", ")}. Reply here if you can play!` : "Full squad. See you there.");
