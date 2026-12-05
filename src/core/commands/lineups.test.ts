@@ -3,7 +3,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as s from "@/db/schema";
 import { createEvent, getEvent } from "./events";
 import { listActivity } from "./feed";
-import { deleteLineup, getLineup, setPrimaryLineup, suggestLineupCommand, upsertLineup } from "./lineups";
+import { CommandError } from "./core";
+import {
+  bumpLineupVersion,
+  deleteLineup,
+  getLineup,
+  setPrimaryLineup,
+  suggestLineupCommand,
+  upsertLineup,
+} from "./lineups";
 import { setRsvps } from "./rsvps";
 import { setup } from "./testing";
 import { undo } from "./undo";
@@ -172,5 +180,15 @@ describe("primary and delete", () => {
     const reader = t.agent(["read"]);
     expect((await t.err(reader, upsertLineup, { lineupId: plans.a, name: "X" })).code).toBe("forbidden");
     expect((await t.ok(reader, getLineup, { lineupId: plans.a })).name).toBe("Plan A · Diego mid");
+  });
+});
+
+describe("concurrent edits", () => {
+  it("a write based on a stale version conflicts instead of overwriting", async () => {
+    const l = await t.ok(t.ctx(), getLineup, { lineupId: plans.a });
+    await t.ok(t.ctx(), upsertLineup, { lineupId: plans.a, name: "Plan A2" }); // a co-captain saves first
+    const stale = { id: plans.a, name: l.name, version: l.version };
+    await expect(bumpLineupVersion(t.db, stale, { name: "Mine" })).rejects.toThrow(CommandError);
+    expect((await t.ok(t.ctx(), getLineup, { lineupId: plans.a })).name).toBe("Plan A2");
   });
 });

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { getFormat, LINEUP_SYSTEMS, lineupSlots, supportsSystem, type LineupSystem } from "@/domain/formats";
 import * as s from "@/db/schema";
 import { CommandError, defineWrite, notFound, type Queryable, type RunContext } from "./core";
-import { lineupId, loadLineup, upsertLineup } from "./lineups";
+import { bumpLineupVersion, lineupId, loadLineup, upsertLineup } from "./lineups";
 import { loadSeries } from "./resolve";
 import { eventId } from "./schemas";
 
@@ -101,6 +101,8 @@ async function writeSlots(db: Queryable, id: string, slots: Record<string, strin
   if (rows.length) await db.insert(s.lineupSlots).values(rows);
 }
 
+const slotsKey = (slots: Record<string, string>) => JSON.stringify(Object.entries(slots).sort());
+
 const stateSchema = z.object({
   name: z.string(),
   system: z.enum(LINEUP_SYSTEMS),
@@ -131,10 +133,7 @@ export const saveLineupTemplate = defineWrite({
     let id: string;
     if (existing) {
       id = existing.id;
-      await ctx.db
-        .update(s.lineups)
-        .set({ system: l.system, version: existing.version + 1 })
-        .where(eq(s.lineups.id, id));
+      await bumpLineupVersion(ctx.db, existing, { system: l.system });
     } else {
       const [row] = await ctx.db
         .insert(s.lineups)
@@ -150,21 +149,32 @@ export const saveLineupTemplate = defineWrite({
       summary: `${existing ? "Replaced" : "Saved"} the ${b.series.name} lineup template “${name}”`,
       undo: {
         templateId: id,
+        after: { system: l.system, slots: l.slots },
         before: existing ? { name: existing.name, system: existing.system, slots: existing.slots } : null,
       },
     };
   },
   async undo(ctx, data) {
-    const { templateId: id, before } = z.object({ templateId: z.string(), before: stateSchema.nullable() }).parse(data);
+    const {
+      templateId: id,
+      after,
+      before,
+    } = z
+      // `after` is missing from entries written before it was recorded; those undo unchecked, as they always did.
+      .object({
+        templateId: z.string(),
+        after: stateSchema.omit({ name: true }).optional(),
+        before: stateSchema.nullable(),
+      })
+      .parse(data);
     const { t } = await loadTemplate(ctx, id);
+    if (after && (t.system !== after.system || slotsKey(t.slots) !== slotsKey(after.slots)))
+      throw new CommandError("conflict", `The lineup template “${t.name}” was changed since. Save it again instead.`);
     if (!before) {
       await ctx.db.delete(s.lineups).where(eq(s.lineups.id, t.id));
       return { summary: `Removed the lineup template “${t.name}”` };
     }
-    await ctx.db
-      .update(s.lineups)
-      .set({ system: before.system, version: t.version + 1 })
-      .where(eq(s.lineups.id, t.id));
+    await bumpLineupVersion(ctx.db, t, { system: before.system });
     await writeSlots(ctx.db, t.id, before.slots);
     return { summary: `Restored the lineup template “${t.name}”` };
   },

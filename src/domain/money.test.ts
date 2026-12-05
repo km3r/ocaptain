@@ -3,6 +3,7 @@ import {
   estimateShares,
   formatCents,
   MoneyError,
+  PaidShareError,
   parseCents,
   resplitCharge,
   splitCharge,
@@ -96,10 +97,13 @@ describe("formatting and parsing", () => {
     ["$96.50", 9650],
     ["12.5", 1250],
     ["1,200", 120000],
+    ["$1,234,567.89", 123456789],
     [" 0.07 ", 7],
   ])("parses %s", (input, cents) => expect(parseCents(input)).toBe(cents));
 
-  it.each(["", "abc", "-5", "1.234", "1.2.3"])("rejects %j", (input) => expect(parseCents(input)).toBeNull());
+  it.each(["", "abc", "-5", "1.234", "1.2.3", "12,50", "1,25", "1,2345", ",500", "1,000,00"])("rejects %j", (input) =>
+    expect(parseCents(input)).toBeNull(),
+  );
 });
 
 describe("resplitCharge (paid shares are locked)", () => {
@@ -160,6 +164,28 @@ describe("resplitCharge (paid shares are locked)", () => {
       ["a", 1500, true],
       ["b", 1500, false],
     ]);
+  });
+
+  it("custom: a paid person's own amount is accepted and ignored; their share stays as paid", () => {
+    const r = resplitCharge(
+      { kind: "custom", amounts: { jordan: 3200, diego: 4000, lena: 1000 } },
+      ["jordan", "diego", "lena"],
+      existing,
+    );
+    expect(r.shares.map((s) => [s.personId, s.amountCents, s.kept])).toEqual([
+      ["maya", 3200, true],
+      ["jordan", 3200, true],
+      ["priya", 3200, true],
+      ["diego", 4000, false],
+      ["lena", 1000, false],
+    ]);
+  });
+
+  it("custom: a different amount for someone who already paid is refused, naming them", () => {
+    const call = () =>
+      resplitCharge({ kind: "custom", amounts: { jordan: 2000, diego: 4000 } }, ["jordan", "diego"], existing);
+    expect(call).toThrow(PaidShareError);
+    expect(call).toThrow(expect.objectContaining({ personId: "jordan", paidCents: 3200, askedCents: 2000 }));
   });
 });
 

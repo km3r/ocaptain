@@ -89,6 +89,32 @@ async function writeSlots(db: Queryable, id: string, slots: Record<string, strin
   if (rows.length) await db.insert(s.lineupSlots).values(rows);
 }
 
+/**
+ * Optimistic concurrency for lineups and templates (as bumpRowVersion is for
+ * people and series): write only if the row is still at the version we read,
+ * so two co-captains editing one lineup get a conflict, not a lost edit.
+ */
+export async function bumpLineupVersion(
+  db: Queryable,
+  row: { id: string; name: string; version: number },
+  set: { name?: string; system?: LineupSystem } = {},
+): Promise<number> {
+  const next = row.version + 1;
+  const updated = await db
+    .update(s.lineups)
+    .set({ ...set, version: next })
+    .where(and(eq(s.lineups.id, row.id), eq(s.lineups.version, row.version)))
+    .returning({ v: s.lineups.version });
+  if (!updated.length)
+    throw new CommandError(
+      "conflict",
+      `“${row.name}” was changed by someone else just now. Reload and try again.`,
+      undefined,
+      "Call get_lineup (or get_series for a template) and retry.",
+    );
+  return next;
+}
+
 /** Make one lineup the event's primary (or none). */
 async function setPrimary(db: Queryable, eventIdValue: string, id: string | null) {
   await db.update(s.lineups).set({ isPrimary: false }).where(eq(s.lineups.eventId, eventIdValue));
@@ -292,11 +318,7 @@ export const upsertLineup = defineWrite({
     let version: number;
     if (l) {
       id = l.id;
-      version = l.version + 1;
-      await ctx.db
-        .update(s.lineups)
-        .set({ name: after.name, system: after.system, version })
-        .where(eq(s.lineups.id, id));
+      version = await bumpLineupVersion(ctx.db, l, { name: after.name, system: after.system });
     } else {
       const [row] = await ctx.db
         .insert(s.lineups)
@@ -329,10 +351,7 @@ export const upsertLineup = defineWrite({
       if (l.isPrimary) await setPrimary(ctx.db, b.ev.id, u.primaryBefore);
       return { summary: `Removed “${l.name}” from ${b.ev.title}` };
     }
-    await ctx.db
-      .update(s.lineups)
-      .set({ name: u.before.name, system: u.before.system, version: l.version + 1 })
-      .where(eq(s.lineups.id, l.id));
+    await bumpLineupVersion(ctx.db, l, { name: u.before.name, system: u.before.system });
     await writeSlots(ctx.db, l.id, u.before.slots);
     if (primaryOf(b) !== u.primaryBefore) await setPrimary(ctx.db, b.ev.id, u.primaryBefore);
     return { summary: `Restored “${u.before.name}” for ${b.ev.title}` };

@@ -12,6 +12,7 @@
  * Privacy: the collector's payment handle appears only when they allow it
  * (showPaymentHandle) or the caller has `admin`.
  */
+import { createHash } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { buildWhoOwesText } from "@/domain/chatUpdate";
@@ -19,6 +20,7 @@ import {
   estimateShares,
   formatCents,
   MoneyError,
+  PaidShareError,
   resplitCharge as resplitShares,
   splitCharge,
   summarizeShares,
@@ -44,7 +46,13 @@ type ShareRow = typeof s.chargeShares.$inferSelect;
 
 export const chargeId = z.string().min(1).describe("Charge id (from get_money_summary or get_event's charges)");
 const cents = (what: string) =>
-  z.number().int().min(0).max(10_000_000).describe(`${what} in integer cents ($96.50 = 9650)`);
+  z
+    .number()
+    .int()
+    // Forms send -1 for input parseCents refused ("12,50").
+    .min(0, `${what} isn't a valid amount. Use dollars and cents, like 96 or 96.50.`)
+    .max(10_000_000)
+    .describe(`${what} in integer cents ($96.50 = 9650)`);
 
 // ── Views ────────────────────────────────────────────────────────────────
 
@@ -132,7 +140,24 @@ function ruleOf(
   return { kind: "even", totalCents: c.totalCents };
 }
 
-/** Who a charge is split over right now: "in" RSVPs, or the series roster's regulars. */
+/**
+ * What a split's confirm token is bound to: the charge's version plus who owes
+ * what. RSVPs and the roster don't bump the charge, so without the shares a
+ * token previewed as "6 × $16" could confirm as "8 × $12".
+ */
+function splitVersion(c: ChargeRow, shares: readonly { personId: string; amountCents: number }[]): string {
+  const key = shares
+    .map((sh) => `${sh.personId}=${sh.amountCents}`)
+    .sort()
+    .join(",");
+  return `${c.version}:${createHash("sha256").update(key).digest("base64url").slice(0, 16)}`;
+}
+
+/**
+ * Who a charge is split over right now: "in" RSVPs, or the series roster's
+ * regulars. Someone archived after saying they're in still counts for that
+ * event (they played, so they pay); the roster only counts active regulars.
+ */
 function participantsOf(c: ChargeRow, x: ChargeContext): string[] {
   const ev = c.eventId ? x.events.get(c.eventId) : undefined;
   const active = (id: string) => !x.people.get(id)?.archivedAt;
@@ -539,7 +564,7 @@ export const updateCharge = defineWrite({
       splitOver:
         splitKind === "custom"
           ? ("custom" as const)
-          : (input.over ?? (c.splitOver === "custom" ? "attendees" : c.splitOver)),
+          : (input.over ?? (c.splitOver !== "custom" ? c.splitOver : c.seriesId ? "roster" : "attendees")),
       totalCents: splitKind === "even" ? (input.totalCents ?? c.totalCents) : 0,
       perHeadCents: splitKind === "per_head" ? (input.perHeadCents ?? c.perHeadCents) : null,
       collectorPersonId: collector === undefined ? c.collectorPersonId : collector,
@@ -758,7 +783,7 @@ export const finalizeCharge = defineConsequential({
     };
     const each = new Set(shares.map((sh) => sh.amountCents)).size === 1 ? `, ${changes.shares[0]?.amount} each` : "";
     return {
-      targetVersion: c.version,
+      targetVersion: splitVersion(c, shares),
       changes,
       summary: `Finalize ${title}: ${changes.total} over ${shares.length} ${shares.length === 1 ? "person" : "people"}${each}.`,
     };
@@ -843,14 +868,23 @@ export const resplitCharge = defineConsequential({
       .filter((sh) => sh.chargeId === c.id)
       .map((sh) => ({ personId: sh.personId, amountCents: sh.amountCents, paid: !!sh.paidAt }));
     const rule = ruleOf({ ...c, totalCents: input.totalCents ?? c.totalCents }, amounts);
+    const name = (id: string) => x.people.get(id)?.name ?? "someone";
     let r: ReturnType<typeof resplitShares> | undefined;
     try {
       r = resplitShares(rule, ids, existing, c.collectorPersonId);
     } catch (e) {
+      if (e instanceof PaidShareError) {
+        const money = (n: number) => formatCents(n, ctx.crew.currency);
+        throw new CommandError(
+          "rejected",
+          `${name(e.personId)} already paid ${money(e.paidCents)}, so their share can't change to ${money(e.askedCents)}. Unmark the payment first if it was a mistake.`,
+          undefined,
+          "Leave paid people out of `amounts`, or give their paid amount; unmark_paid reopens a share.",
+        );
+      }
       moneyError(e);
     }
     if (!r) throw new Error("unreachable");
-    const name = (id: string) => x.people.get(id)?.name ?? "someone";
     const total = r.shares.reduce((n, sh) => n + sh.amountCents, 0);
     const changes: ResplitPreview = {
       chargeId: c.id,
@@ -867,7 +901,7 @@ export const resplitCharge = defineConsequential({
       changes.removed.length ? `drops ${changes.removed.join(", ")}` : null,
     ].filter(Boolean);
     return {
-      targetVersion: c.version,
+      targetVersion: splitVersion(c, r.shares),
       changes,
       summary: `Re-split ${title}: ${changes.total}${parts.length ? `, ${parts.join(", ")}` : ""}. Paid shares stay as they are.`,
     };

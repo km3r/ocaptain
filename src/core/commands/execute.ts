@@ -191,6 +191,7 @@ const binding = (ctx: CommandContext, cmd: AnyCommand, input: unknown, targetVer
   command: cmd.name,
   params: input,
   actorId: actorId(ctx.actor),
+  crewId: ctx.crewId,
   targetVersion,
 });
 

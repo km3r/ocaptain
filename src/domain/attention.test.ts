@@ -77,6 +77,19 @@ describe("computeAttention", () => {
     expect(computeAttention(now, [base({ status: "cancelled" })])).toEqual([]);
   });
 
+  it("a cancelled event still flags unpaid finalised charges, and nothing else", () => {
+    const paidOne = { personId: "maya", amountCents: 4800, paidAt: now };
+    const final = {
+      id: "c1",
+      label: "Court rental",
+      status: "final" as const,
+      shares: [paidOne, { personId: "diego", amountCents: 4800, paidAt: null }],
+    };
+    const draft = { id: "c2", label: "Balls", status: "draft" as const, shares: [] };
+    const items = computeAttention(now, [base({ status: "cancelled", startsAt: h(-30), charges: [final, draft] })]);
+    expect(items.map((i) => [i.kind, i.chargeId])).toEqual([["unpaid", "c1"]]);
+  });
+
   it("asks for a lineup for positional events within 3 days, not for open gym", () => {
     expect(kinds(computeAttention(now, [base({ lineupCount: 0, system: "typewriter" })]))).toEqual(["no_lineup"]);
     expect(computeAttention(now, [base({ format: FORMATS.open, lineupCount: 0, attendees: [a("x", [])] })])).toEqual(

@@ -104,10 +104,11 @@ export function computeAttention(
   }
 
   for (const ev of events) {
-    if (ev.status === "cancelled") continue;
+    // A cancelled event needs no players or lineup, but money already locked in is still owed.
+    const cancelled = ev.status === "cancelled";
     const start = ev.startsAt.getTime();
     const end = ev.endsAt?.getTime() ?? start + 2 * HOUR;
-    const upcoming = start >= t && start - t <= horizonDays * DAY;
+    const upcoming = !cancelled && start >= t && start - t <= horizonDays * DAY;
     const within = (ms: number) => start >= t && start - t <= ms;
     const sev = (urgent: boolean): Severity => (urgent ? "high" : "medium");
 
@@ -158,7 +159,7 @@ export function computeAttention(
     }
 
     const positional = ev.format.slots.some((s) => s.position !== null);
-    if (positional && within(3 * DAY) && ev.lineupCount === 0) {
+    if (!cancelled && positional && within(3 * DAY) && ev.lineupCount === 0) {
       items.push({
         item: {
           kind: "no_lineup",
@@ -190,7 +191,7 @@ export function computeAttention(
             sortAt: start,
           });
         }
-      } else if (end < t) {
+      } else if (!cancelled && end < t) {
         items.push({
           item: {
             kind: "charge_not_finalized",

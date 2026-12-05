@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseIsoDate, weeklyDates } from "./recurrence";
+import { isRealDate, parseIsoDate, weeklyDates } from "./recurrence";
 
 describe("weeklyDates", () => {
   it("generates N weekly dates", () => {
@@ -37,5 +37,19 @@ describe("weeklyDates", () => {
     expect(() => weeklyDates("12/3/2026", 1)).toThrow();
     expect(() => weeklyDates("2026-12-03", -1)).toThrow();
     expect(() => parseIsoDate("2026-13-01")).toThrow();
+  });
+});
+
+describe("isRealDate", () => {
+  it("accepts real calendar days only", () => {
+    expect(["2026-12-31", "2028-02-29", "2026-01-01"].map(isRealDate)).toEqual([true, true, true]);
+    expect(["2026-02-29", "2026-02-31", "2026-13-01", "2026-00-10", "2026-1-01", "12/3/2026"].map(isRealDate)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });
