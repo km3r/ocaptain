@@ -72,6 +72,10 @@ Crew ──< Person ──< PersonPosition
 - The collector's own share auto-settles on finalise.
 - "Mark paid" is undoable (from Activity), and the row records who marked it and when.
 - **Re-split keeps paid shares as they are**: what's left is divided among people who haven't paid ([ADR 0003](decisions/0003-money-shares.md) addendum).
+- A custom re-split may list people who already paid only with the amount they paid (ignored); a different amount is refused by name.
+- Finalise and re-split previews are bound to the exact shares shown: if RSVPs or the roster change before confirming, the preview must be redone.
+- Someone archived after saying "in" still gets a share of that event (they played). Roster splits count active regulars only.
+- Amount input: commas only group thousands ("1,250.50"); "12,50" is refused rather than guessed.
 - The collector's payment handle shows only if they opted in (`showPaymentHandle`) or to `admin`.
 
 ## 4. Key flows

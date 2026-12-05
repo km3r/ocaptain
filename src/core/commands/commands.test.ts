@@ -7,6 +7,7 @@ import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./e
 import { draftChatUpdate, getAttention, listActivity } from "./feed";
 import { deleteLineup, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
+import { addCharge } from "./money";
 import { setRsvps } from "./rsvps";
 import { getRsvpLink } from "./rsvp-links";
 import { archiveSeries, createSeries, getSeries, listSeries, setSeriesRoster } from "./series";
@@ -308,6 +309,39 @@ describe("series", () => {
       "Week 3 2026-12-28 18:30",
     ]);
     expect(ser.upcoming[0]?.counts.invited).toBe(2); // regulars only, not subs
+  });
+
+  it("undoing create_series refuses once a season fee or template hangs off it; untouched, it deletes", async () => {
+    const plain = await t.ok(t.ctx(), createSeries, { kind: "pickup", name: "Sun 4s", format: "4s" });
+    const plainEntry = (await lastActivity()).id;
+    const fee = await t.ok(t.ctx(), createSeries, { kind: "league", name: "Spring", format: "4s" });
+    const feeEntry = (await lastActivity()).id;
+    await t.ok(t.ctx(), addCharge, { seriesId: fee.id, label: "Season fee", totalCents: 10000 });
+    const e = await t.err(t.ctx(), undo, { activityId: feeEntry });
+    expect(e).toMatchObject({ code: "conflict", message: expect.stringMatching(/charges/) });
+    expect((await t.ok(t.ctx(), getSeries, { seriesId: fee.id })).name).toBe("Spring");
+
+    await t.ok(t.ctx(), undo, { activityId: plainEntry });
+    expect((await t.err(t.ctx(), getSeries, { seriesId: plain.id })).code).toBe("not_found");
+  });
+
+  it("refuses dates that don't exist instead of rolling them into the next month", async () => {
+    const bad = await t.err(t.ctx(), createEvent, {
+      title: "Ghost",
+      kind: "pickup",
+      format: "4s",
+      date: "2026-02-31",
+      time: "19:00",
+    });
+    expect(bad.code).toBe("invalid_input");
+    const season = await t.err(t.ctx(), createSeries, {
+      kind: "league",
+      name: "Bad",
+      format: "4s",
+      schedule: { firstDate: "2026-02-30", time: "19:00", weeks: 2 },
+    });
+    expect(season.code).toBe("invalid_input");
+    expect((await t.err(t.ctx(), listEvents, { from: "2026-12-01", to: "2026-12-32" })).code).toBe("invalid_input");
   });
 
   it("rejects the typewriter house rule for formats without it", async () => {

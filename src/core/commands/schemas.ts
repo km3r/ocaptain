@@ -1,6 +1,7 @@
 /** Input building blocks shared by command schemas. Descriptions are read by models. */
 import { z } from "zod";
 import { FORMAT_IDS, POSITIONS } from "@/domain/formats";
+import { isRealDate } from "@/domain/recurrence";
 import { RSVP_STATUSES } from "@/domain/types";
 import { RSVP_MODES, SERIES_KINDS } from "@/db/schema";
 
@@ -13,6 +14,7 @@ export const eventId = z.string().min(1).describe("Event id (from list_events)")
 export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+  .refine(isRealDate, "Not a real date")
   .describe("Local date in the crew's time zone, YYYY-MM-DD");
 export const localTime = z
   .string()

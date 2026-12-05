@@ -7,6 +7,7 @@ const binding: ConfirmBinding = {
   command: "finalize_charge",
   params: { chargeId: "c1", splitOver: "roster" },
   actorId: "user:maya/agent:claude",
+  crewId: "crew-1",
   targetVersion: 7,
 };
 
@@ -26,6 +27,7 @@ describe("confirm tokens", () => {
     ["params", { ...binding, params: { chargeId: "c2", splitOver: "roster" } }],
     ["command", { ...binding, command: "resplit_charge" }],
     ["actor", { ...binding, actorId: "user:jordan" }],
+    ["crew", { ...binding, crewId: "crew-2" }],
     ["version (someone edited meanwhile)", { ...binding, targetVersion: 8 }],
   ])("rejects a different %s", (_label, other) => {
     expect(verifyConfirmToken(SECRET, token, other, now)).toEqual({ ok: false, reason: "mismatch" });

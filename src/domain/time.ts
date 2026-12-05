@@ -3,6 +3,8 @@
  * crew's local time and stored as UTC instants.
  */
 
+const DAY_MS = 86_400_000;
+
 function offsetMs(utcMs: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -21,8 +23,9 @@ function offsetMs(utcMs: number, timeZone: string): number {
 
 /**
  * Local wall-clock date + time in `timeZone` → UTC Date.
- * Nonexistent times (spring-forward gap) resolve to the later offset, i.e.
- * shift forward, as most calendar apps do.
+ * Nonexistent times (spring-forward gap) shift forward, as most calendar apps
+ * do. Ambiguous times (fall-back overlap) resolve to the earlier instant: the
+ * first time the clock shows it. Impossible dates and times (02-30, 24:00) throw.
  */
 export function zonedToUtc(date: string, time: string, timeZone: string): Date {
   const dm = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -31,9 +34,15 @@ export function zonedToUtc(date: string, time: string, timeZone: string): Date {
   const [y = 0, mo = 0, d = 0] = dm.slice(1).map(Number);
   const [h = 0, mi = 0] = tm.slice(1).map(Number);
   const wall = Date.UTC(y, mo - 1, d, h, mi);
-  const first = wall - offsetMs(wall, timeZone);
-  const second = wall - offsetMs(first, timeZone);
-  return new Date(Math.max(first, second));
+  // Date.UTC rolls 02-30 over to March and 25:00 to the next day; refuse instead.
+  if (new Date(wall).toISOString().slice(0, 10) !== date || h > 23 || mi > 59)
+    throw new Error(`Invalid local date/time: ${date} ${time}`);
+  // The offsets in force a day either side cover any transition near this wall time.
+  const candidates = [...new Set([offsetMs(wall - DAY_MS, timeZone), offsetMs(wall + DAY_MS, timeZone)])].map(
+    (o) => wall - o,
+  );
+  const valid = candidates.filter((c) => c + offsetMs(c, timeZone) === wall);
+  return new Date(valid.length ? Math.min(...valid) : Math.max(...candidates));
 }
 
 /** UTC instant → "YYYY-MM-DD" in `timeZone`. */

@@ -1,5 +1,5 @@
 /** Series: a league season, tournament, recurring pickup or open gym (DESIGN §3, flow 6). */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getFormat, supportsSystem } from "@/domain/formats";
 import { weeklyDates } from "@/domain/recurrence";
@@ -242,6 +242,13 @@ export const createSeries = defineWrite({
         undefined,
         `Use archive_series with seriesId ${row.id}.`,
       );
+    // Deleting the series cascades to everything hanging off it, so only a series nobody has built on goes.
+    const [charges, templates] = await Promise.all([
+      ctx.db.select({ n: count() }).from(s.charges).where(eq(s.charges.seriesId, seriesId)),
+      ctx.db.select({ n: count() }).from(s.lineups).where(eq(s.lineups.seriesId, seriesId)),
+    ]);
+    if (row.version !== 1 || (charges[0]?.n ?? 0) + (templates[0]?.n ?? 0) > 0)
+      throw refuse("charges, lineup templates or edits");
     for (const id of eventIds) {
       const ev = await loadEvent(ctx.db, ctx.crewId, id);
       try {

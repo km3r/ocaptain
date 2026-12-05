@@ -35,6 +35,8 @@ export const getAttention = defineRead({
     const bundles = await loadEventBundles(ctx.db, ctx.crewId, {
       from: new Date(ctx.now.getTime() - LOOKBACK_DAYS * DAY),
       to: new Date(ctx.now.getTime() + input.horizonDays * DAY),
+      // Their finalised charges can still be unpaid; computeAttention skips the rest.
+      includeCancelled: true,
     });
     const names = new Map<string, string>();
     for (const b of bundles)

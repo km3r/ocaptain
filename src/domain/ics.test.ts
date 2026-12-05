@@ -34,6 +34,8 @@ describe("buildIcs", () => {
 describe("icsText", () => {
   it("escapes the characters iCalendar reserves", () => {
     expect(icsText("a\\b;c,d\ne")).toBe("a\\\\b\\;c\\,d\\ne");
+    // A lone CR (old Mac line ending) would end the line for some parsers.
+    expect(icsText("a\r\nb\rc")).toBe("a\\nb\\nc");
   });
 });
 
