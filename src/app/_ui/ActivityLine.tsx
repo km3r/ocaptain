@@ -6,16 +6,11 @@ import { Message, SubmitButton } from "./forms";
 import { btn, cx } from "./ui";
 
 /** One activity entry with Undo when the command supports it (DESIGN §11.6). */
-export function ActivityLine({ a, ago, banner = false }: { a: ActivityView; ago: string; banner?: boolean }) {
+export function ActivityLine({ a, ago }: { a: ActivityView; ago: string }) {
   const [state, action] = useActionState(undoAction, null);
   const undone = a.undoneAt !== null || Boolean(state?.ok);
   return (
-    <div
-      className={cx(
-        "flex flex-col gap-1 text-[13px] leading-snug",
-        banner && "rounded-xl bg-accent-tint px-3 py-2.5 text-accent-ink",
-      )}
-    >
+    <div className="flex flex-col gap-1 text-[13px] leading-snug">
       <div className="flex items-center gap-2.5">
         {a.actorKind === "agent" && (
           <span className="flex-none rounded-md bg-ink px-1.5 py-0.5 text-[11px] font-bold text-white">Agent</span>
