@@ -52,7 +52,24 @@ export function foldLine(line: string): string {
   return out.join("\r\n ");
 }
 
-export function buildIcs(calName: string, events: readonly IcsEvent[], now: Date): string {
+/**
+ * Calendar alarms (VALARM): the player's own calendar reminds them, so
+ * ocaptain sends nothing (ideation review Q5). One hour before (owner's
+ * call). Some apps drop alarms from subscribed feeds; downloaded files keep them.
+ */
+export const ALARM_MINUTES_BEFORE = 60;
+
+export interface IcsOptions {
+  /** Minutes before the start to remind; null leaves alarms out. Default ALARM_MINUTES_BEFORE. */
+  alarmMinutes?: number | null;
+}
+
+export function buildIcs(
+  calName: string,
+  events: readonly IcsEvent[],
+  now: Date,
+  { alarmMinutes = ALARM_MINUTES_BEFORE }: IcsOptions = {},
+): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -73,9 +90,34 @@ export function buildIcs(calName: string, events: readonly IcsEvent[], now: Date
       ...(e.description ? [`DESCRIPTION:${icsText(e.description)}`] : []),
       ...(e.url ? [`URL:${e.url}`] : []),
       `STATUS:${e.cancelled ? "CANCELLED" : "CONFIRMED"}`,
+      ...(alarmMinutes !== null && !e.cancelled
+        ? [
+            "BEGIN:VALARM",
+            "ACTION:DISPLAY",
+            `DESCRIPTION:${icsText(e.title)}`,
+            `TRIGGER:-PT${alarmMinutes}M`,
+            "END:VALARM",
+          ]
+        : []),
       "END:VEVENT",
     );
   }
   lines.push("END:VCALENDAR");
   return lines.map(foldLine).join("\r\n") + "\r\n";
+}
+
+/**
+ * A Google Calendar "add event" link for one game: title, time and place only
+ * (no notes, no names). Opens Google Calendar's own form; nothing is saved
+ * until the person taps Save there.
+ */
+export function googleCalendarUrl(e: Pick<IcsEvent, "start" | "end" | "title" | "location">): string {
+  const end = e.end ?? new Date(e.start.getTime() + DEFAULT_MS);
+  const q = new URLSearchParams({
+    action: "TEMPLATE",
+    text: e.title,
+    dates: `${stamp(e.start)}/${stamp(end)}`,
+    ...(e.location ? { location: e.location } : {}),
+  });
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
 }

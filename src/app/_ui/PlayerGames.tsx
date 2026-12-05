@@ -4,17 +4,21 @@
  */
 import { cx, KindBadge } from "@/app/_ui/ui";
 import type { PlayerEvent, PlayerMoneyLine, PlayerView } from "@/core/commands";
+import { googleCalendarFor } from "@/lib/calendar";
 import { CopyHandle } from "./CopyText";
 import { PlayerRsvp, type RsvpBinding } from "./PlayerRsvp";
 
-export function PlayerGames({ v, rsvp }: { v: PlayerView; rsvp: RsvpBinding }) {
+/** Where one game's .ics lives for this viewer (a player link, a shared link, /me). */
+export type IcsHref = (eventId: string) => string;
+
+export function PlayerGames({ v, rsvp, icsHref }: { v: PlayerView; rsvp: RsvpBinding; icsHref: IcsHref }) {
   return (
     <>
       {v.money.lines.map((l) => (
         <MoneyLine key={l.chargeId} l={l} />
       ))}
       {v.events.length ? (
-        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} />)
+        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} icsHref={icsHref} />)
       ) : (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
           Nothing on the calendar for you in the next two weeks.
@@ -51,7 +55,7 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 /** One event card. Without `rsvp` (a shared link before anyone picks a name) it says how to answer instead. */
-export function EventCard({ e, rsvp }: { e: PlayerEvent; rsvp: RsvpBinding | null }) {
+export function EventCard({ e, rsvp, icsHref }: { e: PlayerEvent; rsvp: RsvpBinding | null; icsHref: IcsHref }) {
   const counts = [
     `${e.counts.in}${e.capacity ? ` of ${e.capacity} spots` : " in"}`,
     e.counts.maybe ? `${e.counts.maybe} maybe` : null,
@@ -91,10 +95,32 @@ export function EventCard({ e, rsvp }: { e: PlayerEvent; rsvp: RsvpBinding | nul
         )}
       </div>
 
+      {!e.cancelled && (e.needs.length > 0 || e.spotsLeft !== null) && (
+        <p className="text-[13px] font-semibold text-warn-ink">
+          {[
+            e.needs.length ? `Need: ${e.needs.join(", ")}` : null,
+            e.spotsLeft === null
+              ? null
+              : e.spotsLeft === 0
+                ? "Full, waitlist open"
+                : `${e.spotsLeft} spot${e.spotsLeft === 1 ? "" : "s"} left`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+
       {e.canRsvp ? (
         <>
           {rsvp ? (
-            <PlayerRsvp rsvp={rsvp} eventId={e.id} title={e.title} status={e.myStatus} note={e.myNote} />
+            <PlayerRsvp
+              rsvp={rsvp}
+              eventId={e.id}
+              title={e.title}
+              status={e.myStatus}
+              note={e.myNote}
+              waitlistPlace={e.waitlistPlace}
+            />
           ) : (
             <p className="rounded-xl bg-accent-tint px-3 py-2.5 text-[13px] font-semibold text-accent-ink">
               Pick your name above to answer.
@@ -116,6 +142,8 @@ export function EventCard({ e, rsvp }: { e: PlayerEvent; rsvp: RsvpBinding | nul
         </p>
       )}
 
+      {!e.cancelled && <AddToCalendar e={e} icsHref={icsHref} />}
+
       {e.whoIsIn.length > 0 && (
         <p className="text-[13px] text-ink-2">
           <span className="font-semibold">In:</span> {e.whoIsIn.join(", ")}
@@ -135,5 +163,42 @@ export function EventCard({ e, rsvp }: { e: PlayerEvent; rsvp: RsvpBinding | nul
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * One game into the phone's calendar (ideation review Q4): an .ics file (Apple, Outlook; it reminds an hour
+ * before) or Google Calendar's own add form. Leads with "You're in" once someone has said they're coming.
+ */
+function AddToCalendar({ e, icsHref }: { e: PlayerEvent; icsHref: IcsHref }) {
+  const coming = e.myStatus === "in" || e.myStatus === "maybe" || e.myStatus === "waitlist";
+  const lead = e.myStatus === "in" ? "You’re in · " : e.myStatus === "maybe" ? "Maybe · " : "";
+  return (
+    <details className="text-[13px]" open={e.myStatus === "in"}>
+      <summary
+        className={cx(
+          "flex min-h-11 cursor-pointer items-center font-semibold",
+          coming ? "text-accent-ink" : "text-ink-2",
+        )}
+      >
+        {lead}Add to calendar
+      </summary>
+      <div className="flex flex-wrap gap-2 pb-1">
+        <a
+          href={icsHref(e.id)}
+          className="inline-flex min-h-11 items-center rounded-xl border border-line-strong px-3 font-semibold"
+        >
+          Apple / Outlook
+        </a>
+        <a
+          href={googleCalendarFor(e)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-11 items-center rounded-xl border border-line-strong px-3 font-semibold"
+        >
+          Google Calendar
+        </a>
+      </div>
+    </details>
   );
 }

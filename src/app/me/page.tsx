@@ -97,7 +97,11 @@ async function CrewGames({
     <section aria-label={crewLabel} className="flex flex-col gap-3.5">
       {several && <h2 className="font-display mt-2 text-xl font-semibold">{crewLabel}</h2>}
       {!several && <span className="-mb-2 text-[13px] font-semibold text-ink-2">{crewLabel}</span>}
-      <PlayerGames v={v} rsvp={{ action: myRsvpAction, hidden: { personId } }} />
+      <PlayerGames
+        v={v}
+        rsvp={{ action: myRsvpAction, hidden: { personId } }}
+        icsHref={(id) => `/me/${personId}/e/${id}/game.ics`}
+      />
       <CalendarSubscribe feed={v.calendarFeed ?? null} action={myCalendarAction} hidden={{ personId }} />
       <details className="text-sm text-ink-2">
         <summary className="flex min-h-11 cursor-pointer items-center">Not {player.name}?</summary>

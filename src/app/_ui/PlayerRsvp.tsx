@@ -28,12 +28,15 @@ export function PlayerRsvp({
   title,
   status,
   note,
+  waitlistPlace = null,
 }: {
   rsvp: RsvpBinding;
   eventId: string;
   title: string;
   status: RsvpStatus | null;
   note: string | null;
+  /** 1 = next in when a spot opens. */
+  waitlistPlace?: number | null;
 }) {
   const [state, action, pending] = useActionState(rsvp.action, null);
   const [shown, setShown] = useOptimistic(status);
@@ -80,7 +83,13 @@ export function PlayerRsvp({
           );
         })}
       </div>
-      {shown === "waitlist" && <p className="text-sm font-semibold text-warn-ink">You’re on the waitlist.</p>}
+      {shown === "waitlist" && (
+        <p className="text-sm font-semibold text-warn-ink">
+          {status === "waitlist" && waitlistPlace
+            ? `You’re #${waitlistPlace} on the waitlist.`
+            : "You’re on the waitlist."}
+        </p>
+      )}
       <details className="text-sm" open={!!note}>
         <summary className="flex min-h-11 cursor-pointer items-center text-ink-2">
           {note ? "Your note" : "Add a note (late, leaving early…)"}

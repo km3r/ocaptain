@@ -214,6 +214,12 @@ function primarySystem(b: EventBundle): LineupSystem | undefined {
   return (b.lineups.find((l) => l.isPrimary) ?? b.lineups[0])?.system;
 }
 
+/** Position coverage from who's in (system-aware), or null for formats with no court to fill. Counts only. */
+export function coverageOf(b: EventBundle): Coverage | null {
+  const format = getFormat(b.ev.format);
+  return format.onCourt > 0 ? computeCoverage(format, b.rsvps.map(attendee), primarySystem(b) ?? "standard") : null;
+}
+
 /** Domain snapshot for computeAttention. */
 export function snapshot(b: EventBundle): EventSnapshot {
   return {
@@ -311,8 +317,8 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
   const counts = Object.fromEntries(RSVP_STATUSES.map((st) => [st, 0])) as RsvpCounts;
   for (const r of b.rsvps) counts[r.status]++;
   counts.invited += b.rosterWithoutRsvp.length;
-  const format = getFormat(ev.format);
   const system = primarySystem(b) ?? "standard";
+  const coverage = coverageOf(b);
   const chatUrl = ev.chatUrl ?? b.series?.chatUrl ?? null;
   return {
     id: ev.id,
@@ -332,14 +338,9 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
     chat: chatUrl ? { url: chatUrl, label: ev.chatLabel ?? b.series?.chatLabel ?? "Chat" } : null,
     counts,
     capacity: ev.capacity,
-    coverage:
-      format.onCourt > 0
-        ? coverageView(
-            computeCoverage(format, b.rsvps.map(attendee), system),
-            system,
-            new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])),
-          )
-        : null,
+    coverage: coverage
+      ? coverageView(coverage, system, new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])))
+      : null,
     lineupCount: b.lineups.length,
     unpaidCount: b.charges
       .filter((c) => c.status === "final")

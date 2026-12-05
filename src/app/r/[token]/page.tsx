@@ -123,7 +123,7 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
       )}
 
       {v.events.length ? (
-        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} />)
+        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} icsHref={(id) => `/r/${token}/e/${id}/game.ics`} />)
       ) : (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
           No upcoming games here yet. Check back later.

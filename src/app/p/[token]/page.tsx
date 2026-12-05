@@ -64,7 +64,11 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
         </p>
       </header>
 
-      <PlayerGames v={v} rsvp={{ action: playerRsvpAction, hidden: { token } }} />
+      <PlayerGames
+        v={v}
+        rsvp={{ action: playerRsvpAction, hidden: { token } }}
+        icsHref={(id) => `/p/${token}/e/${id}/game.ics`}
+      />
 
       <CalendarSubscribe feed={v.calendarFeed ?? null} action={playerCalendarAction} hidden={{ token }} />
 

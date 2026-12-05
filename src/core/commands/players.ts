@@ -14,6 +14,7 @@
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { describeNeeds } from "@/domain/chatUpdate";
 import { formatCents } from "@/domain/money";
 import {
   describeSelfRsvpBlock,
@@ -40,7 +41,7 @@ import { chargeViews } from "./money";
 import { resolvePerson, type PersonRow } from "./resolve";
 import { setRsvps } from "./rsvps";
 import { eventId, optText, personRef } from "./schemas";
-import { loadEventBundles, type EventBundle } from "./views";
+import { coverageOf, loadEventBundles, type EventBundle } from "./views";
 
 // ── Links ────────────────────────────────────────────────────────────────
 
@@ -240,6 +241,12 @@ export interface PlayerEvent {
   myNote: string | null;
   counts: { in: number; maybe: number; waitlist: number };
   capacity: number | null;
+  /** Open spots under the capacity (0 = full, so "in" joins the waitlist); null without a capacity. */
+  spotsLeft: number | null;
+  /** What the court still needs from who's in, e.g. ["1 S", "1 MB"] (counts only). Empty when covered or over. */
+  needs: string[];
+  /** `me`'s place on the waitlist (1 = next in), or null. */
+  waitlistPlace: number | null;
   /** Names only, never contact details or notes. */
   whoIsIn: string[];
   /** Crew-local close time for self-RSVP, if set. */
@@ -481,6 +488,18 @@ export function playerEvent(
     myNote: ownShares ? (mine?.note ?? null) : null,
     counts: { in: count("in"), maybe: count("maybe"), waitlist: count("waitlist") },
     capacity: ev.capacity,
+    spotsLeft: ev.capacity === null ? null : Math.max(0, ev.capacity - count("in")),
+    needs: (() => {
+      const cov = ev.status === "scheduled" && ev.startsAt.getTime() > ctx.now.getTime() ? coverageOf(b) : null;
+      return cov ? describeNeeds(cov) : [];
+    })(),
+    waitlistPlace:
+      mine?.status === "waitlist"
+        ? b.rsvps
+            .filter((r) => r.status === "waitlist")
+            .sort((a, z) => a.updatedAt.getTime() - z.updatedAt.getTime())
+            .findIndex((r) => r.personId === mine.personId) + 1
+        : null,
     whoIsIn: b.rsvps
       .filter((r) => r.status === "in")
       .map((r) => r.person.name)
