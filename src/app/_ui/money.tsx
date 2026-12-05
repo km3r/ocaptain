@@ -84,7 +84,7 @@ export function ChargeCard({
   c: ChargeView;
   timeZone: string;
   /** Paste-ready "who owes" text, for finalised charges with something unpaid. */
-  whoOwes?: { text: string; chat: { url: string; label: string } | null } | null;
+  whoOwes?: { text: string; chat: { url: string; label: string } | null; payUrl?: string | null } | null;
   people: { id: string; name: string }[];
 }) {
   const each =
@@ -248,7 +248,13 @@ export function ChargeCard({
           {whoOwes && (
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">“Who owes” for {c.chat?.label ?? "the chat"}</span>
-              <CopyText text={whoOwes.text} chat={whoOwes.chat} label="Who owes message" copyLabel="Copy who owes" />
+              <CopyText
+                text={whoOwes.text}
+                chat={whoOwes.chat}
+                label="Who owes message"
+                copyLabel="Copy who owes"
+                shareUrl={whoOwes.payUrl ?? null}
+              />
             </div>
           )}
           <details className="text-sm">

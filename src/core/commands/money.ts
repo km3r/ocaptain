@@ -20,6 +20,7 @@ import {
   estimateShares,
   formatCents,
   MoneyError,
+  paymentLink,
   PaidShareError,
   resplitCharge as resplitShares,
   splitCharge,
@@ -430,10 +431,13 @@ export const draftWhoOwes = defineRead({
   name: "draft_who_owes",
   title: "Draft a 'who owes' message",
   description:
-    "Paste-ready text listing who still owes on a finalised charge, how to pay the collector (if they share their handle), plus the chat link. ocaptain doesn't send it: post it with your own messaging connector after the user approves.",
+    "Paste-ready text listing who still owes on a finalised charge, how to pay the collector (if they share their handle; a Venmo handle also gets a pay link, payUrl, with the amount when everyone owes the same), plus the chat link. ocaptain doesn't send it: post it with your own messaging connector after the user approves.",
   scope: "read",
   input: z.object({ chargeId }),
-  async run(ctx, input): Promise<{ chargeId: string; text: string; chat: { url: string; label: string } | null }> {
+  async run(
+    ctx,
+    input,
+  ): Promise<{ chargeId: string; text: string; chat: { url: string; label: string } | null; payUrl: string | null }> {
     const { view: c } = await loadCharge(ctx, input.chargeId);
     if (c.status !== "final")
       throw new CommandError(
@@ -443,15 +447,27 @@ export const draftWhoOwes = defineRead({
         "Call finalize_charge (preview, then confirm).",
       );
     const payTo = c.collector ? [c.collector.name, c.collector.paymentHandle].filter(Boolean).join(" · ") : null;
+    const owing = c.shares.filter((sh) => !sh.paid && sh.amountCents > 0);
+    // One amount for everyone fills it in; otherwise people type their own.
+    const amounts = new Set(owing.map((sh) => sh.amountCents));
+    const payUrl = owing.length
+      ? paymentLink(
+          c.collector?.paymentHandle,
+          amounts.size === 1 ? ([...amounts][0] ?? null) : null,
+          `${c.owner.title} ${c.label.toLowerCase()}`,
+          ctx.crew.currency,
+        )
+      : null;
     const text = buildWhoOwesText({
       title: `${c.owner.title} · ${c.label.toLowerCase()}`,
       when: c.owner.when,
-      owes: c.shares.filter((sh) => !sh.paid && sh.amountCents > 0).map((sh) => ({ name: sh.name, amount: sh.amount })),
+      owes: owing.map((sh) => ({ name: sh.name, amount: sh.amount })),
       paidCount: c.paidCount,
       shareCount: c.shareCount,
       payTo,
+      payUrl,
     });
-    return { chargeId: c.id, text, chat: c.chat };
+    return { chargeId: c.id, text, chat: c.chat, payUrl };
   },
 });
 

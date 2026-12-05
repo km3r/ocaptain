@@ -93,6 +93,12 @@ describe("get_player_view", () => {
     const ben = await t.ok(t.player(t.seeded.people.ben), getPlayerView, {});
     expect(ben.money.owedCents).toBeGreaterThan(0);
     expect(ben.money.lines.some((l) => l.kind === "owed" && l.title.includes("season fee"))).toBe(true);
+    // Maya shows her Venmo handle, so an owed line gets a pay link with the amount (Q8); estimates don't.
+    for (const l of ben.money.lines)
+      if (l.kind === "owed" && l.collector?.paymentHandle?.includes("Venmo"))
+        expect(l.payUrl).toContain(`amount=${(l.amountCents / 100).toFixed(2)}`);
+      else expect(l.payUrl).toBeNull();
+    expect(ben.money.lines.some((l) => l.payUrl)).toBe(true);
   });
 
   it("never leaks contact details, notes or categories", async () => {

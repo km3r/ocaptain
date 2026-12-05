@@ -15,7 +15,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { describeNeeds } from "@/domain/chatUpdate";
-import { formatCents } from "@/domain/money";
+import { formatCents, paymentLink } from "@/domain/money";
 import {
   describeSelfRsvpBlock,
   resolveRsvpMode,
@@ -268,6 +268,8 @@ export interface PlayerMoneyLine {
   collector: { name: string; paymentHandle: string | null } | null;
   /** "Pay Maya", or when an estimate becomes final. */
   note: string;
+  /** Owed lines with a Venmo collector who shows their handle: Venmo's pay screen, amount filled in (Q8). */
+  payUrl: string | null;
   chat: { url: string; label: string } | null;
 }
 
@@ -388,6 +390,7 @@ async function playerView(
           amount: share.amount,
           collector,
           note: collector ? `Pay ${collector.name}` : "Pay the organizer",
+          payUrl: paymentLink(collector?.paymentHandle, share.amountCents, title, ctx.crew.currency),
           chat: v.chat,
         },
       ];
@@ -405,6 +408,7 @@ async function playerView(
         amount: `Est. ${money(each)}`,
         collector,
         note: closes ? `Final when RSVPs close ${closes}` : "Final once the organizer locks it in",
+        payUrl: null,
         chat: v.chat,
       },
     ];

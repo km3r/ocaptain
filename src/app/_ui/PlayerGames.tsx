@@ -41,7 +41,19 @@ function MoneyLine({ l }: { l: PlayerMoneyLine }) {
         <span className="text-sm font-semibold text-warn-deep">{l.title}</span>
         <span className="text-sm text-warn-deep">{l.note}</span>
       </div>
-      {l.collector?.paymentHandle && <CopyHandle handle={l.collector.paymentHandle} />}
+      <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+        {l.payUrl && (
+          <a
+            href={l.payUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3.5 text-sm font-bold text-white"
+          >
+            Pay {l.amount} on Venmo
+          </a>
+        )}
+        {l.collector?.paymentHandle && <CopyHandle handle={l.collector.paymentHandle} />}
+      </div>
     </section>
   );
 }

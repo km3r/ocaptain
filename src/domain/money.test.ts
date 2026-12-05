@@ -5,6 +5,8 @@ import {
   MoneyError,
   PaidShareError,
   parseCents,
+  paymentLink,
+  venmoUsername,
   resplitCharge,
   splitCharge,
   summarizeShares,
@@ -204,5 +206,39 @@ describe("estimateShares", () => {
   });
   it("nobody yet: no estimate per person", () => {
     expect(estimateShares({ kind: "even", totalCents: 9600 }, [])).toMatchObject({ eachCents: null, shares: [] });
+  });
+});
+
+describe("venmoUsername and paymentLink (Q8)", () => {
+  it("finds a Venmo username in the handles people actually type", () => {
+    expect(venmoUsername("@maya-sets")).toBe("maya-sets");
+    expect(venmoUsername("Venmo @maya-sets")).toBe("maya-sets");
+    expect(venmoUsername("https://venmo.com/u/maya_sets")).toBe("maya_sets");
+    expect(venmoUsername("venmo.com/maya-sets")).toBe("maya-sets");
+  });
+
+  it("leaves other services and odd text alone", () => {
+    expect(venmoUsername("Zelle priya@example.com")).toBeNull();
+    expect(venmoUsername("Cash App $priya")).toBeNull();
+    expect(venmoUsername("PayPal @priya-pp")).toBeNull();
+    expect(venmoUsername("@ab")).toBeNull();
+    expect(venmoUsername("")).toBeNull();
+    expect(venmoUsername(null)).toBeNull();
+  });
+
+  it("fills Venmo's pay screen with the amount and a note", () => {
+    const u = new URL(paymentLink("Venmo @maya-sets", 1200, "Saturday 4s court rental") ?? "");
+    expect(u.origin + u.pathname).toBe("https://venmo.com/maya-sets");
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      txn: "pay",
+      amount: "12.00",
+      note: "Saturday 4s court rental",
+    });
+  });
+
+  it("leaves the amount out when it isn't one amount, or isn't dollars", () => {
+    expect(paymentLink("@maya-sets", null, "Court")).toBe("https://venmo.com/maya-sets?txn=pay&note=Court");
+    expect(paymentLink("@maya-sets", 1200, "Court", "EUR")).toBe("https://venmo.com/maya-sets?txn=pay&note=Court");
+    expect(paymentLink("Zelle priya@example.com", 1200, "Court")).toBeNull();
   });
 });

@@ -72,6 +72,10 @@ describe("reading money", () => {
     const w = await t.ok(t.ctx(), draftWhoOwes, { chargeId: entry });
     expect(w.text).toContain("Still owe: Diego $32, Lena $32");
     expect(w.text).toContain("Pay Maya · Venmo @maya-sets");
+    // Everyone owes $32, so the Venmo link fills it in (Q8). The note names the event, not people.
+    expect(w.payUrl).toMatch(/^https:\/\/venmo\.com\/maya-sets\?txn=pay&amount=32\.00&note=/);
+    expect(w.payUrl).not.toMatch(/Diego|Lena/);
+    expect(w.text).toContain(`Pay on Venmo: ${w.payUrl}`);
     expect(w.chat?.url).toMatch(/^https/);
     const ev = (await t.db.query.charges.findFirst({ where: eq(s.charges.id, court) }))?.eventId ?? "";
     expect((await t.ok(t.ctx(), draftChatUpdate, { eventId: ev })).text).toContain(

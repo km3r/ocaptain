@@ -239,3 +239,38 @@ export function estimateShares(
     shares,
   };
 }
+
+/** Venmo usernames are 5–30 letters, digits, hyphens and underscores. */
+const VENMO_URL = /venmo\.com\/(?:u\/)?([A-Za-z0-9_-]{5,30})(?:[/?#]|$)/i;
+const AT_NAME = /(?:^|\s)@([A-Za-z0-9_-]{5,30})(?:\s|$)/;
+/** Another service named in the handle: then an @name isn't a Venmo username. */
+const OTHER_SERVICE = /zelle|paypal|cash\s*app|\$[A-Za-z]/i;
+
+/** The Venmo username in a free-text payment handle ("@maya-sets", "Venmo @maya-sets", a venmo.com link), or null. */
+export function venmoUsername(handle: string | null | undefined): string | null {
+  if (!handle) return null;
+  const url = VENMO_URL.exec(handle);
+  if (url?.[1]) return url[1];
+  if (OTHER_SERVICE.test(handle)) return null;
+  return AT_NAME.exec(handle.trim())?.[1] ?? null;
+}
+
+/**
+ * A "Pay on Venmo" link (ideation review Q8): opens Venmo's pay screen with the amount and a note filled in.
+ * Venmo documents these parameters only unofficially, so callers keep showing the plain handle too.
+ * Null unless the handle is a Venmo username. The note names the game and the cost, never people.
+ * Venmo is US dollars only: other currencies get the link without an amount.
+ */
+export function paymentLink(
+  handle: string | null | undefined,
+  amountCents: number | null,
+  note: string,
+  currency = "USD",
+): string | null {
+  const name = venmoUsername(handle);
+  if (!name) return null;
+  const q = new URLSearchParams({ txn: "pay" });
+  if (amountCents !== null && amountCents > 0 && currency === "USD") q.set("amount", (amountCents / 100).toFixed(2));
+  if (note.trim()) q.set("note", note.trim().slice(0, 100));
+  return `https://venmo.com/${encodeURIComponent(name)}?${q.toString()}`;
+}

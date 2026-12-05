@@ -63,6 +63,8 @@ export interface WhoOwesInput {
   shareCount: number;
   /** "Maya · Venmo @maya-sets"; the handle only when the collector allows it. */
   payTo?: string | null;
+  /** A Venmo pay link (paymentLink in money.ts). */
+  payUrl?: string | null;
 }
 
 /** Paste-ready "who still owes" message for the group chat. Plain text. */
@@ -74,6 +76,7 @@ export function buildWhoOwesText(input: WhoOwesInput): string {
   }
   lines.push(`Still owe: ${input.owes.map((o) => `${o.name} ${o.amount}`).join(", ")}`);
   if (input.payTo) lines.push(`Pay ${input.payTo}`);
+  if (input.payUrl) lines.push(`Pay on Venmo: ${input.payUrl}`);
   lines.push(`${input.paidCount} of ${input.shareCount} paid. Thank you!`);
   return lines.join("\n");
 }
