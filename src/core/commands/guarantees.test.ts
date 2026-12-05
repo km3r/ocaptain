@@ -58,6 +58,7 @@ const samples = (): Record<string, unknown> => ({
   get_player_view: { person: "Jordan" },
   get_player_link: {},
   update_series: { seriesId: "__league__", rsvpMode: "players" },
+  archive_series: { seriesId: "__league__" },
   update_crew: { rsvpMode: "players" },
   issue_player_link: { person: "Omar" },
   revoke_player_link: { person: "Jordan" },

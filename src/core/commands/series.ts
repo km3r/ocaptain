@@ -235,23 +235,31 @@ export const createSeries = defineWrite({
   async undo(ctx, data) {
     const { seriesId, eventIds } = z.object({ seriesId: z.string(), eventIds: z.array(z.string()) }).parse(data);
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    const refuse = (what: string) =>
+      new CommandError(
+        "conflict",
+        `${row.name} has ${what} since it was created, so undo can't delete it. Archive it instead.`,
+        undefined,
+        `Use archive_series with seriesId ${row.id}.`,
+      );
     // Deleting the series cascades to everything hanging off it, so only a series nobody has built on goes.
     const [charges, templates] = await Promise.all([
       ctx.db.select({ n: count() }).from(s.charges).where(eq(s.charges.seriesId, seriesId)),
       ctx.db.select({ n: count() }).from(s.lineups).where(eq(s.lineups.seriesId, seriesId)),
     ]);
     if (row.version !== 1 || (charges[0]?.n ?? 0) + (templates[0]?.n ?? 0) > 0)
-      throw new CommandError(
-        "conflict",
-        `${row.name} has charges, lineup templates or edits since it was created, and undo would delete them. Change it directly instead.`,
-      );
-    for (const id of eventIds) await assertUntouched(ctx, await loadEvent(ctx.db, ctx.crewId, id), 1);
+      throw refuse("charges, lineup templates or edits");
+    for (const id of eventIds) {
+      const ev = await loadEvent(ctx.db, ctx.crewId, id);
+      try {
+        await assertUntouched(ctx, ev, 1);
+      } catch (e) {
+        if (e instanceof CommandError && e.code === "conflict") throw refuse("RSVPs, lineups, charges or edits");
+        throw e;
+      }
+    }
     const extra = await ctx.db.select({ id: s.events.id }).from(s.events).where(eq(s.events.seriesId, seriesId));
-    if (extra.some((e) => !eventIds.includes(e.id)))
-      throw new CommandError(
-        "conflict",
-        `${row.name} has events added since, and undo would delete them. Change it directly instead.`,
-      );
+    if (extra.some((e) => !eventIds.includes(e.id))) throw refuse("events added");
     if (eventIds.length) await ctx.db.delete(s.events).where(inArray(s.events.id, eventIds));
     await ctx.db.delete(s.series).where(eq(s.series.id, seriesId));
     return { summary: `Deleted ${row.name}` };
@@ -324,6 +332,61 @@ export const setSeriesRoster = defineWrite({
     await ctx.db.delete(s.seriesRoster).where(eq(s.seriesRoster.seriesId, row.id));
     if (before.length) await ctx.db.insert(s.seriesRoster).values(before.map((b) => ({ ...b, seriesId: row.id })));
     return { summary: `Restored ${row.name}'s previous roster` };
+  },
+});
+
+export const archiveSeries = defineWrite({
+  name: "archive_series",
+  title: "Archive or restore a series",
+  description:
+    "Archive a finished or abandoned series: it leaves list_series (unless includeArchived) and its shared RSVP link stops working, but its events, RSVPs, lineups and charges stay. Its upcoming events are left as they are; cancel any that won't happen with cancel_event. archived=false restores it (and its RSVP link).",
+  scope: "schedule",
+  idempotent: true,
+  destructive: false,
+  input: z.object({
+    seriesId: z.string().min(1),
+    archived: z.boolean().default(true),
+    expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
+  }),
+  async run(ctx, input) {
+    const row = await loadSeries(ctx.db, ctx.crewId, input.seriesId);
+    const what = { label: row.name, reread: "get_series" };
+    const was = row.archivedAt !== null;
+    if (was === input.archived) {
+      if (input.expectedVersion !== undefined && input.expectedVersion !== row.version)
+        await bumpRowVersion(ctx.db, s.series, row, what, input.expectedVersion);
+      return {
+        result: await seriesDetail(ctx, row.id),
+        summary: `${row.name} is already ${was ? "archived" : "active"}`,
+        noop: true,
+      };
+    }
+    await bumpRowVersion(ctx.db, s.series, row, what, input.expectedVersion);
+    await ctx.db
+      .update(s.series)
+      .set({ archivedAt: input.archived ? ctx.now : null })
+      .where(and(eq(s.series.id, row.id), eq(s.series.crewId, ctx.crewId)));
+    const detail = await seriesDetail(ctx, row.id);
+    const left = detail.upcoming.filter((e) => e.status === "scheduled").length;
+    return {
+      result: detail,
+      summary: input.archived
+        ? `Archived ${row.name}${left ? ` (${left} upcoming ${left === 1 ? "event is" : "events are"} still scheduled)` : ""}`
+        : `Restored ${row.name}`,
+      undo: { seriesId: row.id, archived: was },
+    };
+  },
+  async undo(ctx, data) {
+    const { seriesId, archived } = z.object({ seriesId: z.string(), archived: z.boolean() }).parse(data);
+    const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    if ((row.archivedAt !== null) === archived)
+      return { summary: `${row.name} is already ${archived ? "archived" : "active"}` };
+    await bumpRowVersion(ctx.db, s.series, row, { label: row.name, reread: "get_series" });
+    await ctx.db
+      .update(s.series)
+      .set({ archivedAt: archived ? ctx.now : null })
+      .where(and(eq(s.series.id, row.id), eq(s.series.crewId, ctx.crewId)));
+    return { summary: `${archived ? "Archived" : "Restored"} ${row.name}` };
   },
 });
 

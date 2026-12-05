@@ -39,7 +39,7 @@ import {
 } from "./players";
 import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
 import { setRsvps } from "./rsvps";
-import { createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
+import { archiveSeries, createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
 import { applyLineupTemplate, deleteLineupTemplate, saveLineupTemplate } from "./templates";
 import { undo } from "./undo";
 import { createVenue, listVenues, updateVenue } from "./venues";
@@ -92,6 +92,7 @@ const list = (): readonly AnyCommand[] => [
   markPaid,
   unmarkPaid,
   updateSeries,
+  archiveSeries,
   updateCrew,
   issuePlayerLink,
   revokePlayerLink,

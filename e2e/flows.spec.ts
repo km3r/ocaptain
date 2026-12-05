@@ -333,3 +333,24 @@ test("a captain of two crews with one name: labelled, records open in their crew
   await maya.goto("/people");
   await expect(maya.getByRole("link", { name: new RegExp(name) })).toBeVisible();
 });
+
+test("archiving a series hides it from Events, keeps its weeks, and Restore brings it back", async ({ browser }) => {
+  const maya = await captain(browser);
+  await maya.goto("/events");
+  const href = await maya.locator('a[href^="/series/"]', { hasText: "Coed 6s Winter" }).first().getAttribute("href");
+  await maya.goto(href ?? "/events");
+  await maya.getByRole("button", { name: "Archive series" }).click();
+  await expect(maya.getByRole("status").filter({ hasText: "Archived." })).toContainText("still scheduled");
+  await expect(maya.getByRole("button", { name: "Restore series" })).toBeVisible();
+
+  await maya.goto("/events");
+  // Only under the closed "Archived" list now.
+  await expect(maya.locator('a[href^="/series/"]:visible', { hasText: "Coed 6s Winter" })).toHaveCount(0);
+  await maya.getByText("Archived (1)").click();
+  await maya.getByRole("link", { name: "Coed 6s Winter", exact: true }).click();
+  await maya.getByRole("button", { name: "Restore series" }).click();
+  await expect(maya.getByRole("button", { name: "Archive series" })).toBeVisible();
+  await maya.goto("/events");
+  await expect(maya.locator('a[href^="/series/"]', { hasText: "Coed 6s Winter" }).first()).toBeVisible();
+  await expect(maya.getByText(/^Archived \(/)).toHaveCount(0);
+});

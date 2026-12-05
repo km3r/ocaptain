@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import * as s from "@/db/schema";
+import { resolveRsvpLink, rsvpLinkToken } from "../player-links";
 import { execute } from "./execute";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
 import { draftChatUpdate, getAttention, listActivity } from "./feed";
@@ -6,8 +9,9 @@ import { deleteLineup, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
 import { addCharge } from "./money";
 import { setRsvps } from "./rsvps";
-import { createSeries, getSeries, listSeries, setSeriesRoster } from "./series";
-import { NOW, setup } from "./testing";
+import { getRsvpLink } from "./rsvp-links";
+import { archiveSeries, createSeries, getSeries, listSeries, setSeriesRoster } from "./series";
+import { LINK_SECRET, NOW, setup } from "./testing";
 import { undo } from "./undo";
 import { createVenue, listVenues } from "./venues";
 
@@ -368,6 +372,84 @@ describe("series", () => {
     await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
     expect((await t.ok(t.ctx(), listSeries, {})).some((x) => x.name === "Tue gym")).toBe(false);
     expect((await t.ok(t.ctx(), listEvents, {})).some((x) => x.title === "Tue gym")).toBe(false);
+  });
+
+  it("undoing a create refuses once a week has RSVPs, and points to archiving", async () => {
+    const ser = await t.ok(t.ctx(), createSeries, {
+      kind: "open_gym",
+      name: "Wed gym",
+      format: "open",
+      schedule: { firstDate: "2026-12-09", time: "19:00", weeks: 2 },
+    });
+    const created = await lastActivity();
+    const week1 = ser.upcoming[0]?.id ?? "";
+    await t.ok(t.ctx(), setRsvps, { eventId: week1, rsvps: [{ person: "Maya", status: "in" }] });
+    const e = await t.err(t.ctx(), undo, { activityId: created.id });
+    expect(e).toMatchObject({ code: "conflict", hint: expect.stringMatching(/archive_series/) });
+    expect(e.message).toMatch(/^Wed gym has .* Archive it instead\.$/);
+  });
+});
+
+describe("archive_series", () => {
+  const league = async () => {
+    const [x] = (await t.ok(t.ctx(), listSeries, {})).filter((x) => x.kind === "league");
+    if (!x) throw new Error("no league");
+    return x;
+  };
+
+  it("hides the series from list_series, keeps its events, and restores", async () => {
+    const before = await league();
+    const upcoming = (await t.ok(t.ctx(), getSeries, { seriesId: before.id })).upcoming.length;
+    const r = await execute(t.ctx(), archiveSeries, { seriesId: before.id, expectedVersion: before.version });
+    if (!r.ok || r.status !== "done") throw new Error(JSON.stringify(r));
+    expect(r.result).toMatchObject({ archived: true, version: before.version + 1 });
+    expect(r.result.upcoming).toHaveLength(upcoming); // nothing cancelled
+    expect(r.summary).toBe(`Archived ${before.name} (${upcoming} upcoming events are still scheduled)`);
+    expect((await t.ok(t.ctx(), listSeries, {})).some((x) => x.id === before.id)).toBe(false);
+    expect((await t.ok(t.ctx(), listSeries, { includeArchived: true })).find((x) => x.id === before.id)).toMatchObject({
+      archived: true,
+    });
+
+    const again = await execute(t.ctx(), archiveSeries, { seriesId: before.id });
+    expect(again).toMatchObject({ ok: true, summary: `${before.name} is already archived` });
+
+    await t.ok(t.ctx(), archiveSeries, { seriesId: before.id, archived: false });
+    expect((await t.ok(t.ctx(), listSeries, {})).find((x) => x.id === before.id)).toMatchObject({ archived: false });
+  });
+
+  it("refuses a stale expectedVersion", async () => {
+    const x = await league();
+    const e = await t.err(t.ctx(), archiveSeries, { seriesId: x.id, expectedVersion: x.version + 5 });
+    expect(e.code).toBe("conflict");
+    expect((await t.ok(t.ctx(), getSeries, { seriesId: x.id })).archived).toBe(false);
+  });
+
+  it("undo restores, and undoing a restore archives again", async () => {
+    const x = await league();
+    await t.ok(t.ctx(), archiveSeries, { seriesId: x.id });
+    expect((await lastActivity()).summary).toMatch(new RegExp(`^Archived ${x.name}`));
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    expect((await t.ok(t.ctx(), getSeries, { seriesId: x.id })).archived).toBe(false);
+
+    await t.ok(t.ctx(), archiveSeries, { seriesId: x.id });
+    await t.ok(t.ctx(), archiveSeries, { seriesId: x.id, archived: false });
+    await t.ok(t.ctx(), undo, { activityId: (await lastActivity()).id });
+    expect((await t.ok(t.ctx(), getSeries, { seriesId: x.id })).archived).toBe(true);
+  });
+
+  it("turns off the series RSVP link until restored", async () => {
+    const x = await league();
+    const nonce = "series-nonce-for-archive-test";
+    await t.db.update(s.series).set({ rsvpLinkToken: nonce }).where(eq(s.series.id, x.id));
+    const token = rsvpLinkToken(LINK_SECRET, "series", nonce);
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, token)).toMatchObject({ kind: "series", id: x.id });
+
+    await t.ok(t.ctx(), archiveSeries, { seriesId: x.id });
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, token)).toBeNull();
+    expect((await t.ok(t.ctx(), getRsvpLink, { seriesId: x.id })).url).toBeNull();
+
+    await t.ok(t.ctx(), archiveSeries, { seriesId: x.id, archived: false });
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, token)).toMatchObject({ kind: "series", id: x.id });
   });
 });
 
