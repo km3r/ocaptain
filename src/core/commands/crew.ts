@@ -160,7 +160,11 @@ export const updateCrew = defineWrite({
     };
   },
   async undo(ctx, data) {
-    const patch = z.object({ name: z.string().optional(), rsvpMode: rsvpMode.optional(), timezone: z.string().optional() });
+    const patch = z.object({
+      name: z.string().optional(),
+      rsvpMode: rsvpMode.optional(),
+      timezone: z.string().optional(),
+    });
     const { before, after } = z.object({ before: patch, after: patch }).parse(data);
     const moved =
       (after.name !== undefined && after.name !== ctx.crew.name) ||

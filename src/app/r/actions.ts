@@ -9,7 +9,7 @@ import { revalidatePath } from "next/cache";
 import { answerByLink, execute, getRsvpLinkView, joinByLink } from "@/core/commands";
 import { rsvpLinkPath } from "@/core/player-links";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
-import { str, strOrNull, type FormState } from "@/lib/forms";
+import { str, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
 import { failMessage } from "@/lib/run";
@@ -85,11 +85,13 @@ export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<Fo
   if (ipLimited) return { error: ipLimited };
   const session = await linkSession(token);
   if (!session) return { error: DEAD_RSVP_LINK };
+  const note = str(fd, "note");
   const r = await execute(session.ctx, answerByLink, {
     person: str(fd, "personId") ?? "",
     eventId: str(fd, "eventId") ?? "",
     status: (str(fd, "status") ?? "") as SelfRsvpChoice,
-    note: strOrNull(fd, "note"),
+    // The page never shows the saved note (ADR 0013), so an empty box means "no change", not "clear it".
+    ...(note ? { note } : {}),
   });
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath(rsvpLinkPath(token));

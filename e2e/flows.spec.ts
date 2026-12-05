@@ -64,6 +64,18 @@ test("the captain sees the week, including an unpaid season fee", async ({ brows
   await expect(page).toHaveURL(/kind=league/);
 });
 
+test("signing up with an email that has an account doesn't say so outright", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto("/sign-up");
+  await signUp(page, { name: "Someone", email: DEMO_LOGIN.email, password: `e2e-${run}-taken-pw` });
+  await expect(
+    page.getByText(
+      "Couldn't create an account with that email. If you already have one, sign in or reset your password.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/already exists/)).toHaveCount(0);
+});
+
 test("opening an event from a scrolled Home starts at its title", async ({ browser }) => {
   const page = await captain(browser);
   await page.mouse.wheel(0, 600);

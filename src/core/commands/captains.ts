@@ -8,7 +8,15 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/db/schema";
 import { INVITE_TTL_MS, inviteHash, inviteStatus, inviteUrl, MAX_OPEN_INVITES, newInviteToken } from "../invites";
-import { actorUserId, CommandError, defineConsequential, defineWrite, type Queryable, type RunContext } from "./core";
+import {
+  actorUserId,
+  CommandError,
+  defineConsequential,
+  defineWrite,
+  requireScope,
+  type Queryable,
+  type RunContext,
+} from "./core";
 import { resolvePerson } from "./resolve";
 import { personRef, positions } from "./schemas";
 import { personView } from "./views";
@@ -50,7 +58,7 @@ export const addMe = defineWrite({
   name: "add_me",
   title: "Add me to the people list",
   description:
-    "Put the organizer you act for on the crew's people list, so they can be RSVP'd, put in lineups and split costs like anyone, and see their games at /me. With `person`, marks an existing person as them instead of adding a new one. Fails if they're already on the list.",
+    "Put the organizer you act for on the crew's people list, so they can be RSVP'd, put in lineups and split costs like anyone, and see their games at /me. With `person` (needs the admin scope), marks an existing person as them instead of adding a new one: they then see that person's games and money at /me, and their answers there show in activity as '<person> (signed in as <them>)'. Fails if they're already on the list.",
   scope: "schedule",
   idempotent: false,
   destructive: false,
@@ -69,6 +77,7 @@ export const addMe = defineWrite({
         `See get_person "${mine.id}".`,
       );
     if (input.person) {
+      requireScope(ctx, "admin", "Marking an existing person as you");
       const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
       if (p.userId)
         throw new CommandError("conflict", `${p.name} is already linked to someone's account.`, { personId: p.id });

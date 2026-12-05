@@ -426,7 +426,8 @@ async function playerView(
 /**
  * One event as a player sees it. `me` is who's answering: null on a shared
  * RSVP link before anyone picks a name. `ownShares: false` leaves out what
- * `me` personally owes (a shared link isn't private to them, ADR 0013).
+ * `me` personally owes and their RSVP notes (a shared link isn't private to
+ * them, and whoever picked the name is often someone else, ADR 0013).
  */
 export function playerEvent(
   ctx: RunContext,
@@ -477,7 +478,7 @@ export function playerEvent(
     canRsvp: block === null,
     blocked: block ? describeSelfRsvpBlock(block) : null,
     myStatus: mine?.status ?? (rosterRole === "regular" ? "invited" : null),
-    myNote: mine?.note ?? null,
+    myNote: ownShares ? (mine?.note ?? null) : null,
     counts: { in: count("in"), maybe: count("maybe"), waitlist: count("waitlist") },
     capacity: ev.capacity,
     whoIsIn: b.rsvps

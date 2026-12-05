@@ -141,6 +141,19 @@ async function actorLabeler(ctx: RunContext, rows: ActivityRow[]) {
     : [];
   const userIds = [...new Set(rows.flatMap((r) => (r.actorUserId ? [r.actorUserId] : [])))];
   const userNames = await organizerNames(ctx, userIds);
+  // Accounts linked to people in this crew (players who claimed their link): their own names.
+  const playerUserIds = rows.flatMap((r) => (r.actorKind === "player" && r.actorUserId ? [r.actorUserId] : []));
+  const accountNames = new Map(
+    playerUserIds.length
+      ? (
+          await ctx.db
+            .select({ id: s.user.id, name: s.user.name })
+            .from(s.user)
+            .innerJoin(s.people, and(eq(s.people.userId, s.user.id), eq(s.people.crewId, ctx.crewId)))
+            .where(inArray(s.user.id, [...new Set(playerUserIds)]))
+        ).map((u) => [u.id, u.name])
+      : [],
+  );
   return (r: typeof s.activity.$inferSelect) => {
     const user = (r.actorUserId && userNames.get(r.actorUserId)) || "An organizer";
     switch (r.actorKind) {
@@ -148,8 +161,14 @@ async function actorLabeler(ctx: RunContext, rows: ActivityRow[]) {
         return user;
       case "agent":
         return `${user} via ${r.clientName ?? "an agent"}`;
-      case "player":
-        return `${people.find((p) => p.id === r.actorPersonId)?.name ?? "A player"} (player link)`;
+      case "player": {
+        const who = people.find((p) => p.id === r.actorPersonId)?.name ?? "A player";
+        if (!r.actorUserId) return `${who} (player link)`;
+        // Signed in at /me. Name the account when it's an organizer's, so a captain marked as
+        // someone else (add_me with person) can't pass as them.
+        const account = userNames.get(r.actorUserId) ?? accountNames.get(r.actorUserId);
+        return account && account !== who ? `${who} (signed in as ${account})` : `${who} (signed in)`;
+      }
       case "link":
         return "Shared RSVP link";
       case "system":

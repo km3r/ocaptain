@@ -101,6 +101,9 @@ function oauthRedirect(result: unknown): string | undefined {
   return undefined;
 }
 
+const SIGN_UP_TAKEN =
+  "Couldn't create an account with that email. If you already have one, sign in or reset your password.";
+
 export async function signUpAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const limited = await overLimit(["signUpIp", await clientIp()]);
   if (limited) return { error: limited };
@@ -110,6 +113,9 @@ export async function signUpAction(_prev: FormState, fd: FormData): Promise<Form
       headers: await headers(),
     });
   } catch (e) {
+    // Don't say "that email has an account" outright (the forgot-password form doesn't either).
+    if (e instanceof APIError && e.body?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
+      return { error: SIGN_UP_TAKEN };
     return authError(e);
   }
   // Coming from an invite or a player link: go back there. Otherwise, start a crew.

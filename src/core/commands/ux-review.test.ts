@@ -1,4 +1,4 @@
-/** Command changes behind the 2026-12-05 UX review (docs/reviews/2026-12-05-ux-ui-review.md). */
+/** Command changes behind the 2026-12-05 UX and security reviews (docs/reviews/2026-12-05-*.md). */
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCrew, updateCrew } from "./crew";
 import { createEvent, getEvent } from "./events";
@@ -6,8 +6,13 @@ import { execute } from "./execute";
 import { listActivity } from "./feed";
 import { getCharge, getMoneySummary, markPaid } from "./money";
 import { getPerson } from "./people";
+import { addMe } from "./captains";
+import { LINK_SCOPES } from "./core";
 import { createSeries } from "./series";
-import { setup } from "./testing";
+import { getPlayerView, setMyRsvp } from "./players";
+import { getRsvpLinkView } from "./rsvp-links";
+import { setRsvps } from "./rsvps";
+import { MAYA_USER, setup } from "./testing";
 import { undo } from "./undo";
 
 let t: Awaited<ReturnType<typeof setup>>;
@@ -104,5 +109,39 @@ describe("update_crew time zone (#17)", () => {
     const [entry] = (await t.ok(t.ctx(), listActivity, {})).entries;
     await t.ok(t.ctx(), undo, { activityId: entry?.id ?? "" });
     expect((await t.ok(t.ctx(), getCrew, {})).timezone).toBe("America/Chicago");
+  });
+});
+
+describe("security P3s (#6, #10)", () => {
+  it("marking an existing person as yourself needs admin; your answers there name your account", async () => {
+    const e = await t.err(t.agent(["read", "schedule"]), addMe, { person: "Jordan" });
+    expect(e.code).toBe("forbidden");
+
+    await t.ok(t.ctx(), addMe, { person: "Jordan" });
+    // Maya, signed in at /me as "Jordan", answers: activity says so.
+    const me = t.player(t.seeded.people.jordan, {
+      actor: { kind: "player", personId: t.seeded.people.jordan, viaUserId: MAYA_USER },
+    });
+    await t.ok(me, setMyRsvp, { eventId: t.seeded.pickupId, status: "maybe" });
+    expect((await t.ok(t.ctx(), listActivity, {})).entries[0]?.actor).toBe("Jordan (signed in as Maya)");
+    // On the player link itself, still the link.
+    await t.ok(t.player(t.seeded.people.jordan), setMyRsvp, { eventId: t.seeded.pickupId, status: "in" });
+    expect((await t.ok(t.ctx(), listActivity, {})).entries[0]?.actor).toBe("Jordan (player link)");
+  });
+
+  it("a shared link never shows the picked person's RSVP notes; their player link does", async () => {
+    await t.ok(t.ctx(), setRsvps, {
+      eventId: t.seeded.pickupId,
+      rsvps: [{ person: "Jordan", status: "in", note: "knee is sore" }],
+    });
+    const link = t.ctx({
+      actor: { kind: "link", link: { kind: "event", id: t.seeded.pickupId } },
+      scopes: LINK_SCOPES,
+    });
+    const v = await t.ok(link, getRsvpLinkView, { person: t.seeded.people.jordan });
+    expect(v.events.map((e) => e.myNote)).toEqual([null]);
+    expect(JSON.stringify(v)).not.toContain("knee");
+    const own = await t.ok(t.player(t.seeded.people.jordan), getPlayerView, {});
+    expect(own.events.find((e) => e.id === t.seeded.pickupId)?.myNote).toBe("knee is sore");
   });
 });

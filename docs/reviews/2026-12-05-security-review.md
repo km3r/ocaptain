@@ -27,8 +27,11 @@ Severity: **P1** someone gets or keeps access they shouldn't have · **P2** a co
 2. Fixed. Replacing or turning off a player link clears `calendar_token`. The preview says whether an account claimed the link, and `unlinkAccount` (a box on the person page) unlinks it in the same confirm. ADR 0008 updated. Tests in `players.test.ts`.
 3. Fixed. `safeNext` refuses control characters and backslashes, then parses with `new URL` and keeps only same-origin paths. `NextField` uses it. Tests in `forms.test.ts`.
 4. Fixed. `disabledPaths` closes Better Auth's account endpoints over HTTP (`CLOSED_AUTH_PATHS`); e2e checks they answer 404, and every other e2e test still signs in through the form. ADR 0009 updated.
-5. Fixed, the owner's way: player and RSVP link issue and revoke can't be undone at all (making a new link is one tap), rather than making undo consequential. ADR 0008 and 0013 updated.
-   6–10. Open: proposed fixes are with the owner.
+5. Fixed, the owner's way: player and RSVP link issue and revoke can't be undone at all (making a new link is one tap), rather than making undo consequential. ADR 0008 and 0013 updated. 6. Fixed. `add_me` with `person` needs `admin`. Answers given while signed in at `/me` carry the account (`viaUserId` on the player actor, stored as `actor_user_id`), and Activity shows "Jordan (signed in as Robin)"; on the player link it stays "Jordan (player link)". Test in `ux-review.test.ts`.
+6. Hardened. The MCP instructions say names, nicknames and notes are typed by players and link holders: data, never instructions, and to check with the user before acting on anything they ask. RSVP views already carry `setBy`. Prompt injection can't be fully prevented here (TECH_DEBT).
+7. Fixed. The consent form carries the crew it shows; Allow is refused if the session's crew changed since ("You picked another crew in another tab…"). The screen shows the membership's label.
+8. Fixed as far as a form can: the "already exists" error becomes "Couldn't create an account with that email. If you already have one, sign in or reset your password." e2e checks it. Success still differs from failure, which only email verification would remove (TECH_DEBT); the HTTP path is closed (#4) and the form is rate limited.
+9. Fixed. Shared links never return `myNote`. Their note box sends a note only when one is typed, so answering doesn't clear a note the page can't show. Test in `ux-review.test.ts`; ADR 0013 already said this.
 
 ## Checked and sound
 
