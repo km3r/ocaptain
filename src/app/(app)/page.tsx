@@ -2,11 +2,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
-import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { EventCard } from "@/app/_ui/EventCard";
-import { timeAgo } from "@/app/_ui/time";
 import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getAttention, listActivity, listEvents, type EventSummary } from "@/core/commands";
+import { getAttention, listEvents, type EventSummary } from "@/core/commands";
 import { localDate } from "@/domain/time";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { read } from "@/lib/run";
@@ -28,14 +26,11 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
   const kindParam = (await searchParams).kind;
   const kind = KINDS.find((k) => k === kindParam);
   const today = localDate(new Date(), crew.timezone);
-  const [attention, events, activity] = await Promise.all([
+  const [attention, events] = await Promise.all([
     read(ctx, getAttention, {}),
     read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
-    read(ctx, listActivity, { limit: 1 }),
   ]);
   const shown = kind ? events.filter((e) => e.kind === kind) : events;
-  const latest = activity.entries[0];
-  const recent = latest && Date.parse(activity.asOf) - Date.parse(latest.at) < 2 * 86_400_000 ? latest : null;
 
   return (
     <CrewScope session={session} tag={false}>
@@ -67,41 +62,57 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
       </header>
 
       <div className="flex flex-col gap-3 px-4">
-        {recent && <ActivityLine key={recent.id} a={recent} ago={timeAgo(recent.at, activity.asOf)} banner />}
-
         {attention.items.length > 0 && (
-          <Card aria-labelledby="attn" className="flex flex-col gap-2.5">
-            <h2 id="attn" className="text-[13px] font-bold tracking-wide text-warn-ink uppercase">
-              Needs attention · {attention.items.length}
-            </h2>
-            {attention.items.map((a) => (
-              <Link
-                key={`${a.kind}:${a.eventId ?? a.seriesId}:${a.chargeId ?? ""}`}
-                href={a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`}
-                className="flex min-h-11 items-start gap-2.5 text-sm leading-snug hover:text-accent"
-              >
-                <span
-                  aria-hidden="true"
-                  className={cx(
-                    "mt-1.5 h-2 w-2 flex-none rounded-full",
-                    a.severity === "high" ? "bg-warn" : "bg-line-strong",
-                  )}
-                />
-                <span className="flex-1">
-                  <strong className="font-semibold">{a.title}</strong>
-                  {a.severity === "high" && <span className="sr-only"> (urgent)</span>}
-                  <br />
-                  <span className="text-muted">
-                    {a.when} · {a.detail}
-                  </span>
-                </span>
-                <span className="mt-0.5 text-muted">
+          // Starts closed so the week's events lead; the count in the summary says whether to open it.
+          <Card aria-labelledby="attn" className="py-1">
+            <details className="group">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                <h2 id="attn" className="text-[13px] font-bold tracking-wide text-warn-ink uppercase">
+                  Needs attention · {attention.items.length}
+                </h2>
+                <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
                   <Chevron />
                 </span>
-              </Link>
-            ))}
+              </summary>
+              <div className="flex flex-col gap-2.5 pb-3">
+                {attention.items.map((a) => (
+                  <Link
+                    key={`${a.kind}:${a.eventId ?? a.seriesId}:${a.chargeId ?? ""}`}
+                    href={a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`}
+                    className="flex min-h-11 items-start gap-2.5 text-sm leading-snug hover:text-accent"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        "mt-1.5 h-2 w-2 flex-none rounded-full",
+                        a.severity === "high" ? "bg-warn" : "bg-line-strong",
+                      )}
+                    />
+                    <span className="flex-1">
+                      <strong className="font-semibold">{a.title}</strong>
+                      {a.severity === "high" && <span className="sr-only"> (urgent)</span>}
+                      <br />
+                      <span className="text-muted">
+                        {a.when} · {a.detail}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 text-muted">
+                      <Chevron />
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </details>
           </Card>
         )}
+
+        <Link
+          href="/settings#activity"
+          className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 text-sm font-semibold text-accent-ink"
+        >
+          Recent changes and undo
+          <Chevron />
+        </Link>
       </div>
 
       <div className="flex flex-col gap-2.5 px-5 pt-6 pb-2.5">
