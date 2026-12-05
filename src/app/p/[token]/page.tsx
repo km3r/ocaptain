@@ -3,9 +3,10 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PlayerGames } from "@/app/_ui/PlayerGames";
 import { Skeleton } from "@/app/_ui/ui";
-import { getPlayerView } from "@/core/commands";
+import { execute, getPlayerView } from "@/core/commands";
 import { DEAD_LINK, playerSession } from "@/lib/player";
 import { clientIp, overLimit } from "@/lib/rate-limit";
+import { publicOrigin } from "@/lib/link-preview";
 import { read } from "@/lib/run";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
 import { playerCalendarAction, playerRsvpAction } from "../actions";
@@ -13,8 +14,17 @@ import { playerCalendarAction, playerRsvpAction } from "../actions";
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export async function generateMetadata({ params }: PageProps<"/p/[token]">): Promise<Metadata> {
   const { token } = await params;
+  await connection();
+  // Generic on purpose (ideation review Q1): a preview of someone's personal link travels further than they think.
+  const session = await playerSession(token);
+  const v = session ? await execute(session.ctx, getPlayerView, { days: 1 }) : null;
+  const title = v?.ok && v.status === "done" ? `Your games with ${v.result.crewName}` : "Your games";
+  const origin = publicOrigin();
   return {
-    title: "Your games",
+    title: { absolute: title },
+    description: "Your games, your RSVPs and what you owe. This link is just for you.",
+    openGraph: { title, description: "Your games and RSVPs. This link is just for you.", siteName: "ocaptain" },
+    ...(origin ? { metadataBase: origin } : {}),
     referrer: "no-referrer",
     robots: { index: false, follow: false },
     // Installing from here opens this link (src/app/p/[token]/manifest.webmanifest).
