@@ -45,6 +45,45 @@ Severity: **P1** blocks or misleads users · **P2** real friction in normal use 
 | 33  | P3  | Desktop                 | At 1280px the app is a 448px phone column with the bottom tab bar. DESIGN §6 says a left rail on desktop.                                                                                                                                                                                                                                                                                                                                                      | Either add the rail at `lg:` in `src/app/_ui/BottomNav.tsx` and `src/app/(app)/layout.tsx` (and widen `main`), or change DESIGN §6 to "phone layout on all widths for now".                                                                                                                                                                                  |
 | 34  | P3  | Accessibility details   | Input borders (`line-strong` `#d4d4ce` on white) are about 1.4:1, under WCAG 1.4.11's 3:1 for control boundaries. `Field` hints aren't tied to their inputs (`aria-describedby`). The `/join` success has no confirmation ("You're now a co-captain of Thursday Crew").                                                                                                                                                                                        | Darken the input border token (or add a 3:1 bottom border) in `src/app/globals.css`. Give `Field` an `id` for the hint and set `aria-describedby` in `src/app/_ui/ui.tsx`. Pass a one-time notice through `/` after joining.                                                                                                                                 |
 
+## Resolutions (same day)
+
+Every finding is addressed. Unit tests are in `src/core/commands/ux-review.test.ts`; e2e covers #1, #2, #24 and #32.
+
+1. `ScrollReset` in the app layout opens each new page at the top (back and forward keep the browser's position). e2e: scroll Home, open a card, the title is in view.
+2. Unknown pasted names no longer block the rest: matches save, and one tap ("Add Sam and mark them In") adds the others to the crew with the same answer. e2e.
+3. The handle is a real "Tap to copy" button (`CopyHandle`).
+4. The person page leads with "Games and money": what they owe (linked to each charge) and recent games with their answer. `get_person` returns both, so agents get it too.
+5. The card footer shows whenever there's an unpaid count, a lineup or a chat link.
+6. Under a short position: "Diego can play MB" (`flex` names in `CoverageView`).
+7. Needs attention opens when anything is urgent and says how many ("4 (2 urgent)").
+8. Title, kind and format are `required` for a one-off; the error names what's missing without `seriesId`; `ActionForm` scrolls its message into view.
+9. One choice per person (— / Regular / Sub); the command names anyone listed twice.
+10. `/welcome` leads with "Joining a crew?" and how to get in, then "Or start your own".
+11. A "Get set up" card replaces the filters and activity banner while the crew has fewer than four people, or no events and nothing to attend to.
+12. Where organizers record RSVPs, the card offers "Let players answer, and make the link" (switches the RSVP mode, then makes it). `/r` says the actual reason when nobody can answer and drops the "anyone can answer" footer. The setting is "Who answers RSVPs" everywhere.
+13. Shares sort by name only (rows stay put), paid rows say "marked by Maya", and the method select and button are 44px.
+14. "Who owes" rows and charge links, and RSVP row names, are 44px targets.
+15. `src/app/error.tsx` and `src/app/(app)/error.tsx`: "Something went wrong", Try again, Back to this week (not on player and shared links).
+16. With unsaved edits the button says "Discard changes"; the edit-event page always does.
+17. Settings → Crew has a time zone picker; `update_crew` takes `timezone` (undoable).
+18. The RSVP popover has a note field (`set_rsvps` already took notes).
+19. "No answer" instead of "?"; Escape and a tap outside close it; one open at a time.
+20. "Add people" folds into the RSVP card (open when there's nobody yet); the chat update and RSVP link follow Money, so Lineups is next after RSVPs.
+21. Cancelled rows show status labels; the banner links to Activity.
+22. Attention items link to lineups or the money page by kind.
+23. After a lineup save, "Saved · Undo" shows for a few seconds.
+24. The picker folds once a name is picked (e2e); 16+ names get a filter; series links offer "In for all" / "Can't make any" (e2e).
+25. Skip dates by date picker with removable chips; "Who answers RSVPs" on the new-series form; the title hint only shows for series events; "+ New" is a menu (Event / Series); "Total (split)" / "Per person".
+26. "Join Thursday Crew as co-captain"; sentence-case statuses on player links; no "0 regulars" for open gym; the RSVP mode option reads "Players answer (own link or shared link)".
+27. The short icon is a filled circle-!; the orange and summary colours are theme tokens (`warn-chip`, `warn-deep`, `warn-line`, `on-dark-muted`).
+28. People rows show what each owes; a filter appears past 15 people; "I don't play: hide this" puts away "Playing too?" on that device. DESIGN §6 now says attendance % comes later.
+29. Events has the kind filter and week headers.
+30. Events that already ended today say "Ended"; a filtered empty state names the kind.
+31. Activity has its own page, `/activity`; Settings shows the last five with "See all".
+32. Making a first player or RSVP link is one tap; Replace and Turn off keep the preview. Copy offers the share sheet where there is one, and selects the text with "press and hold to copy" if the clipboard refuses.
+33. A left rail from `lg` up, with a wider main column.
+34. Control borders use a 3:1 token (`control`); `Field` hints sit outside the label and are tied by `aria-describedby`; joining shows "You're now a co-captain of …" on Home.
+
 ## Works well
 
 - **Lineup builder.** Tap a player, then a spot, and it works one-handed. Screen readers get names like "Zone 6, MB1, Diego, (2nd choice)". The save bar sticks to the bottom once there are edits, switching options with unsaved edits asks first, and checks update live ("Ren is only a maybe").

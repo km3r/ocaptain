@@ -19,6 +19,14 @@
   --color-warn: #ea580c;
   --color-warn-ink: #9a3412;
   --color-warn-tint: #fff4ea;
+  /* Short chips and owed cards: stronger than warn-tint, text stays warn-deep. */
+  --color-warn-chip: #ffe4cc;
+  --color-warn-deep: #7c2d12;
+  --color-warn-line: #fbd5b5;
+  /* Muted text on the dark money summary. */
+  --color-on-dark-muted: #c9ccd3;
+  /* Form control borders: 3:1 against white (WCAG 1.4.11). */
+  --color-control: #8a8f98;
   --color-court: #e9cf9e;
 
   --font-sans: var(--font-inter), system-ui, sans-serif;

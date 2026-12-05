@@ -22,7 +22,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
 async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const session = await requireCrew();
   const { ctx, crew, memberships } = session;
-  const kindParam = (await searchParams).kind;
+  const sp = await searchParams;
+  const kindParam = sp.kind;
+  const joined = sp.joined === "1";
   const kind = KINDS.find((k) => k === kindParam);
   const date = new Date();
   const now = date.getTime();
@@ -54,6 +56,11 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
       </header>
 
       <div className="flex flex-col gap-3 px-4">
+        {joined && (
+          <p role="status" className="rounded-xl bg-accent-tint px-3 py-2 text-sm font-semibold text-accent-ink">
+            You’re now a co-captain of {crew.name}.
+          </p>
+        )}
         {attention.items.length > 0 && (
           // Starts closed so the week's events lead, unless something is urgent.
           <Card aria-labelledby="attn" className="py-1">

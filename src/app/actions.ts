@@ -200,7 +200,14 @@ export async function switchCrewAction(fd: FormData): Promise<void> {
 export async function setRsvpAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, setRsvps, {
     eventId: str(fd, "eventId") ?? "",
-    rsvps: [{ person: str(fd, "personId") ?? "", status: (str(fd, "status") ?? "") as RsvpStatus }],
+    rsvps: [
+      {
+        person: str(fd, "personId") ?? "",
+        status: (str(fd, "status") ?? "") as RsvpStatus,
+        // Only the note form sends `note`; an empty one clears it.
+        ...(fd.has("note") ? { note: str(fd, "note") ?? null } : {}),
+      },
+    ],
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
@@ -512,6 +519,8 @@ export interface SaveLineupResult {
   error?: string;
   version?: number;
   checks?: string[];
+  /** For the "Saved · Undo" bar. */
+  activityId?: string;
 }
 
 /** The builder's Save: the whole lineup at once, guarded by the version it was opened at. */
@@ -533,7 +542,15 @@ export async function saveLineupAction(input: {
     replaceSlots: true,
   });
   if (!r.ok) return { error: failMessage(r) };
-  return r.status === "done" ? { version: r.result.version, checks: r.result.checks } : {};
+  return r.status === "done"
+    ? { version: r.result.version, checks: r.result.checks, ...(r.activityId ? { activityId: r.activityId } : {}) }
+    : {};
+}
+
+/** The lineup builder's "Undo" right after a save. */
+export async function undoLineupSaveAction(input: { crewId: string; activityId: string }): Promise<{ error?: string }> {
+  const r = await write(input.crewId, undo, { activityId: input.activityId });
+  return r.ok ? {} : { error: failMessage(r) };
 }
 
 export async function makePrimaryLineupAction(fd: FormData): Promise<void> {
@@ -701,10 +718,30 @@ const linkTarget = (fd: FormData) => {
   return eventId ? { eventId } : { seriesId: seriesId ?? "" };
 };
 
+/**
+ * Make, or replace, a shared RSVP link. Making the first one is one tap (`oneStep`), and where
+ * organizers record RSVPs, `letPlayers` first switches the event or series to players answering, so
+ * the link isn't a dead end (UX review 2026-12-05 #12). Replacing keeps the preview.
+ */
 export async function issueRsvpLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(fd, issueRsvpLink, linkTarget(fd), { confirmToken: str(fd, "confirmToken") });
+  const target = linkTarget(fd);
+  if (str(fd, "letPlayers") === "1") {
+    const eventId = str(fd, "eventId");
+    const m = eventId
+      ? await write(fd, updateEvent, { eventId, rsvpMode: "players" })
+      : await write(fd, updateSeries, { seriesId: str(fd, "seriesId") ?? "", rsvpMode: "players" });
+    if (!m.ok) return { error: failMessage(m) };
+  }
+  const run = (confirmToken?: string) => write(fd, issueRsvpLink, target, { confirmToken });
+  const r = await run(str(fd, "confirmToken"));
   if (!r.ok) return { error: failMessage(r) };
-  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  if (r.status === "preview") {
+    if (str(fd, "oneStep") === "1" && (r.changes as { replaces?: boolean }).replaces === false) {
+      const done = await run(r.confirmToken);
+      return done.ok ? { ok: done.summary } : { error: failMessage(done) };
+    }
+    return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  }
   return { ok: r.summary };
 }
 
@@ -721,7 +758,11 @@ const modeOf = (fd: FormData): RsvpMode | null => {
 };
 
 export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(fd, updateCrew, { name: str(fd, "name"), rsvpMode: modeOf(fd) ?? undefined });
+  const r = await write(fd, updateCrew, {
+    name: str(fd, "name"),
+    rsvpMode: modeOf(fd) ?? undefined,
+    timezone: str(fd, "timezone"),
+  });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
@@ -819,7 +860,7 @@ export async function acceptInviteAction(_prev: FormState, fd: FormData): Promis
   }
   await rememberCrew(crewId);
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect("/?joined=1");
 }
 
 // ── Player accounts (ADR 0011) ───────────────────────────────────────────

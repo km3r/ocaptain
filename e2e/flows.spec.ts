@@ -64,6 +64,38 @@ test("the captain sees the week, including an unpaid season fee", async ({ brows
   await expect(page).toHaveURL(/kind=league/);
 });
 
+test("opening an event from a scrolled Home starts at its title", async ({ browser }) => {
+  const page = await captain(browser);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await page.getByRole("article").filter({ hasText: "Saturday 4s" }).getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Saturday 4s", level: 1 })).toBeInViewport();
+});
+
+test("names pasted from the chat that aren't in the crew yet: the rest save, one tap adds them", async ({
+  browser,
+}) => {
+  const page = await captain(browser);
+  await page.goto("/events");
+  const href = await page
+    .getByRole("article")
+    .filter({ hasText: "Saturday 4s" })
+    .getByRole("link")
+    .first()
+    .getAttribute("href");
+  await page.goto(href ?? "/events");
+  const add = page.locator("details").filter({ hasText: "Add people" });
+  await add.locator("summary").click();
+  const newbie = `Zed ${run}`;
+  await add.getByLabel("Or paste names").fill(`Ren, ${newbie}`);
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add.getByText(`${newbie} isn’t in the crew yet.`)).toBeVisible();
+  await add.getByRole("button", { name: `Add ${newbie} and mark them In` }).click();
+  await expect(add.getByText(`Added ${newbie} to the crew and marked them In.`)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("link", { name: newbie })).toBeVisible();
+});
+
 test("the captain adds themselves and subscribes to their games from /me", async ({ browser, request }) => {
   const page = await captain(browser);
   await page.goto("/people");
@@ -85,7 +117,9 @@ test("the captain adds themselves and subscribes to their games from /me", async
   expect(await feed.text()).toContain("BEGIN:VEVENT");
 });
 
-test("account endpoints are closed to scripts; the app's own forms still sign in", async ({ request }) => {
+test("account endpoints are closed to scripts (the sign-in form still works: every other test uses it)", async ({
+  request,
+}) => {
   // Mirrors CLOSED_AUTH_PATHS in src/lib/auth.ts (importing it here would start the auth module).
   for (const path of ["/sign-in/email", "/sign-up/email", "/request-password-reset", "/reset-password"]) {
     const r = await request.post(`/api/auth${path}`, { data: { email: "maya@example.test", password: "x" } });
@@ -104,9 +138,9 @@ test("a co-captain joins with an invite link, signing up on the way", async ({ b
   const casey = newAccount("Casey");
   const page = await (await browser.newContext()).newPage();
   await page.goto(link);
-  await expect(page.getByRole("heading", { name: "Co-captain Thursday Crew" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Join Thursday Crew as co-captain" })).toBeVisible();
   await page.getByRole("link", { name: "Create an account" }).click();
-  await expect(page.getByText("Then you'll join the crew as a co-captain.")).toBeVisible();
+  await expect(page.getByText("After that, you'll join the crew as a co-captain.")).toBeVisible();
   await signUp(page, casey);
   await page.getByRole("button", { name: `Join as ${casey.name}` }).click();
   await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
@@ -159,8 +193,8 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   const series = maya.locator('a[href^="/series/"]', { hasText: "Lincoln HS open gym" }).first();
   await maya.goto((await series.getAttribute("href")) ?? "/events");
   const card = maya.getByRole("region", { name: "RSVP link for the chat" });
-  await card.getByRole("button", { name: "Make an RSVP link…" }).click();
-  await card.getByRole("button", { name: "Make link" }).click();
+  // Making the first link is one tap (no preview): turning it off is one tap too.
+  await card.getByRole("button", { name: "Make an RSVP link" }).click();
   const link = await maya.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
 
   const page = await (await browser.newContext()).newPage();
@@ -170,6 +204,8 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   await page.getByLabel("Not on the list? Add your name").fill(name);
   await page.getByRole("button", { name: "Add me" }).click();
   await expect(page.getByText(`Answering as ${name}`)).toBeVisible();
+  // The name picker folds away, so the games come straight after.
+  await expect(page.getByRole("heading", { name: "Who are you?" })).toBeHidden();
 
   // Every open gym night is on the link; answer the second one.
   const second = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1);
@@ -183,6 +219,13 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
       .getByRole("button", { name: "Maybe" }),
   ).toHaveAttribute("aria-pressed", "true");
 
+  // A series link answers every game in one tap.
+  await page.getByRole("button", { name: "In for all" }).click();
+  await expect(page.getByText(/^Got it: in for \d+ games/)).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1).getByRole("button", { name: "In" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
   // Someone else on the same phone: switch names without losing the add box.
   await page.getByText("Not Kai? Switch or add your name").click();
   await expect(page.getByLabel("Not on the list? Add your name")).toBeVisible();
@@ -190,7 +233,7 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   await expect(page.getByText("Answering as Jordan")).toBeVisible();
 
   // The captain sees who answered, through the link.
-  await maya.goto("/settings");
+  await maya.goto("/activity");
   await expect(maya.getByText(`${name} added their name on the series link for Lincoln HS open gym`)).toBeVisible();
 });
 
@@ -222,8 +265,8 @@ test("editing a person: a clashing second save is refused, not lost; unsaved edi
   await openPerson(a, "Ben");
   await expect(a.getByLabel("Nickname")).toHaveValue("Benny");
   await expect(a.getByText("Your unsaved changes are back.", { exact: false })).toBeVisible();
-  // Cancel drops them, for good.
-  await a.getByRole("button", { name: "Cancel", exact: true }).click();
+  // "Discard changes" drops them, for good.
+  await a.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect(a.getByLabel("Nickname")).toHaveValue("");
   await a.reload();
   await expect(a.getByLabel("Nickname")).toHaveValue("");

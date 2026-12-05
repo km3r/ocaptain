@@ -134,7 +134,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /events/[id]            Event: header · RSVPs · Lineups · Money
 /events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
 /series/[id]            Series: schedule, roster, settings, season charges
-/people                 Roster pool: positions, attendance %, balance
+/people                 Roster pool: positions, balance (attendance % later)
 /people/[id]            Person detail, history, owed
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
 /events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
@@ -244,6 +244,14 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 
 **Added after M6**: `update_venue` (`schedule`: rename, address, map link, court notes; undoable; `expectedVersion` from `list_venues`, which now returns each venue's `version`). Every event at the venue shows the change. Venues are edited under Settings → Venues.
 Then `archive_series` (`schedule`: `archived` defaults to true, false restores; idempotent, undoable, `expectedVersion` from `get_series`). An archived series leaves `list_series` (unless `includeArchived`) and its shared RSVP link stops resolving; its events, RSVPs, lineups and charges stay, and its upcoming events are not cancelled (cancel those with `cancel_event`). The series page has Archive series / Restore series at the bottom; Events lists archived series under "Archived". Undo of `create_series` refuses once the series has been used, and suggests archiving.
+
+**Changed after the 2026-12-05 security and UX reviews** ([security](reviews/2026-12-05-security-review.md), [UX](reviews/2026-12-05-ux-ui-review.md)):
+
+- `remove_co_captain` takes `cancelInvites` (default true): the preview says how many unused invites the person made, and the UI asks. Removal always drops their OAuth agent connections for the crew, as well as their tokens.
+- `issue_player_link` and `revoke_player_link` take `unlinkAccount`. Replacing or turning off a link also stops the calendar feed made from it. Player and RSVP link changes can't be undone: making a link again is one tap. The UI makes a first link in one tap; replacing and turning off keep the preview.
+- `update_crew` takes `timezone`. Events keep their moment in time, so local times shift.
+- `get_person` adds `recentGames` (the last 60 days and the next 14, with the answer) and `owes`. Coverage positions list `flex` names. Charge shares are ordered by name, so a row doesn't move when it's marked paid, and carry `markedBy`.
+- Activity has its own page, `/activity` (Home's "Recent changes and undo"); Settings shows the last five. On desktop the tab bar becomes a left rail.
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

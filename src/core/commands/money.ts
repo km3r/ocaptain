@@ -67,6 +67,8 @@ export interface ShareView {
   note: string | null;
   /** The collector: their share settled when the charge was finalised. */
   collector: boolean;
+  /** The organizer who marked it paid (their account name), if one did. */
+  markedBy: string | null;
 }
 
 export interface ChargeView {
@@ -102,6 +104,8 @@ interface ChargeContext {
   series: Map<string, typeof s.series.$inferSelect>;
   rsvps: (typeof s.rsvps.$inferSelect)[];
   roster: (typeof s.seriesRoster.$inferSelect)[];
+  /** Account names of whoever marked shares paid. */
+  markers: Map<string, string>;
 }
 
 async function chargeContext(db: Queryable, crewId: string, rows: readonly ChargeRow[]): Promise<ChargeContext> {
@@ -121,7 +125,12 @@ async function chargeContext(db: Queryable, crewId: string, rows: readonly Charg
     eventIds.length ? db.select().from(s.rsvps).where(inArray(s.rsvps.eventId, eventIds)) : [],
     seriesIds.length ? db.select().from(s.seriesRoster).where(inArray(s.seriesRoster.seriesId, seriesIds)) : [],
   ]);
+  const markerIds = [...new Set(shares.flatMap((sh) => (sh.markedBy ? [sh.markedBy] : [])))];
+  const markers = markerIds.length
+    ? await db.select({ id: s.user.id, name: s.user.name }).from(s.user).where(inArray(s.user.id, markerIds))
+    : [];
   return {
+    markers: new Map(markers.map((m) => [m.id, m.name])),
     people: new Map(people.map((p) => [p.id, p])),
     shares,
     events: new Map(events.map((e) => [e.id, e])),
@@ -189,9 +198,10 @@ function chargeView(ctx: RunContext, c: ChargeRow, x: ChargeContext): ChargeView
   const name = (id: string) => x.people.get(id)?.name ?? "someone";
   const collectorRow = c.collectorPersonId ? x.people.get(c.collectorPersonId) : undefined;
   const showHandle = !!collectorRow && (collectorRow.showPaymentHandle || ctx.scopes.has("admin"));
+  // By name only, so a row doesn't move when it's marked paid (a second tap would land on the next person).
   const shares = x.shares
     .filter((sh) => sh.chargeId === c.id)
-    .sort((a, z) => Number(!!a.paidAt) - Number(!!z.paidAt) || name(a.personId).localeCompare(name(z.personId)));
+    .sort((a, z) => name(a.personId).localeCompare(name(z.personId)));
   const sum = summarizeShares(shares);
   const owner = ownerOf(c, x, ctx.crew);
 
@@ -235,6 +245,7 @@ function chargeView(ctx: RunContext, c: ChargeRow, x: ChargeContext): ChargeView
       method: sh.method,
       note: sh.note,
       collector: sh.personId === c.collectorPersonId,
+      markedBy: sh.paidAt && sh.markedBy ? (x.markers.get(sh.markedBy)?.split(/\s+/)[0] ?? null) : null,
     })),
     collected: money(sum.collectedCents),
     outstandingCents: sum.outstandingCents,

@@ -34,8 +34,18 @@ export function EventCard({ e, now }: { e: EventSummary; now?: number }) {
         <div className="flex flex-col gap-0.5">
           <h3 className="font-display text-lg leading-tight font-semibold">
             {e.title}
-            {e.status === "cancelled" && <span className="ml-2 text-sm font-bold text-warn-ink">Cancelled</span>}
-            {ended && <span className="ml-2 text-sm font-bold text-muted">Ended</span>}
+            {e.status === "cancelled" && (
+              <>
+                {" "}
+                <span className="ml-1 text-sm font-bold text-warn-ink">Cancelled</span>
+              </>
+            )}
+            {ended && (
+              <>
+                {" "}
+                <span className="ml-1 text-sm font-bold text-muted">Ended</span>
+              </>
+            )}
           </h3>
           {whereLine(e) && <p className="text-sm text-muted">{whereLine(e)}</p>}
         </div>

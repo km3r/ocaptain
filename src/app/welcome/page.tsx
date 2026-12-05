@@ -15,7 +15,20 @@ export default function Welcome() {
       <Suspense fallback={<p className="text-ink-2">Loading…</p>}>
         <Greeting />
       </Suspense>
-      <p className="text-ink-2">
+      <section
+        aria-labelledby="joining"
+        className="flex flex-col gap-1.5 rounded-2xl border border-line bg-surface p-4"
+      >
+        <h2 id="joining" className="font-semibold">
+          Joining a crew?
+        </h2>
+        <p className="text-sm text-ink-2">
+          You don’t start one. Ask your captain for your player link (to answer and see what you owe), or for a
+          co-captain invite if you’ll help run it. Open that link while signed in and it lands here on your account.
+        </p>
+      </section>
+      <h2 className="font-display text-xl font-bold">Or start your own</h2>
+      <p className="-mt-4 text-ink-2">
         A crew is your pool of players across leagues, tournaments, pickup and open gym. You can invite co-captains
         later.
       </p>

@@ -15,7 +15,7 @@ function useNext(): string | null {
 }
 
 const WHY: [RegExp, string][] = [
-  [/^\/join\//, "Then you'll join the crew as a co-captain."],
+  [/^\/join\//, "After that, you'll join the crew as a co-captain."],
   [/^\/p\//, "Then your games are on your account, on any device."],
 ];
 

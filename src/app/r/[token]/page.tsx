@@ -8,7 +8,8 @@ import { getRsvpLinkView } from "@/core/commands";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, picked } from "@/lib/rsvp-link";
 import { read } from "@/lib/run";
-import { joinAction, linkRsvpAction, pickNameAction } from "../actions";
+import { answerAllAction, joinAction, linkRsvpAction, pickNameAction } from "../actions";
+import { NameButtons } from "./NameButtons";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export const metadata: Metadata = {
@@ -71,8 +72,7 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
       {!v.open ? (
         v.events.length > 0 && (
           <p className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink-2">
-            Nobody can answer on this link right now: your organizer records RSVPs here, or they’ve closed. Say so in
-            the chat if your plans change.
+            {closedReason(v.events)}
           </p>
         )
       ) : v.me ? (
@@ -106,6 +106,22 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
         </section>
       )}
 
+      {v.me && series && v.events.filter((e) => e.canRsvp).length > 1 && (
+        <ActionForm action={answerAllAction} className="rounded-2xl border border-line bg-surface px-4 py-3">
+          <input type="hidden" name="token" value={token} />
+          <input type="hidden" name="personId" value={v.me.id} />
+          <p className="text-sm text-ink-2">Same answer for every game below?</p>
+          <div className="flex gap-2">
+            <SubmitButton name="status" value="in" className={btn.primary}>
+              In for all
+            </SubmitButton>
+            <SubmitButton name="status" value="out" className={btn.secondary}>
+              Can’t make any
+            </SubmitButton>
+          </div>
+        </ActionForm>
+      )}
+
       {v.events.length ? (
         v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} />)
       ) : (
@@ -114,9 +130,11 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
         </p>
       )}
 
-      <p className="text-center text-xs text-muted">
-        Anyone with this link can answer. Your organizer sees who answered and can change it.
-      </p>
+      {v.open && (
+        <p className="text-center text-xs text-muted">
+          Anyone with this link can answer. Your organizer sees who answered and can change it.
+        </p>
+      )}
     </>
   );
 }
@@ -128,19 +146,7 @@ function NameChooser({ token, people }: { token: string; people: { id: string; n
       {people.length > 0 && (
         <ActionForm action={pickNameAction}>
           <input type="hidden" name="token" value={token} />
-          <div className="flex flex-wrap gap-2">
-            {people.map((p) => (
-              <SubmitButton
-                key={p.id}
-                name="personId"
-                value={p.id}
-                pendingLabel={p.name}
-                className="min-h-11 rounded-xl border-2 border-line-strong bg-surface px-3.5 text-[15px] font-semibold hover:border-ink disabled:opacity-60"
-              >
-                {p.name}
-              </SubmitButton>
-            ))}
-          </div>
+          <NameButtons people={people} />
         </ActionForm>
       )}
       <ActionForm action={joinAction} resetOnOk className="border-t border-line pt-3">
@@ -155,4 +161,15 @@ function NameChooser({ token, people }: { token: string; people: { id: string; n
       </ActionForm>
     </div>
   );
+}
+
+/** Why nobody can answer here: the events' own reason when they agree, else a general one. */
+function closedReason(events: readonly { blocked: string | null }[]): string {
+  const reasons = [...new Set(events.map((e) => e.blocked).filter((b): b is string => !!b))];
+  const [only] = reasons;
+  const why =
+    reasons.length === 1 && only
+      ? `Nobody can answer here right now. ${only}`
+      : "Nobody can answer here right now: your organizer records RSVPs for these games, or RSVPs have closed.";
+  return why.includes("chat") ? why : `${why} Say so in the chat if your plans change.`;
 }

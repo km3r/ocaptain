@@ -271,9 +271,10 @@ describe("resplit_charge", () => {
       chargeId: draft.id,
       amounts: { Diego: 1000, Lena: 1500 },
     });
+    // By name: a row doesn't jump when it's marked paid.
     expect(result.shares.map((x) => [x.name, x.amount, x.paid])).toEqual([
-      ["Lena", "$15", false],
       ["Diego", "$10", true],
+      ["Lena", "$15", false],
     ]);
   });
 

@@ -20,10 +20,10 @@ export function RsvpLinkCard({ info }: { info: RsvpLinkInfo }) {
         One link for {what}. Whoever opens it picks their name, or adds it, and answers. No login. Anyone with it can
         answer for anyone, so post it where only your group sees it.
       </p>
-      {!info.playersAnswer && (
+      {!info.playersAnswer && info.url && (
         <p className="rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn-ink">
-          Organizers record RSVPs here, so people can only see who’s in. Set “Who answers RSVPs” to players to let them
-          answer.
+          Organizers record RSVPs here, so people can only see who’s in. Set “Who answers RSVPs” to “Players answer” to
+          let them answer.
         </p>
       )}
       {info.url ? (
@@ -64,10 +64,17 @@ export function RsvpLinkCard({ info }: { info: RsvpLinkInfo }) {
       ) : (
         <ConfirmForm
           action={issueRsvpLinkAction}
-          hidden={hidden}
-          startLabel="Make an RSVP link…"
+          hidden={{ ...hidden, oneStep: "1", ...(info.playersAnswer ? {} : { letPlayers: "1" }) }}
+          startLabel={info.playersAnswer ? "Make an RSVP link" : "Let players answer, and make the link"}
           confirmLabel="Make link"
-        />
+        >
+          {!info.playersAnswer && (
+            <p className="text-[13px] text-ink-2">
+              Organizers record RSVPs for {what} now. This switches it to “Players answer”, so people can answer on the
+              link (and on their player links).
+            </p>
+          )}
+        </ConfirmForm>
       )}
     </Card>
   );

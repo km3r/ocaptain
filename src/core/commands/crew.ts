@@ -98,26 +98,49 @@ export const getCrew = defineRead({
   run: (ctx) => crewView(ctx),
 });
 
-type CrewPatch = { name?: string; rsvpMode?: s.RsvpMode };
+type CrewPatch = { name?: string; rsvpMode?: s.RsvpMode; timezone?: string };
+
+const isTimeZone = (z: string) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const timezone = z
+  .string()
+  .trim()
+  .refine(isTimeZone, "Not a time zone. Use an IANA name like America/Chicago.")
+  .describe(
+    "IANA time zone, e.g. America/Chicago. Events keep their moment in time, so their local times shift: check upcoming events afterwards.",
+  );
 
 export const updateCrew = defineWrite({
   name: "update_crew",
   title: "Edit crew settings",
   description:
-    'Rename the crew or change its default RSVP mode. "organizer": organizers record RSVPs. "players": people answer on their player links. Series and events can override the default.',
+    'Rename the crew, change its default RSVP mode, or fix its time zone. "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
   scope: "admin",
   idempotent: true,
   destructive: false,
-  input: z.object({ name: z.string().trim().min(1).max(80).optional(), rsvpMode: rsvpMode.optional() }),
+  input: z.object({
+    name: z.string().trim().min(1).max(80).optional(),
+    rsvpMode: rsvpMode.optional(),
+    timezone: timezone.optional(),
+  }),
   async run(ctx, input) {
     const changes: CrewPatch = {};
     if (input.name !== undefined && input.name !== ctx.crew.name) changes.name = input.name;
     if (input.rsvpMode !== undefined && input.rsvpMode !== ctx.crew.rsvpMode) changes.rsvpMode = input.rsvpMode;
+    if (input.timezone !== undefined && input.timezone !== ctx.crew.timezone) changes.timezone = input.timezone;
     if (!Object.keys(changes).length)
       return { result: await crewView(ctx), summary: `No changes to ${ctx.crew.name}`, noop: true };
     const before: CrewPatch = {
       ...(changes.name ? { name: ctx.crew.name } : {}),
       ...(changes.rsvpMode ? { rsvpMode: ctx.crew.rsvpMode } : {}),
+      ...(changes.timezone ? { timezone: ctx.crew.timezone } : {}),
     };
     await ctx.db.update(s.crews).set(changes).where(eq(s.crews.id, ctx.crewId));
     const what = [
@@ -127,6 +150,7 @@ export const updateCrew = defineWrite({
           ? "players RSVP on their links by default"
           : "organizers record RSVPs by default"
         : null,
+      changes.timezone ? `time zone ${changes.timezone} (event times now show in it)` : null,
     ].filter(Boolean);
     const next = { ...ctx, crew: { ...ctx.crew, ...changes } };
     return {
@@ -136,11 +160,12 @@ export const updateCrew = defineWrite({
     };
   },
   async undo(ctx, data) {
-    const patch = z.object({ name: z.string().optional(), rsvpMode: rsvpMode.optional() });
+    const patch = z.object({ name: z.string().optional(), rsvpMode: rsvpMode.optional(), timezone: z.string().optional() });
     const { before, after } = z.object({ before: patch, after: patch }).parse(data);
     const moved =
       (after.name !== undefined && after.name !== ctx.crew.name) ||
-      (after.rsvpMode !== undefined && after.rsvpMode !== ctx.crew.rsvpMode);
+      (after.rsvpMode !== undefined && after.rsvpMode !== ctx.crew.rsvpMode) ||
+      (after.timezone !== undefined && after.timezone !== ctx.crew.timezone);
     if (moved) throw new CommandError("conflict", "Crew settings changed again since. Change them directly instead.");
     await ctx.db.update(s.crews).set(before).where(eq(s.crews.id, ctx.crewId));
     return { summary: "Restored the previous crew settings" };

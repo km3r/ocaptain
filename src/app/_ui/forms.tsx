@@ -261,7 +261,7 @@ export function ActionForm({
           {[
             clashed && "Someone saved this since you started editing: where you both changed something, theirs shows.",
             restored && (clashed ? "The rest of your changes are back." : "Your unsaved changes are back."),
-            restored && "Cancel drops them.",
+            restored && "Discard changes drops them.",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -280,18 +280,20 @@ export function ActionForm({
  * pages) and always shows; without, it puts the fields back as they loaded
  * and shows only while something has changed.
  */
-export function CancelButton({ href, children = "Cancel" }: { href?: string; children?: ReactNode }) {
+/** "Cancel" when it leaves; "Discard changes" when it stays (never a bare "Cancel" next to "Cancel event"). */
+export function CancelButton({ href, children }: { href?: string; children?: ReactNode }) {
   const draft = useDraft();
+  const label = children ?? (href && !draft?.dirty ? "Cancel" : "Discard changes");
   if (href)
     return (
       <Link href={href} onClick={() => draft?.discard()} className={btn.secondary}>
-        {children}
+        {label}
       </Link>
     );
   if (!draft?.dirty) return null;
   return (
     <button type="button" onClick={() => draft.discard()} className={btn.secondary}>
-      {children}
+      {label}
     </button>
   );
 }

@@ -73,7 +73,7 @@ async function JoinContent({ params }: Pick<PageProps<"/join/[token]">, "params"
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <h1 className="font-display text-[30px] leading-tight font-bold">Co-captain {invite.crewName}</h1>
+        <h1 className="font-display text-[30px] leading-tight font-bold">Join {invite.crewName} as co-captain</h1>
         <p className="text-ink-2">
           {invite.invitedBy ?? "A captain"} invited you to help run {invite.crewName}: events, RSVPs, lineups and money.
           Co-captains can do everything the captain can, apart from removing other co-captains.

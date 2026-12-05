@@ -49,6 +49,35 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
   };
 }
 
+/** Series links: one answer for every game the person can still answer. Each is its own answer_by_link. */
+export async function answerAllAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const token = str(fd, "token") ?? "";
+  const ip = await clientIp();
+  const ipLimited = await overLimit(["linkIp", ip], ["linkWrite", ip]);
+  if (ipLimited) return { error: ipLimited };
+  const session = await linkSession(token);
+  if (!session) return { error: DEAD_RSVP_LINK };
+  const person = str(fd, "personId") ?? "";
+  const status = (str(fd, "status") ?? "") as SelfRsvpChoice;
+  const view = await execute(session.ctx, getRsvpLinkView, { person });
+  if (!view.ok) return { error: failMessage(view) };
+  if (view.status !== "done" || !view.result.me) return { error: "Pick your name first." };
+  let waitlisted = 0;
+  let answered = 0;
+  for (const e of view.result.events.filter((x) => x.canRsvp)) {
+    const r = await execute(session.ctx, answerByLink, { person, eventId: e.id, status });
+    if (!r.ok) return { error: failMessage(r) };
+    answered++;
+    if (r.status === "done" && r.result.waitlisted) waitlisted++;
+  }
+  revalidatePath(rsvpLinkPath(token));
+  return {
+    ok: `Got it: ${status === "in" ? "in" : status === "out" ? "out" : status} for ${answered} game${answered === 1 ? "" : "s"}.${
+      waitlisted ? ` ${waitlisted} ${waitlisted === 1 ? "is" : "are"} full, so you're on the waitlist there.` : ""
+    }`,
+  };
+}
+
 export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const token = str(fd, "token") ?? "";
   const ip = await clientIp();

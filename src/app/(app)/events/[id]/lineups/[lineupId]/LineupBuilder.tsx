@@ -8,8 +8,8 @@
  * on save.
  */
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
-import { saveLineupAction } from "@/app/actions";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { saveLineupAction, undoLineupSaveAction } from "@/app/actions";
 import { btn, cx } from "@/app/_ui/ui";
 import type { LineupView } from "@/core/commands";
 import {
@@ -96,6 +96,13 @@ export function LineupBuilder(props: Props) {
   const [rotation, setRotation] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  /** Right after a save: "Saved · Undo" for a few seconds (the earlier review's toast pattern). */
+  const [saved, setSaved] = useState<{ activityId: string | null } | null>(null);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(null), 8000);
+    return () => clearTimeout(t);
+  }, [saved]);
 
   const defs = lineupSlots(format, system);
   const byKey = new Map(defs.map((d) => [d.key, d]));
@@ -168,6 +175,13 @@ export function LineupBuilder(props: Props) {
         slots,
       });
       if (res.error) setError(res.error);
+      else setSaved({ activityId: res.activityId ?? null });
+    });
+  const undoSave = (activityId: string) =>
+    startSaving(async () => {
+      const res = await undoLineupSaveAction({ crewId: props.crewId, activityId });
+      if (res.error) setError(res.error);
+      else window.location.reload();
     });
 
   const onCourt = new Set(Object.values(slots));
@@ -501,8 +515,26 @@ export function LineupBuilder(props: Props) {
       </section>
 
       {/* Save */}
+      {saved && !dirty && !error && (
+        <div
+          role="status"
+          className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.5rem)] lg:bottom-4 z-10 flex items-center justify-between gap-2 rounded-2xl border border-accent bg-accent-tint p-2 pl-4 text-sm font-semibold text-accent-ink shadow-lg"
+        >
+          Saved
+          {saved.activityId && (
+            <button
+              type="button"
+              className={btn.secondary}
+              disabled={saving}
+              onClick={() => saved.activityId && undoSave(saved.activityId)}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
       {(dirty || error) && (
-        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.5rem)] z-10 flex flex-col gap-2 rounded-2xl border border-line bg-surface/95 p-2 shadow-lg backdrop-blur">
+        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.5rem)] lg:bottom-4 z-10 flex flex-col gap-2 rounded-2xl border border-line bg-surface/95 p-2 shadow-lg backdrop-blur">
           {error && (
             <p role="alert" className="rounded-xl bg-warn-tint px-3 py-2 text-sm font-medium text-warn-ink">
               {error}

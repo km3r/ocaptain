@@ -52,12 +52,12 @@ async function Content() {
     <CrewScope session={session} tag="below">
       <div className="flex flex-col gap-4 px-4">
         <section aria-labelledby="owed" className="flex flex-col gap-1 rounded-2xl bg-ink p-4 text-white">
-          <h2 id="owed" className="text-[13px] font-bold tracking-wide text-[#c9ccd3] uppercase">
+          <h2 id="owed" className="text-[13px] font-bold tracking-wide text-on-dark-muted uppercase">
             Outstanding
           </h2>
           <p className="flex items-baseline gap-2">
             <span className="font-display text-[40px] leading-none font-bold">{m.outstanding}</span>
-            <span className="text-[15px] text-[#c9ccd3]">
+            <span className="text-[15px] text-on-dark-muted">
               {m.byPerson.length
                 ? `owed by ${m.byPerson.length} ${m.byPerson.length === 1 ? "person" : "people"}`
                 : m.drafts.length
@@ -65,7 +65,7 @@ async function Content() {
                   : "all settled"}
             </span>
           </p>
-          <p className="text-[13px] text-[#c9ccd3]">
+          <p className="text-[13px] text-on-dark-muted">
             Only finalized shares count. ocaptain records payments; it never moves money.
           </p>
         </section>

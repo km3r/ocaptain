@@ -28,14 +28,14 @@ function MoneyLine({ l }: { l: PlayerMoneyLine }) {
   return (
     <section
       aria-label={l.kind === "owed" ? "You owe" : "Estimated cost"}
-      className="flex items-center gap-3 rounded-2xl border border-[#fbd5b5] bg-[#fff4ea] px-4 py-3.5"
+      className="flex items-center gap-3 rounded-2xl border border-warn-line bg-warn-tint px-4 py-3.5"
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h2 className="text-[13px] font-bold tracking-wide text-[#9a3412] uppercase">
+        <h2 className="text-[13px] font-bold tracking-wide text-warn-ink uppercase">
           {l.kind === "owed" ? `You owe ${l.amount}` : l.amount}
         </h2>
-        <span className="text-sm font-semibold text-[#7c2d12]">{l.title}</span>
-        <span className="text-sm text-[#7c2d12]">{l.note}</span>
+        <span className="text-sm font-semibold text-warn-deep">{l.title}</span>
+        <span className="text-sm text-warn-deep">{l.note}</span>
       </div>
       {l.collector?.paymentHandle && <CopyHandle handle={l.collector.paymentHandle} />}
     </section>
