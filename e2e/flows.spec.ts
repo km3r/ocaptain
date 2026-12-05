@@ -85,6 +85,14 @@ test("the captain adds themselves and subscribes to their games from /me", async
   expect(await feed.text()).toContain("BEGIN:VEVENT");
 });
 
+test("account endpoints are closed to scripts; the app's own forms still sign in", async ({ request }) => {
+  // Mirrors CLOSED_AUTH_PATHS in src/lib/auth.ts (importing it here would start the auth module).
+  for (const path of ["/sign-in/email", "/sign-up/email", "/request-password-reset", "/reset-password"]) {
+    const r = await request.post(`/api/auth${path}`, { data: { email: "maya@example.test", password: "x" } });
+    expect(r.status(), path).toBe(404);
+  }
+});
+
 test("a co-captain joins with an invite link, signing up on the way", async ({ browser }) => {
   const maya = await captain(browser);
   await maya.goto("/settings");

@@ -4,8 +4,13 @@ import { CREW_FIELD, crewStamp, int, safeNext } from "./forms";
 describe("safeNext", () => {
   it("keeps same-site paths and drops everything else", () => {
     expect(safeNext("/events/1?x=2")).toBe("/events/1?x=2");
-    for (const bad of [undefined, null, "", "https://evil.test", "//evil.test", "/\\evil.test", "events"])
-      expect(safeNext(bad)).toBe("/");
+    expect(safeNext("/p/abc#games")).toBe("/p/abc#games");
+    const bad = [undefined, null, "", "https://evil.test", "//evil.test", "/\\evil.test", "events"];
+    // Browsers drop tabs and newlines, which turns these into //evil.test.
+    bad.push("/\t/evil.test", "/\n/evil.test", "/\r/evil.test");
+    for (const b of bad) expect(safeNext(b), JSON.stringify(b)).toBe("/");
+    // An encoded backslash stays a path segment on this site.
+    expect(safeNext("/%5C/evil.test")).toBe("/%5C/evil.test");
   });
 });
 

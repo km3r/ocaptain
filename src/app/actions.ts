@@ -599,28 +599,35 @@ export async function setPaidAction(fd: FormData): Promise<void> {
 
 // ── Player links and settings (M4) ───────────────────────────────────────
 
-/** Create or replace a link: preview, then confirm with the token (ConfirmForm). */
+/**
+ * Create, replace or turn off a player link: preview, then confirm with the token (ConfirmForm).
+ * Creating a first link is one tap (`oneStep`): nothing is lost, and turning it off is one tap too.
+ * Replacing and turning off keep the preview, which says what else stops (calendar feed, account).
+ */
 export async function issuePlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(
-    fd,
-    issuePlayerLink,
-    { person: str(fd, "personId") ?? "" },
-    { confirmToken: str(fd, "confirmToken") },
-  );
-  if (!r.ok) return { error: failMessage(r) };
-  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
-  return { ok: r.summary };
+  return playerLinkStep(fd, issuePlayerLink);
 }
 
 export async function revokePlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(
-    fd,
-    revokePlayerLink,
-    { person: str(fd, "personId") ?? "" },
-    { confirmToken: str(fd, "confirmToken") },
-  );
+  return playerLinkStep(fd, revokePlayerLink);
+}
+
+async function playerLinkStep(fd: FormData, cmd: typeof issuePlayerLink | typeof revokePlayerLink): Promise<FormState> {
+  const unlinkAccount = fd.get("unlinkAccount") === "on";
+  const run = (confirmToken?: string) =>
+    write(fd, cmd, { person: str(fd, "personId") ?? "", unlinkAccount }, { confirmToken });
+  const r = await run(str(fd, "confirmToken"));
   if (!r.ok) return { error: failMessage(r) };
-  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  if (r.status === "preview") {
+    const creating = cmd === issuePlayerLink && (r.changes as { replaces?: boolean }).replaces === false;
+    if (str(fd, "oneStep") === "1" && creating) {
+      const done = await run(r.confirmToken);
+      return done.ok ? { ok: done.summary } : { error: failMessage(done) };
+    }
+    return {
+      preview: { summary: r.summary, token: r.confirmToken, echo: unlinkAccount ? { unlinkAccount: "on" } : {} },
+    };
+  }
   return { ok: r.summary };
 }
 
@@ -720,9 +727,18 @@ export async function revokeInviteAction(fd: FormData): Promise<void> {
 
 export async function removeCoCaptainAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const organizer = str(fd, "organizer") ?? "";
-  const r = await write(fd, removeCoCaptain, { organizer }, { confirmToken: str(fd, "confirmToken") });
+  // The form only offers the choice when they made invites; unticked means "keep them".
+  const cancelInvites = !fd.has("invitesChoice") || fd.get("cancelInvites") === "on";
+  const r = await write(fd, removeCoCaptain, { organizer, cancelInvites }, { confirmToken: str(fd, "confirmToken") });
   if (!r.ok) return { error: failMessage(r) };
-  if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
+  if (r.status === "preview")
+    return {
+      preview: {
+        summary: r.summary,
+        token: r.confirmToken,
+        echo: { invitesChoice: "1", ...(cancelInvites ? { cancelInvites: "on" } : {}) },
+      },
+    };
   if (r.result.removed.id === (await requireUser()).id) redirect("/");
   return { ok: r.summary };
 }

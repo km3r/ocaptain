@@ -17,7 +17,7 @@ export interface CrewView {
   /** `id` is what remove_co_captain takes. Emails only with admin. */
   organizers: { id: string; name: string; role: "owner" | "organizer"; email?: string; isYou: boolean }[];
   /** Unused co-captain invite links that still work. Admin only. */
-  openInvites?: { id: string; invitedBy: string | null; expiresAt: string }[];
+  openInvites?: { id: string; invitedBy: string | null; invitedById: string | null; expiresAt: string }[];
   /** The account asking: its role here, and the person that is them, if any (ADR 0011). */
   you: { role: "owner" | "organizer" | null; personId: string | null };
   people: number;
@@ -70,7 +70,12 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
       ? {
           openInvites: invites
             .filter(({ i }) => inviteStatus(i, ctx.now) === "open")
-            .map(({ i, by }) => ({ id: i.id, invitedBy: by, expiresAt: i.expiresAt.toISOString() })),
+            .map(({ i, by }) => ({
+              id: i.id,
+              invitedBy: by,
+              invitedById: i.createdBy,
+              expiresAt: i.expiresAt.toISOString(),
+            })),
         }
       : {}),
     you: {

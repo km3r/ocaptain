@@ -6,10 +6,12 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
+import { safeNext } from "@/lib/forms";
 
 function useNext(): string | null {
   const next = useSearchParams().get("next");
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+  const safe = safeNext(next);
+  return next && safe !== "/" ? safe : null;
 }
 
 const WHY: [RegExp, string][] = [

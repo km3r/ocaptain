@@ -139,22 +139,26 @@ async function PlayerLinkCard({ p, ctx }: { p: PersonView; ctx: CommandContext }
                 startLabel="Replace link…"
                 confirmLabel="Replace link"
                 note="Send them the new one; ocaptain won’t message anyone."
-              />
+              >
+                {p.hasAccount && <UnlinkChoice name={p.name} />}
+              </ConfirmForm>
               <ConfirmForm
                 action={revokePlayerLinkAction}
                 hidden={{ personId: p.id }}
                 startLabel="Turn off link…"
                 confirmLabel="Turn off link"
                 tone="warn"
-              />
+              >
+                {p.hasAccount && <UnlinkChoice name={p.name} />}
+              </ConfirmForm>
             </div>
           </details>
         </>
       ) : (
         <ConfirmForm
           action={issuePlayerLinkAction}
-          hidden={{ personId: p.id }}
-          startLabel="Create player link…"
+          hidden={{ personId: p.id, oneStep: "1" }}
+          startLabel="Create player link"
           confirmLabel="Create link"
         />
       )}
@@ -200,5 +204,20 @@ async function AccountCard({ p, ctx }: { p: PersonView; ctx: CommandContext }) {
         </>
       )}
     </Card>
+  );
+}
+
+/** A leaked link may have been claimed by someone else: let the organizer cut that too. */
+function UnlinkChoice({ name }: { name: string }) {
+  return (
+    <label className="flex min-h-11 items-start gap-2 text-sm">
+      <input type="checkbox" name="unlinkAccount" className="mt-0.5 h-5 w-5 shrink-0 accent-accent" />
+      <span>
+        Also unlink the account that signed in as {name}
+        <span className="block text-[13px] text-muted">
+          Do this if the link leaked and that account might not be {name}.
+        </span>
+      </span>
+    </label>
   );
 }

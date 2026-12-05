@@ -91,14 +91,30 @@ interface LinkPlan {
   name: string;
   /** issue: an existing link is replaced (the old URL stops working). */
   replaces: boolean;
+  /** Also disconnect the account that signed in as them (claimed the link). */
+  unlinkAccount: boolean;
 }
 
-const linkUndo = z.object({ personId: z.string(), before: z.string().nullable(), after: z.string().nullable() });
-
-async function setLinkNonce(ctx: RunContext, p: PersonRow, from: string | null, to: string | null) {
+/**
+ * Replacing or turning off a link cuts everything that came from it (ADR 0008): the calendar feed
+ * the link holder could see or make, and, if the organizer asks, the account that claimed it.
+ * No undo: making a link again is one tap, and an undo would bring back a link turned off because
+ * it leaked.
+ */
+async function setLinkNonce(
+  ctx: RunContext,
+  p: PersonRow,
+  from: string | null,
+  to: string | null,
+  cut: { unlinkAccount: boolean },
+) {
   const r = await ctx.db
     .update(s.people)
-    .set({ playerToken: to })
+    .set({
+      playerToken: to,
+      ...(from !== null ? { calendarToken: null } : {}),
+      ...(cut.unlinkAccount ? { userId: null } : {}),
+    })
     .where(
       and(
         eq(s.people.id, p.id),
@@ -110,77 +126,90 @@ async function setLinkNonce(ctx: RunContext, p: PersonRow, from: string | null, 
   if (!r.length) throw new CommandError("conflict", `${p.name}'s link changed just now. Reload and try again.`);
 }
 
-async function undoLink(ctx: RunContext, data: unknown) {
-  const { personId, before, after } = linkUndo.parse(data);
-  const p = await resolvePerson(ctx.db, ctx.crewId, personId);
-  if (p.playerToken !== after)
-    throw new CommandError("conflict", `${p.name}'s link changed again since. Change it directly instead.`);
-  await setLinkNonce(ctx, p, after, before);
-  return {
-    summary: before ? `Restored ${p.name}'s previous player link` : `Removed ${p.name}'s player link`,
-  };
+/** What else stops (or doesn't) when an existing link goes, in words for the preview. */
+function cutWords(p: PersonRow, unlinkAccount: boolean): string {
+  const parts: string[] = [];
+  if (p.calendarToken) parts.push(" Their calendar subscription from it stops too; they can make a new one.");
+  if (p.userId)
+    parts.push(
+      unlinkAccount
+        ? ` The account that signed in as ${p.name} is unlinked too.`
+        : ` The account that signed in as ${p.name} keeps access (at /me). Unlink it too if that isn't really them.`,
+    );
+  return parts.join("");
 }
+
+const linkInput = z.object({
+  person: personRef,
+  unlinkAccount: z
+    .boolean()
+    .default(false)
+    .describe("Also disconnect the account that signed in as this person (claimed the link). Ask the user first."),
+});
 
 export const issuePlayerLink = defineConsequential({
   name: "issue_player_link",
   title: "Create or replace a player link",
   description:
-    "Give a person a private player link, or replace theirs (the old URL stops working at once, e.g. if it was shared by mistake). Preview first, then confirm. Afterwards get the URL with get_player_link. Needs the admin scope.",
+    "Give a person a private player link, or replace theirs (the old URL and the calendar feed made from it stop working at once, e.g. if it was shared by mistake). If someone signed in as the person with the old link, the preview says so: pass unlinkAccount to cut that too. Preview first, then confirm. Afterwards get the URL with get_player_link. Can't be undone; replace or turn off the link instead. Needs the admin scope.",
   scope: "admin",
   destructive: false,
-  input: z.object({ person: personRef }),
+  input: linkInput,
   async plan(ctx, input) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
     if (p.archivedAt) throw new CommandError("rejected", `${p.name} is archived. Restore them first.`);
     const replaces = p.playerToken !== null;
+    const unlinkAccount = replaces && input.unlinkAccount && p.userId !== null;
     return {
-      targetVersion: linkVersion(p.playerToken),
-      changes: { personId: p.id, name: p.name, replaces } satisfies LinkPlan,
+      targetVersion: `${linkVersion(p.playerToken)}:${p.userId ?? ""}`,
+      changes: { personId: p.id, name: p.name, replaces, unlinkAccount } satisfies LinkPlan,
       summary: replaces
-        ? `Replace ${p.name}'s player link. The old link stops working.`
+        ? `Replace ${p.name}'s player link. The old link stops working.${cutWords(p, unlinkAccount)}`
         : `Create a player link for ${p.name}.`,
     };
   },
   async apply(ctx, input, plan) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
-    const nonce = newLinkNonce();
-    await setLinkNonce(ctx, p, p.playerToken, nonce);
+    await setLinkNonce(ctx, p, p.playerToken, newLinkNonce(), plan.changes);
     return {
-      result: { personId: p.id, name: p.name, hasPlayerLink: true, replaced: plan.changes.replaces },
+      result: {
+        personId: p.id,
+        name: p.name,
+        hasPlayerLink: true,
+        replaced: plan.changes.replaces,
+        accountUnlinked: plan.changes.unlinkAccount,
+      },
       summary: plan.changes.replaces ? `Replaced ${p.name}'s player link` : `Created a player link for ${p.name}`,
-      undo: { personId: p.id, before: p.playerToken, after: nonce },
     };
   },
-  undo: undoLink,
 });
 
 export const revokePlayerLink = defineConsequential({
   name: "revoke_player_link",
   title: "Turn off a player link",
   description:
-    "Turn off a person's player link: the URL stops working at once. Their RSVPs and money stay. Preview first, then confirm. Needs the admin scope.",
+    "Turn off a person's player link: the URL and the calendar feed made from it stop working at once. Their RSVPs and money stay. If someone signed in as the person with the link, the preview says so: pass unlinkAccount to cut that too. Preview first, then confirm. Can't be undone; issue a new link instead. Needs the admin scope.",
   scope: "admin",
   destructive: true,
-  input: z.object({ person: personRef }),
+  input: linkInput,
   async plan(ctx, input) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
     if (!p.playerToken) throw new CommandError("rejected", `${p.name} has no player link.`);
+    const unlinkAccount = input.unlinkAccount && p.userId !== null;
     return {
-      targetVersion: linkVersion(p.playerToken),
-      changes: { personId: p.id, name: p.name, replaces: false } satisfies LinkPlan,
-      summary: `Turn off ${p.name}'s player link. It stops working at once; RSVPs and money stay.`,
+      targetVersion: `${linkVersion(p.playerToken)}:${p.userId ?? ""}`,
+      changes: { personId: p.id, name: p.name, replaces: false, unlinkAccount } satisfies LinkPlan,
+      summary: `Turn off ${p.name}'s player link. It stops working at once; RSVPs and money stay.${cutWords(p, unlinkAccount)}`,
     };
   },
-  async apply(ctx, input) {
+  async apply(ctx, input, plan) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
-    await setLinkNonce(ctx, p, p.playerToken, null);
+    await setLinkNonce(ctx, p, p.playerToken, null, plan.changes);
     return {
-      result: { personId: p.id, name: p.name, hasPlayerLink: false },
+      result: { personId: p.id, name: p.name, hasPlayerLink: false, accountUnlinked: plan.changes.unlinkAccount },
       summary: `Turned off ${p.name}'s player link`,
-      undo: { personId: p.id, before: p.playerToken, after: null },
     };
   },
-  undo: undoLink,
 });
 
 // ── What a player sees ───────────────────────────────────────────────────
