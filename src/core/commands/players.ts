@@ -14,6 +14,7 @@
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { crewLook, resolveCover, type CrewLook } from "@/domain/look";
 import { formatCents } from "@/domain/money";
 import {
   describeSelfRsvpBlock,
@@ -217,6 +218,8 @@ export const revokePlayerLink = defineConsequential({
 export interface PlayerEvent {
   id: string;
   title: string;
+  /** Cover emoji: the event's, its series', or the crew's (ADR 0014). */
+  cover: string;
   kind: s.SeriesKind;
   series: string | null;
   /** Crew-local, e.g. "Sat 12/5 · 10:00 am". */
@@ -266,6 +269,8 @@ export interface PlayerMoneyLine {
 
 export interface PlayerView {
   crewName: string;
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0014). */
+  look: CrewLook;
   /** `hasAccount`: someone signed in as this person (ADR 0011). */
   person: { id: string; name: string; greeting: string; hasAccount: boolean };
   days: number;
@@ -408,6 +413,7 @@ async function playerView(
 
   return {
     crewName: ctx.crew.name,
+    look: crewLook(ctx.crew),
     person: {
       id: me.id,
       name: me.name,
@@ -463,6 +469,7 @@ export function playerEvent(
   return {
     id: ev.id,
     title: ev.title,
+    cover: resolveCover(ev.coverEmoji, b.series?.coverEmoji, ctx.crew.emoji),
     kind: ev.kind,
     series: b.series?.name ?? null,
     when: formatWhen(ev.startsAt, ctx.crew.timezone),

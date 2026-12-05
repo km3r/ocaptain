@@ -1,6 +1,7 @@
 /** Input building blocks shared by command schemas. Descriptions are read by models. */
 import { z } from "zod";
 import { FORMAT_IDS, POSITIONS } from "@/domain/formats";
+import { CREW_COLORS, parseEmoji } from "@/domain/look";
 import { isRealDate } from "@/domain/recurrence";
 import { RSVP_STATUSES } from "@/domain/types";
 import { RSVP_MODES, SERIES_KINDS } from "@/db/schema";
@@ -38,3 +39,22 @@ export const expectedVersion = z
 export const url = z.url({ protocol: /^https?$/ }).max(2000);
 /** Optional text that can be cleared with null on update. */
 export const optText = (max = 500) => z.string().trim().max(max).nullable().optional();
+
+/**
+ * One emoji (ADR 0014). Null or "" clears it. Stored as `parseEmoji` returns
+ * it (trimmed); commands parse again rather than transform here, so the MCP
+ * input schema stays a plain string.
+ */
+export const emoji = z
+  .string()
+  .max(40)
+  .refine((v) => !v.trim() || parseEmoji(v) !== null, "Use one emoji, like 🏐.")
+  .nullable()
+  .optional();
+/** The emoji to store for an `emoji` input: undefined = unchanged, null = clear. */
+export const storedEmoji = (v: string | null | undefined): string | null | undefined =>
+  v === undefined ? undefined : v === null ? null : parseEmoji(v);
+export const crewColor = z.enum(CREW_COLORS);
+export const coverEmoji = emoji.describe(
+  'One emoji shown on links, link previews and event cards, e.g. "☀️". Null or "" = inherit (event → series → crew emoji)',
+);

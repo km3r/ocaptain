@@ -36,6 +36,10 @@ export const crews = sqliteTable("crews", {
   currency: text("currency").notNull().default("USD"),
   /** Default for new series; player self-RSVP is optional. */
   rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }).notNull().default("organizer"),
+  /** One emoji (ADR 0014). Null = the default volleyball. */
+  emoji: text("emoji"),
+  /** Decorative crew colour, one of CREW_COLORS (src/domain/look.ts). Null = the default. Never a status colour. */
+  color: text("color"),
   createdAt: createdAt(),
 });
 
@@ -469,6 +473,8 @@ export const series = sqliteTable(
     coedMinOnCourt: integer("coed_min_on_court"),
     /** House rule: lineups may use a single front-row-locked middle (typewriter). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
+    /** Cover emoji its events show unless they set their own (ADR 0014). Null = the crew emoji. */
+    coverEmoji: text("cover_emoji"),
     /** Nonce for the series' shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
@@ -523,6 +529,8 @@ export const events = sqliteTable(
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     /** Single-middle house rule for a one-off event. Null = follow the series (off without one). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }),
+    /** Cover emoji (ADR 0014). Null = the series' cover, then the crew emoji. */
+    coverEmoji: text("cover_emoji"),
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),

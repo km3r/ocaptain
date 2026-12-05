@@ -10,6 +10,7 @@ import { assertUntouched, DEFAULT_DURATION_MIN } from "./events";
 import { templateViews, type LineupTemplateView } from "./templates";
 import { bumpRowVersion, loadEvent, loadSeries, resolvePeople, resolveVenue } from "./resolve";
 import {
+  coverEmoji,
   expectedVersion,
   formatId,
   isoDate,
@@ -18,6 +19,7 @@ import {
   personRef,
   rsvpMode,
   seriesKind,
+  storedEmoji,
   url,
 } from "./schemas";
 import { eventSummary, loadEventBundles, personView, type EventSummary, type PersonView } from "./views";
@@ -31,6 +33,8 @@ export interface SeriesSummary {
   format: string;
   venue: { id: string; name: string } | null;
   chat: { url: string; label: string } | null;
+  /** Cover emoji its events show unless they set their own. Null = the crew emoji (ADR 0014). */
+  coverEmoji: string | null;
   allowTypewriter: boolean;
   coed: { category: string; minOnCourt: number } | null;
   rsvpMode: s.RsvpMode | null;
@@ -65,6 +69,7 @@ async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSumm
       format: r.format,
       venue: v ? { id: v.id, name: v.name } : null,
       chat: r.chatUrl ? { url: r.chatUrl, label: r.chatLabel ?? "Chat" } : null,
+      coverEmoji: r.coverEmoji,
       allowTypewriter: r.allowTypewriter,
       coed: r.coedCategory && r.coedMinOnCourt ? { category: r.coedCategory, minOnCourt: r.coedMinOnCourt } : null,
       rsvpMode: r.rsvpMode,
@@ -142,6 +147,7 @@ export const createSeries = defineWrite({
     chatUrl: url.optional(),
     chatLabel: optText(40),
     rsvpMode: rsvpMode.optional(),
+    coverEmoji,
     allowTypewriter: z.boolean().default(false).describe("House rule: allow single-middle (typewriter) lineups"),
     coed: z
       .object({ category: z.string().trim().min(1).max(20), minOnCourt: z.number().int().min(1).max(6) })
@@ -192,6 +198,7 @@ export const createSeries = defineWrite({
         chatUrl: input.chatUrl ?? null,
         chatLabel: input.chatLabel ?? null,
         rsvpMode: input.rsvpMode ?? null,
+        coverEmoji: storedEmoji(input.coverEmoji) ?? null,
         allowTypewriter: input.allowTypewriter,
         coedCategory: input.coed?.category ?? null,
         coedMinOnCourt: input.coed?.minOnCourt ?? null,
@@ -394,13 +401,16 @@ export const archiveSeries = defineWrite({
   },
 });
 
-type SeriesPatch = Partial<Pick<SeriesRow, "name" | "chatUrl" | "chatLabel" | "rsvpMode" | "allowTypewriter">>;
+type SeriesPatch = Partial<
+  Pick<SeriesRow, "name" | "chatUrl" | "chatLabel" | "rsvpMode" | "allowTypewriter" | "coverEmoji">
+>;
 const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
   name: "name",
   chatUrl: "chat link",
   chatLabel: "chat label",
   rsvpMode: "RSVP mode",
   allowTypewriter: "single-middle rule",
+  coverEmoji: "cover",
 };
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -408,7 +418,7 @@ export const updateSeries = defineWrite({
   name: "update_series",
   title: "Edit a series",
   description:
-    'Rename a series or change its chat link, RSVP mode or single-middle house rule. rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.',
+    'Rename a series or change its chat link, cover emoji, RSVP mode or single-middle house rule. rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.',
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -419,9 +429,11 @@ export const updateSeries = defineWrite({
     chatLabel: optText(40),
     rsvpMode: rsvpMode.nullable().optional().describe("Null = use the crew default"),
     allowTypewriter: z.boolean().optional(),
+    coverEmoji,
     expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
   }),
-  async run(ctx, { seriesId, expectedVersion: expected, ...patch }) {
+  async run(ctx, { seriesId, expectedVersion: expected, coverEmoji: cover, ...rest }) {
+    const patch: SeriesPatch = { ...rest, coverEmoji: storedEmoji(cover) };
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
     const what = { label: row.name, reread: "get_series" };
     if (expected !== undefined && expected !== row.version) await bumpRowVersion(ctx.db, s.series, row, what, expected);

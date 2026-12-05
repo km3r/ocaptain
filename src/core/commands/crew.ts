@@ -1,10 +1,11 @@
 /** The crew itself: name, defaults and organizers (DESIGN §7 Settings). */
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { crewLook, type CrewColor } from "@/domain/look";
 import * as s from "@/db/schema";
 import { inviteStatus } from "../invites";
 import { actorUserId, CommandError, defineRead, defineWrite, type RunContext } from "./core";
-import { rsvpMode } from "./schemas";
+import { crewColor, emoji, rsvpMode, storedEmoji } from "./schemas";
 
 export interface CrewView {
   id: string;
@@ -14,6 +15,10 @@ export interface CrewView {
   currency: string;
   /** Default for series and events that don't set their own. */
   rsvpMode: s.RsvpMode;
+  /** The crew's emoji, or null for the default (🏐). `look` has it filled in. */
+  emoji: string | null;
+  /** Decorative only: header bands, emoji tiles, link previews. Never a status colour (ADR 0014). */
+  color: CrewColor;
   /** `id` is what remove_co_captain takes. Emails only with admin. */
   organizers: { id: string; name: string; role: "owner" | "organizer"; email?: string; isYou: boolean }[];
   /** Unused co-captain invite links that still work. Admin only. */
@@ -56,6 +61,8 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
     timezone: ctx.crew.timezone,
     currency: ctx.crew.currency,
     rsvpMode: ctx.crew.rsvpMode,
+    emoji: ctx.crew.emoji,
+    color: crewLook(ctx.crew).color,
     // The owner first, then co-captains by name.
     organizers: [...organizers.filter((o) => o.role === "owner"), ...organizers.filter((o) => o.role !== "owner")].map(
       (o) => ({
@@ -92,13 +99,19 @@ export const getCrew = defineRead({
   name: "get_crew",
   title: "Get the crew",
   description:
-    "The crew's name, time zone, currency, default RSVP mode (organizer, or players answering on their links), organizers with ids (emails and open co-captain invites with admin), who you are here (role, your person id) and how many people have player links or accounts.",
+    "The crew's name, emoji and colour, time zone, currency, default RSVP mode (organizer, or players answering on their links), organizers with ids (emails and open co-captain invites with admin), who you are here (role, your person id) and how many people have player links or accounts.",
   scope: "read",
   input: z.object({}),
   run: (ctx) => crewView(ctx),
 });
 
-type CrewPatch = { name?: string; rsvpMode?: s.RsvpMode; timezone?: string };
+type CrewPatch = {
+  name?: string;
+  rsvpMode?: s.RsvpMode;
+  timezone?: string;
+  emoji?: string | null;
+  color?: string | null;
+};
 
 const isTimeZone = (z: string) => {
   try {
@@ -121,7 +134,7 @@ export const updateCrew = defineWrite({
   name: "update_crew",
   title: "Edit crew settings",
   description:
-    'Rename the crew, change its default RSVP mode, or fix its time zone. "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
+    'Rename the crew, set its emoji and colour, change its default RSVP mode, or fix its time zone. The emoji and colour show on player and RSVP links, link previews and the app header; the colour is decorative and never marks status. "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
   scope: "admin",
   idempotent: true,
   destructive: false,
@@ -129,18 +142,25 @@ export const updateCrew = defineWrite({
     name: z.string().trim().min(1).max(80).optional(),
     rsvpMode: rsvpMode.optional(),
     timezone: timezone.optional(),
+    emoji: emoji.describe('One emoji for the crew, e.g. "🦈". Null or "" = the default volleyball'),
+    color: crewColor.optional().describe("Decorative crew colour: sand (default), sky, clay or chalk"),
   }),
   async run(ctx, input) {
     const changes: CrewPatch = {};
     if (input.name !== undefined && input.name !== ctx.crew.name) changes.name = input.name;
     if (input.rsvpMode !== undefined && input.rsvpMode !== ctx.crew.rsvpMode) changes.rsvpMode = input.rsvpMode;
     if (input.timezone !== undefined && input.timezone !== ctx.crew.timezone) changes.timezone = input.timezone;
+    const nextEmoji = storedEmoji(input.emoji);
+    if (nextEmoji !== undefined && nextEmoji !== ctx.crew.emoji) changes.emoji = nextEmoji;
+    if (input.color !== undefined && input.color !== crewLook(ctx.crew).color) changes.color = input.color;
     if (!Object.keys(changes).length)
       return { result: await crewView(ctx), summary: `No changes to ${ctx.crew.name}`, noop: true };
     const before: CrewPatch = {
       ...(changes.name ? { name: ctx.crew.name } : {}),
       ...(changes.rsvpMode ? { rsvpMode: ctx.crew.rsvpMode } : {}),
       ...(changes.timezone ? { timezone: ctx.crew.timezone } : {}),
+      ...("emoji" in changes ? { emoji: ctx.crew.emoji } : {}),
+      ...("color" in changes ? { color: ctx.crew.color } : {}),
     };
     await ctx.db.update(s.crews).set(changes).where(eq(s.crews.id, ctx.crewId));
     const what = [
@@ -151,6 +171,8 @@ export const updateCrew = defineWrite({
           : "organizers record RSVPs by default"
         : null,
       changes.timezone ? `time zone ${changes.timezone} (event times now show in it)` : null,
+      "emoji" in changes ? (changes.emoji ? `emoji ${changes.emoji}` : "default emoji") : null,
+      changes.color ? `colour ${changes.color}` : null,
     ].filter(Boolean);
     const next = { ...ctx, crew: { ...ctx.crew, ...changes } };
     return {
@@ -164,12 +186,16 @@ export const updateCrew = defineWrite({
       name: z.string().optional(),
       rsvpMode: rsvpMode.optional(),
       timezone: z.string().optional(),
+      emoji: z.string().nullable().optional(),
+      color: z.string().nullable().optional(),
     });
     const { before, after } = z.object({ before: patch, after: patch }).parse(data);
     const moved =
       (after.name !== undefined && after.name !== ctx.crew.name) ||
       (after.rsvpMode !== undefined && after.rsvpMode !== ctx.crew.rsvpMode) ||
-      (after.timezone !== undefined && after.timezone !== ctx.crew.timezone);
+      (after.timezone !== undefined && after.timezone !== ctx.crew.timezone) ||
+      (after.emoji !== undefined && after.emoji !== ctx.crew.emoji) ||
+      (after.color !== undefined && after.color !== ctx.crew.color);
     if (moved) throw new CommandError("conflict", "Crew settings changed again since. Change them directly instead.");
     await ctx.db.update(s.crews).set(before).where(eq(s.crews.id, ctx.crewId));
     return { summary: "Restored the previous crew settings" };

@@ -7,7 +7,19 @@ import { localDate, localTime as toLocalTime, zonedToUtc } from "@/domain/time";
 import * as s from "@/db/schema";
 import { CommandError, defineConsequential, defineRead, defineWrite, notFound, type RunContext } from "./core";
 import { bumpEventVersion, loadEvent, loadSeries, resolveVenue, type EventRow } from "./resolve";
-import { eventId, expectedVersion, formatId, isoDate, localTime, optText, rsvpMode, seriesKind, url } from "./schemas";
+import {
+  coverEmoji,
+  eventId,
+  expectedVersion,
+  formatId,
+  isoDate,
+  localTime,
+  optText,
+  rsvpMode,
+  seriesKind,
+  storedEmoji,
+  url,
+} from "./schemas";
 import { eventDetail, eventSummary, loadEventBundles, type EventDetail, type EventSummary } from "./views";
 
 const DAY = 86_400_000;
@@ -73,6 +85,7 @@ const eventFields = {
     .optional()
     .describe("Local date and time RSVPs close"),
   rsvpMode: rsvpMode.nullable().optional().describe("Null = inherit from the series, then the crew"),
+  coverEmoji,
   allowTypewriter: z
     .boolean()
     .nullable()
@@ -168,6 +181,7 @@ export const createEvent = defineWrite({
           ? zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, ctx.crew.timezone)
           : null,
         rsvpMode: input.rsvpMode ?? null,
+        coverEmoji: storedEmoji(input.coverEmoji) ?? null,
         allowTypewriter: allowTypewriter ?? null,
       })
       .returning();
@@ -217,7 +231,8 @@ type EventColumn =
   | "rsvpDeadline"
   | "rsvpMode"
   | "format"
-  | "allowTypewriter";
+  | "allowTypewriter"
+  | "coverEmoji";
 type EventPatch = Partial<Pick<EventRow, EventColumn>>;
 
 /** Dates don't survive JSON; the undo data stores them as ms. */
@@ -235,7 +250,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -276,6 +291,7 @@ export const updateEvent = defineWrite({
       patch.venueId = input.venue && (await resolveVenue(ctx.db, ctx.crewId, input.venue)).id;
     for (const k of ["court", "opponent", "notes", "chatUrl", "chatLabel", "capacity", "rsvpMode"] as const)
       if (input[k] !== undefined) Object.assign(patch, { [k]: input[k] });
+    if (input.coverEmoji !== undefined) patch.coverEmoji = storedEmoji(input.coverEmoji) ?? null;
     if (input.rsvpDeadline !== undefined)
       patch.rsvpDeadline = input.rsvpDeadline && zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, tz);
     if (input.format !== undefined && input.format !== ev.format) {
