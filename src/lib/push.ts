@@ -13,11 +13,12 @@ export function flushPushSoon(crewId: string) {
   const keys = pushConfig();
   if (!keys) return;
   after(async () => {
-    try {
-      await deliverPending(db(), keys, new Date(), { crewId });
-      await deliverInviteNotices(db(), keys, new Date(), { crewId });
-    } catch (e) {
-      console.error("[push]", e);
-    }
+    // Separately, so a failure in one doesn't hold up the other; the scheduled run retries both.
+    for (const send of [deliverPending, deliverInviteNotices])
+      try {
+        await send(db(), keys, new Date(), { crewId });
+      } catch (e) {
+        console.error("[push]", e);
+      }
   });
 }

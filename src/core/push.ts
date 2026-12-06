@@ -522,6 +522,8 @@ export async function deliverInviteNotices(
       .select()
       .from(s.accountPushSubscriptions)
       .where(eq(s.accountPushSubscriptions.userId, i.userId));
+    let sent = false;
+    let failed = false;
     for (const sub of devices) {
       const outcome = await sendPush(
         sub,
@@ -535,13 +537,20 @@ export async function deliverInviteNotices(
         { topic: `invite${i.id}`.slice(0, 32), ...(fetchImpl ? { fetchImpl } : {}) },
       );
       if (outcome === "sent") {
+        sent = true;
         report.sent++;
         await markSent(db, { id: sub.id, table: "account" }, now);
       } else if (outcome === "gone") {
         report.gone++;
         await forgetDevice(db, { id: sub.id, table: "account" });
-      } else report.failed++;
+      } else {
+        failed = true;
+        report.failed++;
+      }
     }
+    // Nothing got through but a device is still there: release it for the next run (until it's a day old).
+    if (failed && !sent)
+      await db.update(s.crewPlayerInvites).set({ notifiedAt: null }).where(eq(s.crewPlayerInvites.id, i.id));
   }
   return report;
 }

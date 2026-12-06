@@ -396,6 +396,18 @@ describe("account-wide push and calendar (Part B)", () => {
     expect(await deliverInviteNotices(t.db, keys, NOW, { fetchImpl })).toMatchObject({ sent: 0 });
   });
 
+  it("retries an invite notice that didn't get through, once a device takes it", async () => {
+    await tuesdayCoed();
+    await updateProfile(t.db, SAM, { displayName: "Sam Rivera", inviteNotices: true });
+    await saveAccountPushSubscription(t.db, SAM, device());
+    await t.ok(t.ctx(), invitePlayer, { profileId: SAM });
+    const down = vi.fn(async () => new Response(null, { status: 500 }));
+    expect(await deliverInviteNotices(t.db, keys, NOW, { fetchImpl: down })).toMatchObject({ sent: 0, failed: 1 });
+    const up = vi.fn(async () => new Response(null, { status: 201 }));
+    expect(await deliverInviteNotices(t.db, keys, NOW, { fetchImpl: up })).toMatchObject({ sent: 1 });
+    expect(await deliverInviteNotices(t.db, keys, NOW, { fetchImpl: up })).toMatchObject({ sent: 0 });
+  });
+
   it("gives the account one calendar feed that resolves only as an account feed", async () => {
     await account(SAM, "Sam Rivera");
     const url = await setAccountCalendarFeed(t.db, SAM, false, LINK_SECRET, NOW);

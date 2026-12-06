@@ -878,7 +878,12 @@ export async function revokePlayerInviteAction(fd: FormData): Promise<void> {
 export async function hideSuggestionAction(fd: FormData): Promise<void> {
   const user = await requireUser();
   if (await overLimit(["accountWrite", user.id])) return;
-  await hideAccount(db(), user.id, str(fd, "profileId") ?? "");
+  try {
+    await hideAccount(db(), user.id, str(fd, "profileId") ?? "");
+  } catch (e) {
+    // Gone since the page loaded: nothing left to hide.
+    if (!(e instanceof AccountError)) throw e;
+  }
   revalidatePath("/", "layout");
 }
 

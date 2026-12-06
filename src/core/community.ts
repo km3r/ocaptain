@@ -420,12 +420,13 @@ export async function hideInviter(db: Db, userId: string, inviteId: string, now 
     .from(s.crewPlayerInvites)
     .where(and(eq(s.crewPlayerInvites.id, inviteId), eq(s.crewPlayerInvites.userId, userId)));
   if (!i) throw new AccountError("That invite isn't yours.");
-  if (playerInviteOpen(i, now))
+  // hideAccount closes every open invite between the two, this one included, in one transaction.
+  if (i.invitedBy) await hideAccount(db, userId, i.invitedBy, now);
+  else if (playerInviteOpen(i, now))
     await db
       .update(s.crewPlayerInvites)
       .set({ answeredAt: now, accepted: false })
       .where(eq(s.crewPlayerInvites.id, i.id));
-  if (i.invitedBy) await hideAccount(db, userId, i.invitedBy, now);
 }
 
 export async function unhideAccount(db: Queryable, userId: string, otherId: string): Promise<void> {
