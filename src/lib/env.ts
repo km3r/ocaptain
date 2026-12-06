@@ -63,5 +63,17 @@ export function checkEnv(env: Record<string, string | undefined>, production: bo
     warnings.push("CRON_SECRET is not set: daily housekeeping (/api/maintenance) is off.");
   else if (env.CRON_SECRET && env.CRON_SECRET.length < 16) errors.push("CRON_SECRET is shorter than 16 characters.");
 
+  // Web push (ADR 0015): optional, both keys or neither, and the scheduled run needs CRON_SECRET.
+  const vapid = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY].filter(Boolean).length;
+  if (vapid === 1) errors.push("Set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (npm run push:keys), or neither.");
+  else if (vapid === 2) {
+    const pub = Buffer.from(env.VAPID_PUBLIC_KEY ?? "", "base64url");
+    const priv = Buffer.from(env.VAPID_PRIVATE_KEY ?? "", "base64url");
+    if (pub.length !== 65 || pub[0] !== 4 || priv.length !== 32)
+      errors.push("VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY isn't a P-256 key from npm run push:keys.");
+    if (production && !env.CRON_SECRET)
+      warnings.push("VAPID keys are set but CRON_SECRET isn't: game reminders and retries (/api/push) won't run.");
+  } else if (production) warnings.push("No VAPID keys: push notifications to players are off (npm run push:keys).");
+
   return { errors, warnings };
 }

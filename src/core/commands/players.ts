@@ -27,6 +27,7 @@ import {
 import { formatWhen } from "@/domain/time";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
+import { dropPushSubscriptions } from "../push";
 import { calendarFeedUrl, linkVersion, newLinkNonce, playerLinkSecret, playerLinkUrl } from "../player-links";
 import {
   CommandError,
@@ -125,6 +126,9 @@ async function setLinkNonce(
     )
     .returning({ id: s.people.id });
   if (!r.length) throw new CommandError("conflict", `${p.name}'s link changed just now. Reload and try again.`);
+  // Notifications that came through the old link stop with it, like its calendar feed (ADR 0015).
+  if (from !== null) await dropPushSubscriptions(ctx.db, p.id, "link");
+  if (cut.unlinkAccount) await dropPushSubscriptions(ctx.db, p.id, "account");
 }
 
 /** What else stops (or doesn't) when an existing link goes, in words for the preview. */
@@ -243,7 +247,7 @@ export interface PlayerEvent {
   capacity: number | null;
   /** Open spots under the capacity (0 = full, so "in" joins the waitlist); null without a capacity. */
   spotsLeft: number | null;
-  /** What the court still needs from who's in, e.g. ["1 S", "1 MB"] (counts only). Empty when covered or over. */
+  /** What the court still needs from who's in, e.g. ["1 S", "1 MB"] (counts only). Empty when covered, over, or nobody's in yet. */
   needs: string[];
   /** `me`'s place on the waitlist (1 = next in), or null. */
   waitlistPlace: number | null;
@@ -282,6 +286,8 @@ export interface PlayerView {
   days: number;
   events: PlayerEvent[];
   money: { owedCents: number; owed: string; lines: PlayerMoneyLine[] };
+  /** Push notification kinds the crew allows (ADR 0015); the player turns them on per device. */
+  pushKinds: s.PushKind[];
   /**
    * The person's read-only calendar subscribe link, null until they make one.
    * Only when the player is asking (a link or their account), never to organizers or agents.
@@ -430,6 +436,7 @@ async function playerView(
       hasAccount: me.userId !== null,
     },
     days: "days" in q ? q.days : 0,
+    pushKinds: s.PUSH_KINDS.filter((k) => !ctx.crew.pushOff.includes(k)),
     events,
     money: { owedCents, owed: money(owedCents), lines },
     ...(ctx.actor.kind === "player"
@@ -499,7 +506,8 @@ export function playerEvent(
     spotsLeft: ev.capacity === null ? null : Math.max(0, ev.capacity - count("in")),
     needs: (() => {
       const cov = ev.status === "scheduled" && ev.startsAt.getTime() > ctx.now.getTime() ? coverageOf(b) : null;
-      return cov ? describeNeeds(cov) : [];
+      // With nobody in yet, "need everyone" says nothing.
+      return cov && cov.inCount > 0 ? describeNeeds(cov) : [];
     })(),
     waitlistPlace:
       mine?.status === "waitlist"

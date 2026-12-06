@@ -3,6 +3,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/db/schema";
 import { inviteStatus } from "../invites";
+import { pushConfig } from "../push";
 import { actorUserId, CommandError, defineRead, defineWrite, type RunContext } from "./core";
 import { rsvpMode } from "./schemas";
 
@@ -25,11 +26,16 @@ export interface CrewView {
   playerLinks: number;
   /** Active people someone signed in as. */
   accounts: number;
+  /**
+   * Opt-in push notifications to players (ADR 0015): whether this server can send them, which kinds the
+   * crew allows (update_crew pushKinds), and how many people turned them on on at least one device.
+   */
+  push: { configured: boolean; kinds: Record<s.PushKind, boolean>; people: number };
 }
 
 async function crewView(ctx: RunContext): Promise<CrewView> {
   const admin = ctx.scopes.has("admin");
-  const [organizers, people, invites] = await Promise.all([
+  const [organizers, people, invites, pushPeople] = await Promise.all([
     ctx.db
       .select({ id: s.user.id, name: s.user.name, email: s.user.email, role: s.crewMembers.role })
       .from(s.crewMembers)
@@ -48,6 +54,10 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
           .where(eq(s.crewInvites.crewId, ctx.crewId))
           .orderBy(asc(s.crewInvites.expiresAt))
       : [],
+    ctx.db
+      .selectDistinct({ personId: s.pushSubscriptions.personId })
+      .from(s.pushSubscriptions)
+      .where(eq(s.pushSubscriptions.crewId, ctx.crewId)),
   ]);
   const me = actorUserId(ctx.actor);
   return {
@@ -85,6 +95,14 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
     people: people.length,
     playerLinks: people.filter((p) => p.token !== null).length,
     accounts: people.filter((p) => p.userId !== null).length,
+    push: {
+      configured: pushConfig() !== null,
+      kinds: Object.fromEntries(s.PUSH_KINDS.map((k) => [k, !ctx.crew.pushOff.includes(k)])) as Record<
+        s.PushKind,
+        boolean
+      >,
+      people: pushPeople.length,
+    },
   };
 }
 
@@ -98,7 +116,7 @@ export const getCrew = defineRead({
   run: (ctx) => crewView(ctx),
 });
 
-type CrewPatch = { name?: string; rsvpMode?: s.RsvpMode; timezone?: string };
+type CrewPatch = { name?: string; rsvpMode?: s.RsvpMode; timezone?: string; pushOff?: s.PushKind[] };
 
 const isTimeZone = (z: string) => {
   try {
@@ -121,7 +139,7 @@ export const updateCrew = defineWrite({
   name: "update_crew",
   title: "Edit crew settings",
   description:
-    'Rename the crew, change its default RSVP mode, or fix its time zone. "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
+    'Rename the crew, change its default RSVP mode, fix its time zone, or choose which opt-in push notifications players may get (pushKinds). "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
   scope: "admin",
   idempotent: true,
   destructive: false,
@@ -129,9 +147,23 @@ export const updateCrew = defineWrite({
     name: z.string().trim().min(1).max(80).optional(),
     rsvpMode: rsvpMode.optional(),
     timezone: timezone.optional(),
+    pushKinds: z
+      .array(z.enum(s.PUSH_KINDS))
+      .optional()
+      .describe(
+        "The push notifications players may get, if they turn them on on their own device: game_reminder (a day before, to people who are in), moved_up (when an organizer moves someone off the waitlist), rsvp_closing (2 hours before RSVPs close, to maybes and people who haven't answered). Kinds left out are off. ocaptain sends nothing else.",
+      ),
   }),
   async run(ctx, input) {
     const changes: CrewPatch = {};
+    if (input.pushKinds !== undefined) {
+      const off = s.PUSH_KINDS.filter((k) => !input.pushKinds?.includes(k));
+      if (
+        JSON.stringify(off) !==
+        JSON.stringify([...ctx.crew.pushOff].sort((a, z) => s.PUSH_KINDS.indexOf(a) - s.PUSH_KINDS.indexOf(z)))
+      )
+        changes.pushOff = off;
+    }
     if (input.name !== undefined && input.name !== ctx.crew.name) changes.name = input.name;
     if (input.rsvpMode !== undefined && input.rsvpMode !== ctx.crew.rsvpMode) changes.rsvpMode = input.rsvpMode;
     if (input.timezone !== undefined && input.timezone !== ctx.crew.timezone) changes.timezone = input.timezone;
@@ -141,6 +173,7 @@ export const updateCrew = defineWrite({
       ...(changes.name ? { name: ctx.crew.name } : {}),
       ...(changes.rsvpMode ? { rsvpMode: ctx.crew.rsvpMode } : {}),
       ...(changes.timezone ? { timezone: ctx.crew.timezone } : {}),
+      ...(changes.pushOff ? { pushOff: ctx.crew.pushOff } : {}),
     };
     await ctx.db.update(s.crews).set(changes).where(eq(s.crews.id, ctx.crewId));
     const what = [
@@ -151,6 +184,11 @@ export const updateCrew = defineWrite({
           : "organizers record RSVPs by default"
         : null,
       changes.timezone ? `time zone ${changes.timezone} (event times now show in it)` : null,
+      changes.pushOff
+        ? changes.pushOff.length === s.PUSH_KINDS.length
+          ? "no push notifications"
+          : `push notifications: ${s.PUSH_KINDS.filter((k) => !changes.pushOff?.includes(k)).join(", ")}`
+        : null,
     ].filter(Boolean);
     const next = { ...ctx, crew: { ...ctx.crew, ...changes } };
     return {
@@ -164,12 +202,14 @@ export const updateCrew = defineWrite({
       name: z.string().optional(),
       rsvpMode: rsvpMode.optional(),
       timezone: z.string().optional(),
+      pushOff: z.array(z.enum(s.PUSH_KINDS)).optional(),
     });
     const { before, after } = z.object({ before: patch, after: patch }).parse(data);
     const moved =
       (after.name !== undefined && after.name !== ctx.crew.name) ||
       (after.rsvpMode !== undefined && after.rsvpMode !== ctx.crew.rsvpMode) ||
-      (after.timezone !== undefined && after.timezone !== ctx.crew.timezone);
+      (after.timezone !== undefined && after.timezone !== ctx.crew.timezone) ||
+      (after.pushOff !== undefined && JSON.stringify(after.pushOff) !== JSON.stringify(ctx.crew.pushOff));
     if (moved) throw new CommandError("conflict", "Crew settings changed again since. Change them directly instead.");
     await ctx.db.update(s.crews).set(before).where(eq(s.crews.id, ctx.crewId));
     return { summary: "Restored the previous crew settings" };

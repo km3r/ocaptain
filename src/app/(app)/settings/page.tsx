@@ -6,6 +6,7 @@ import {
   createVenueAction,
   signOutAction,
   updateCrewAction,
+  updatePushKindsAction,
   updateVenueAction,
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
@@ -27,6 +28,7 @@ import {
 } from "@/app/_ui/ui";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import { getCrew, getRsvpLink, listActivity, listVenues } from "@/core/commands";
+import { PUSH_KIND_LABELS, PUSH_KINDS } from "@/core/push";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -98,6 +100,36 @@ async function SettingsContent() {
         </Card>
 
         <RsvpLinkCard info={crewLink} />
+
+        <Card aria-labelledby="push" className="flex flex-col gap-3 text-sm">
+          <SectionTitle id="push" aside={`${info.push.people} turned on`}>
+            Notifications to players
+          </SectionTitle>
+          <p className="text-ink-2">
+            Players can turn on notifications on their own phone, from their player link or My games. Choose what your
+            crew sends; nothing else is ever sent.
+          </p>
+          {!info.push.configured && (
+            <p className="rounded-xl bg-warn-tint px-3 py-2 text-warn-ink">
+              Not set up on this server yet (VAPID keys, see DEPLOY.md), so players can’t turn them on.
+            </p>
+          )}
+          <ActionForm action={updatePushKindsAction}>
+            {PUSH_KINDS.map((k) => (
+              <label key={k} className="flex min-h-11 items-start gap-2">
+                <input
+                  type="checkbox"
+                  name="pushKinds"
+                  value={k}
+                  defaultChecked={info.push.kinds[k]}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+                />
+                {PUSH_KIND_LABELS[k]}
+              </label>
+            ))}
+            <SubmitButton className={btn.secondary}>Save notifications</SubmitButton>
+          </ActionForm>
+        </Card>
 
         <Captains info={info} />
 

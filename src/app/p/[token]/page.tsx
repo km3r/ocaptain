@@ -9,7 +9,9 @@ import { clientIp, overLimit } from "@/lib/rate-limit";
 import { publicOrigin } from "@/lib/link-preview";
 import { read } from "@/lib/run";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
-import { playerCalendarAction, playerClaimAction, playerRsvpAction } from "../actions";
+import { PushToggle } from "@/app/_ui/PushToggle";
+import { PUSH_KIND_LABELS, pushConfig } from "@/core/push";
+import { playerCalendarAction, playerClaimAction, playerPushAction, playerRsvpAction } from "../actions";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export async function generateMetadata({ params }: PageProps<"/p/[token]">): Promise<Metadata> {
@@ -64,6 +66,7 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
       </section>
     );
   const v = await read(session.ctx, getPlayerView, { days: 14 });
+  const push = pushConfig();
   return (
     <>
       <header className="flex flex-col gap-1">
@@ -82,6 +85,15 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
       />
 
       <CalendarSubscribe feed={v.calendarFeed ?? null} action={playerCalendarAction} hidden={{ token }} />
+
+      {push && v.pushKinds.length > 0 && (
+        <PushToggle
+          vapidPublicKey={push.publicKey}
+          kinds={v.pushKinds.map((k) => PUSH_KIND_LABELS[k])}
+          action={playerPushAction}
+          hidden={{ token }}
+        />
+      )}
 
       <div className="flex flex-col items-center">
         <a

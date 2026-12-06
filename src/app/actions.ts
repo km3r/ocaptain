@@ -56,11 +56,13 @@ import {
   updatePerson,
 } from "@/core/commands";
 import { playerLinkSecret } from "@/core/player-links";
+import { PushError, removePushSubscription, savePushSubscription } from "@/core/push";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { parseCents } from "@/domain/money";
 import type { RsvpMode } from "@/domain/selfRsvp";
 import type { RsvpStatus } from "@/domain/types";
+import type { PushKind } from "@/db/schema";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
 import { all, bool, int, intOrNull, safeNext, str, strOrNull, type FormState } from "@/lib/forms";
@@ -791,6 +793,12 @@ export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
+/** Settings → Notifications to players: which kinds the crew sends (update_crew pushKinds, ADR 0015). */
+export async function updatePushKindsAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(fd, updateCrew, { pushKinds: all(fd, "pushKinds") as PushKind[] });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
 export async function updateSeriesAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateSeries, {
     seriesId: str(fd, "seriesId") ?? "",
@@ -932,6 +940,29 @@ export async function myClaimAction(_prev: FormState, fd: FormData): Promise<For
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/me");
   return { ok: claimed ? "Thanks! Your organizer will check and mark it paid." : "Okay, taken back." };
+}
+
+/** /me: notifications on this device for one of this account's people (ADR 0015). */
+export async function myPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { player } = await requirePlayer(str(fd, "personId") ?? "");
+  const limited = await overLimit(["playerWrite", player.personId]);
+  if (limited) return { error: limited };
+  const endpoint = str(fd, "endpoint") ?? "";
+  if (str(fd, "op") === "off") {
+    await removePushSubscription(db(), player.personId, endpoint);
+    return { ok: "Notifications off on this device." };
+  }
+  try {
+    await savePushSubscription(
+      db(),
+      { crewId: player.crewId, personId: player.personId, via: "account" },
+      { endpoint, p256dh: str(fd, "p256dh") ?? "", auth: str(fd, "auth") ?? "" },
+    );
+  } catch (e) {
+    if (e instanceof PushError) return { error: e.message };
+    throw e;
+  }
+  return { ok: "Notifications on." };
 }
 
 /** /me: make or reset the read-only calendar link for one of this account's people. */

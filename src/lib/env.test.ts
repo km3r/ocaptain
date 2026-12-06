@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { generateVapidKeys } from "@/core/webpush";
 import { checkEnv } from "./env";
+
+const vapid = generateVapidKeys();
 
 const good = {
   BETTER_AUTH_SECRET: "a".repeat(32),
@@ -11,6 +14,8 @@ const good = {
   RESEND_API_KEY: "re_x",
   EMAIL_FROM: "ocaptain <hi@example.com>",
   CRON_SECRET: "d".repeat(32),
+  VAPID_PUBLIC_KEY: vapid.publicKey,
+  VAPID_PRIVATE_KEY: vapid.privateKey,
 };
 
 describe("checkEnv", () => {
@@ -50,6 +55,20 @@ describe("checkEnv", () => {
     expect(checkEnv({ ...good, EMAIL_FROM: undefined }, true).errors).toEqual([expect.stringMatching(/both/)]);
     expect(checkEnv({ ...good, EMAIL_FROM: undefined, RESEND_API_KEY: undefined }, true).warnings).toEqual([
       expect.stringMatching(/password reset/),
+    ]);
+  });
+
+  it("checks the web push keys: both or neither, real P-256 keys, and the scheduler's secret (ADR 0015)", () => {
+    expect(checkEnv({ ...good, VAPID_PRIVATE_KEY: undefined }, true).errors).toEqual([expect.stringMatching(/both/)]);
+    expect(checkEnv({ ...good, VAPID_PUBLIC_KEY: "abc" }, true).errors).toEqual([
+      expect.stringMatching(/isn't a P-256 key/),
+    ]);
+    expect(checkEnv({ ...good, VAPID_PUBLIC_KEY: undefined, VAPID_PRIVATE_KEY: undefined }, true).warnings).toEqual([
+      expect.stringMatching(/push notifications to players are off/),
+    ]);
+    expect(checkEnv({ ...good, CRON_SECRET: undefined }, true).warnings).toEqual([
+      expect.stringMatching(/housekeeping/),
+      expect.stringMatching(/game reminders/),
     ]);
   });
 });

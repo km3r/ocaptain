@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import * as s from "@/db/schema";
+import { dropPushSubscriptions } from "./push";
 import type { Queryable } from "./commands/core";
 import { inviteHash, inviteStatus, isInviteToken, type InviteStatus } from "./invites";
 import { resolvePlayerLink } from "./player-links";
@@ -340,6 +341,7 @@ export async function unlinkMyAccount(db: Db, userId: string, personId: string, 
       .returning({ crewId: s.people.crewId });
     const [p] = done;
     if (!p) return;
+    await dropPushSubscriptions(tx, personId, "account");
     await log(tx, {
       crewId: p.crewId,
       personId,

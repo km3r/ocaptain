@@ -41,7 +41,7 @@ describe("pruneStale", () => {
       { id: "v1", identifier: "reset", value: "x", expiresAt: daysAgo(1) },
       { id: "v2", identifier: "reset", value: "y", expiresAt: daysAgo(-1) },
     ]);
-    expect(await pruneStale(db, now)).toEqual({ oauthClients: 0, sessions: 1, verifications: 1 });
+    expect(await pruneStale(db, now)).toEqual({ oauthClients: 0, sessions: 1, verifications: 1, pushDeliveries: 0 });
     expect((await db.select().from(s.session)).map((x) => x.id)).toEqual(["live"]);
   });
 });

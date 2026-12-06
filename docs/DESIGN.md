@@ -171,7 +171,8 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 
 ## 8. Non-goals (for now)
 
-- In-app chat or notifications (link out instead; maybe email/SMS reminders later). **ocaptain never sends messages itself**: it drafts them, and the user (or their agent, through its own chat or email connectors, with the user's approval) sends them.
+- In-app chat, email or SMS (link out instead). **ocaptain never sends chat messages itself**: it drafts them, and the user (or their agent, through its own chat or email connectors, with the user's approval) sends them.
+- **One exception, approved by the owner (2026-12-05): opt-in push notifications to a player's own device** ([ADR 0015](decisions/0015-web-push.md)). A player turns them on, per device, on their player link or at /me; organizers choose which kinds their crew sends (game reminders a day before, "you moved up" from the waitlist, "RSVPs close soon"). Nothing goes to anyone who didn't turn it on, and the group chat still gets drafts only.
 - Real payments (we track, Venmo moves the money).
 - Stats, scorekeeping, standings.
 - Native apps (a responsive web app, installable as a PWA).
@@ -205,7 +206,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 3. **Preview, then commit** for anything consequential, so the agent can show the user exactly what will happen (Duet's approval moment) before it happens.
 4. **Everything is attributable and undoable** where it can be: the activity log records the actor ("Maya via Claude").
 5. **Outputs are for reading by a model**: human-readable summaries and stable ids, with no UI-only formatting. Errors say what to do next. Each error has a `code`, a `message` written for people (the UI shows it as is, and the agent can relay it), and an optional `hint` for the agent that names the tool to call next.
-6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow.
+6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow. The only exception is opt-in push to players' own devices (§8, [ADR 0015](decisions/0015-web-push.md)).
 
 ### 11.2 Transport & auth
 

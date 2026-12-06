@@ -2,7 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { myCalendarAction, myClaimAction, myRsvpAction, signOutAction, unlinkMeAction } from "@/app/actions";
+import { PushToggle } from "@/app/_ui/PushToggle";
+import { PUSH_KIND_LABELS, pushConfig } from "@/core/push";
+import {
+  myCalendarAction,
+  myClaimAction,
+  myPushAction,
+  myRsvpAction,
+  signOutAction,
+  unlinkMeAction,
+} from "@/app/actions";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
 import { PlayerGames } from "@/app/_ui/PlayerGames";
 import { btn, Skeleton } from "@/app/_ui/ui";
@@ -93,6 +102,7 @@ async function CrewGames({
 }) {
   const { ctx, player } = await requirePlayer(personId);
   const v = await read(ctx, getPlayerView, { days: 14 });
+  const push = pushConfig();
   return (
     <section aria-label={crewLabel} className="flex flex-col gap-3.5">
       {several && <h2 className="font-display mt-2 text-xl font-semibold">{crewLabel}</h2>}
@@ -104,6 +114,14 @@ async function CrewGames({
         icsHref={(id) => `/me/${personId}/e/${id}/game.ics`}
       />
       <CalendarSubscribe feed={v.calendarFeed ?? null} action={myCalendarAction} hidden={{ personId }} />
+      {push && v.pushKinds.length > 0 && (
+        <PushToggle
+          vapidPublicKey={push.publicKey}
+          kinds={v.pushKinds.map((k) => PUSH_KIND_LABELS[k])}
+          action={myPushAction}
+          hidden={{ personId }}
+        />
+      )}
       <details className="text-sm text-ink-2">
         <summary className="flex min-h-11 cursor-pointer items-center">Not {player.name}?</summary>
         <form action={unlinkMeAction} className="flex flex-col gap-2 pb-2">

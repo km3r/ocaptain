@@ -6,6 +6,7 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { buildMcpServer } from "@/core/mcp/server";
 import { contextFrom, toAuthInfo, withGrant } from "@/lib/mcp-auth";
+import { flushPushSoon } from "@/lib/push";
 import { ipFrom, limitResponse } from "@/lib/rate-limit";
 
 const handler = createMcpHandler(({ authInfo }) => buildMcpServer(contextFrom(authInfo)), {
@@ -30,6 +31,8 @@ async function serve(request: Request): Promise<Response> {
   if (limited) return withCors(limited);
   const res = await withGrant(request, async (grant) => {
     const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
+    // An agent's set_rsvps may have queued "you moved up" (ADR 0015); a quick no-op otherwise.
+    if (request.method === "POST") flushPushSoon(grant.crewId);
     return handler.fetch(request, { authInfo: toAuthInfo(grant, token) });
   });
   return withCors(res);

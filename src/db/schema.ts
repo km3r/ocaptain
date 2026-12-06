@@ -23,6 +23,10 @@ const createdAt = () =>
     .notNull()
     .$defaultFn(() => new Date());
 
+/** Push notifications players can opt in to (ADR 0015). */
+export const PUSH_KINDS = ["game_reminder", "moved_up", "rsvp_closing"] as const;
+export type PushKind = (typeof PUSH_KINDS)[number];
+
 export const SERIES_KINDS = ["league", "tournament", "pickup", "open_gym"] as const;
 export type SeriesKind = (typeof SERIES_KINDS)[number];
 export const RSVP_MODES = ["organizer", "players"] as const;
@@ -41,6 +45,11 @@ export const crews = sqliteTable("crews", {
    * hidden from it. Null = no link.
    */
   rsvpLinkToken: text("rsvp_link_token").unique(),
+  /** Push notification kinds the organizers turned off (ADR 0015). Empty = all on. */
+  pushOff: text("push_off", { mode: "json" })
+    .$type<PushKind[]>()
+    .notNull()
+    .default(sql`'[]'`),
   createdAt: createdAt(),
 });
 
@@ -706,4 +715,59 @@ export const activity = sqliteTable(
     index("activity_crew_time_idx").on(t.crewId, t.createdAt),
     uniqueIndex("activity_idempotency_idx").on(t.crewId, t.idempotencyKey),
   ],
+);
+
+// ── Web push (ADR 0015) ──
+
+/**
+ * A browser that asked for notifications for one person: on their player link or at /me. The endpoint is
+ * a capability URL at the browser's push service (only known services are accepted); keys encrypt each
+ * message for that browser alone. Deleted when the player turns it off, the push service says it's gone,
+ * or the person is unlinked (cascade).
+ */
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** Where tapping a notification opens: their player link, or My games. */
+    via: text("via", { enum: ["link", "account"] }).notNull(),
+    createdAt: createdAt(),
+    lastSentAt: integer("last_sent_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("push_subscriptions_person_idx").on(t.personId)],
+);
+
+/**
+ * Notifications to send, and sent (ADR 0015). `dedupeKey` makes each one go out once
+ * ("game_reminder:<event>:<person>"). Queued by set_rsvps ("you moved up") and by the scheduled run.
+ */
+export const pushDeliveries = sqliteTable(
+  "push_deliveries",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    eventId: text("event_id").references(() => events.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: PUSH_KINDS }).notNull(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+    sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+    attempts: integer("attempts").notNull().default(0),
+  },
+  (t) => [index("push_deliveries_pending_idx").on(t.sentAt, t.createdAt)],
 );
