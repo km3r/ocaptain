@@ -10,6 +10,7 @@ import {
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
+import { CrewColorField, EmojiField } from "@/app/_ui/LookFields";
 import { TimezoneField } from "@/app/_ui/TimezoneField";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
@@ -61,6 +62,14 @@ async function SettingsContent() {
             <Field label="Name">
               <input name="name" required defaultValue={info.name} className={inputClass} />
             </Field>
+            <EmojiField
+              name="emoji"
+              label="Crew emoji"
+              hint="One emoji. It shows next to the crew name, on links and in link previews. Empty = 🏐."
+              defaultValue={info.emoji}
+              placeholder="🏐"
+            />
+            <CrewColorField defaultValue={info.color} />
             <Field
               label="Who answers RSVPs by default"
               hint="Series and events can override this. Organizers can always set anyone's RSVP."

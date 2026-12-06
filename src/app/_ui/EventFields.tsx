@@ -1,6 +1,7 @@
 /** Fields shared by the new-event and edit-event forms. */
 import type { EventDetail, VenueView } from "@/core/commands";
 import { localDate, localTime } from "@/domain/time";
+import { EmojiField } from "./LookFields";
 import { Field, inputClass, selectClass } from "./ui";
 
 export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: EventDetail; timeZone: string }) {
@@ -8,6 +9,13 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
   const duration = e?.endsAt ? Math.round((Date.parse(e.endsAt) - Date.parse(e.startsAt)) / 60_000) : 120;
   return (
     <>
+      <EmojiField
+        name="coverEmoji"
+        label="Cover"
+        hint="Shows on links, link previews and the event card. Empty = the series' cover, or the crew emoji."
+        defaultValue={e?.coverOverride ?? null}
+        placeholder={e && !e.coverOverride ? e.cover : "🏐"}
+      />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date">
           <input name="date" type="date" required defaultValue={e?.localDate} className={inputClass} />

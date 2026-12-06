@@ -56,6 +56,7 @@ import {
 import { playerLinkSecret } from "@/core/player-links";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
+import { isCrewColor, type CrewColor } from "@/domain/look";
 import { parseCents } from "@/domain/money";
 import type { RsvpMode } from "@/domain/selfRsvp";
 import type { RsvpStatus } from "@/domain/types";
@@ -308,6 +309,7 @@ function eventFields(fd: FormData, clearable: boolean) {
     notes: t("notes"),
     chatUrl: t("chatUrl"),
     chatLabel: t("chatLabel"),
+    coverEmoji: t("coverEmoji"),
     capacity: clearable ? intOrNull(fd, "capacity") : int(fd, "capacity"),
     rsvpDeadline:
       deadlineDate && deadlineTime
@@ -420,6 +422,7 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
     venue: str(fd, "venue"),
     chatUrl: str(fd, "chatUrl"),
     chatLabel: str(fd, "chatLabel"),
+    coverEmoji: str(fd, "coverEmoji"),
     allowTypewriter: bool(fd, "allowTypewriter"),
     rsvpMode: modeOf(fd) ?? undefined,
     roster: [...fd.entries()].flatMap(([k, v]) =>
@@ -763,11 +766,19 @@ const modeOf = (fd: FormData): RsvpMode | null => {
   return m === "organizer" || m === "players" ? m : null;
 };
 
+const crewColorOf = (fd: FormData): CrewColor | undefined => {
+  const c = str(fd, "color");
+  return isCrewColor(c) ? c : undefined;
+};
+
 export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateCrew, {
     name: str(fd, "name"),
     rsvpMode: modeOf(fd) ?? undefined,
     timezone: str(fd, "timezone"),
+    // An empty box clears the emoji (back to the default).
+    emoji: fd.has("emoji") ? (str(fd, "emoji") ?? "") : undefined,
+    color: crewColorOf(fd),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
@@ -778,6 +789,7 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     name: str(fd, "name"),
     chatUrl: strOrNull(fd, "chatUrl"),
     chatLabel: strOrNull(fd, "chatLabel"),
+    coverEmoji: strOrNull(fd, "coverEmoji"),
     rsvpMode: modeOf(fd),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
     expectedVersion: int(fd, "version"),
