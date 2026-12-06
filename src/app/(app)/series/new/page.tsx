@@ -1,3 +1,4 @@
+import { EmojiField } from "@/app/_ui/LookFields";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
@@ -73,6 +74,13 @@ async function NewSeriesForm() {
               <input name="chatLabel" placeholder="GroupMe" className={inputClass} />
             </Field>
           </div>
+          <EmojiField
+            name="coverEmoji"
+            label="Cover"
+            hint="Every event in the series shows it, unless one sets its own. Empty = the crew emoji."
+            defaultValue={null}
+            placeholder="🏐"
+          />
           <Field label="Who answers RSVPs" hint="Events can override this.">
             <select name="rsvpMode" defaultValue="" className={selectClass}>
               <option value="">Same as the crew</option>

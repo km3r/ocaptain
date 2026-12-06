@@ -15,6 +15,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { describeNeeds } from "@/domain/chatUpdate";
+import { crewLook, resolveCover, type CrewLook } from "@/domain/look";
 import { formatCents, paymentLink } from "@/domain/money";
 import {
   describeSelfRsvpBlock,
@@ -126,7 +127,7 @@ async function setLinkNonce(
     )
     .returning({ id: s.people.id });
   if (!r.length) throw new CommandError("conflict", `${p.name}'s link changed just now. Reload and try again.`);
-  // Notifications that came through the old link stop with it, like its calendar feed (ADR 0015).
+  // Notifications that came through the old link stop with it, like its calendar feed (ADR 0016).
   if (from !== null) await dropPushSubscriptions(ctx.db, p.id, "link");
   if (cut.unlinkAccount) await dropPushSubscriptions(ctx.db, p.id, "account");
 }
@@ -222,6 +223,8 @@ export const revokePlayerLink = defineConsequential({
 export interface PlayerEvent {
   id: string;
   title: string;
+  /** Cover emoji: the event's, its series', or the crew's (ADR 0015). */
+  cover: string;
   kind: s.SeriesKind;
   series: string | null;
   /** Crew-local, e.g. "Sat 12/5 · 10:00 am". */
@@ -281,12 +284,14 @@ export interface PlayerMoneyLine {
 
 export interface PlayerView {
   crewName: string;
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
+  look: CrewLook;
   /** `hasAccount`: someone signed in as this person (ADR 0011). */
   person: { id: string; name: string; greeting: string; hasAccount: boolean };
   days: number;
   events: PlayerEvent[];
   money: { owedCents: number; owed: string; lines: PlayerMoneyLine[] };
-  /** Push notification kinds the crew allows (ADR 0015); the player turns them on per device. */
+  /** Push notification kinds the crew allows (ADR 0016); the player turns them on per device. */
   pushKinds: s.PushKind[];
   /**
    * The person's read-only calendar subscribe link, null until they make one.
@@ -429,6 +434,7 @@ async function playerView(
 
   return {
     crewName: ctx.crew.name,
+    look: crewLook(ctx.crew),
     person: {
       id: me.id,
       name: me.name,
@@ -485,6 +491,7 @@ export function playerEvent(
   return {
     id: ev.id,
     title: ev.title,
+    cover: resolveCover(ev.coverEmoji, b.series?.coverEmoji, ctx.crew.emoji),
     kind: ev.kind,
     series: b.series?.name ?? null,
     when: formatWhen(ev.startsAt, ctx.crew.timezone),

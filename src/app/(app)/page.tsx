@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
+import { CrewLine, EmojiTile } from "@/app/_ui/look";
 import { EventCard, hasEnded } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
 import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
@@ -58,14 +59,17 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
 
   return (
     <CrewScope session={session} tag={false}>
-      <header className="flex flex-col gap-3.5 px-5 pt-5 pb-3">
+      <header className="mb-3 flex flex-col gap-3.5 bg-crew-band px-5 pt-5 pb-5">
         <div className="flex items-center justify-between gap-2">
           {memberships.length > 1 ? (
-            // Keyed by crew: Next keeps this page mounted across navigations and the select would
-            // keep the last choice, naming a crew other than the one shown (defaultValue only seeds it).
-            <CrewSwitcher key={crew.crewId} current={crew.crewId} crews={memberships} />
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <EmojiTile emoji={crew.look.emoji} size="sm" />
+              {/* Keyed by crew: Next keeps this page mounted across navigations and the select would
+                  keep the last choice, naming a crew other than the one shown (defaultValue only seeds it). */}
+              <CrewSwitcher key={crew.crewId} current={crew.crewId} crews={memberships} />
+            </span>
           ) : (
-            <span className="min-w-0 truncate text-sm font-semibold text-ink-2">{crew.name}</span>
+            <CrewLine look={crew.look} name={crew.name} className="text-sm" />
           )}
           <NewMenu />
         </div>

@@ -19,6 +19,7 @@ import {
   type Position,
 } from "@/domain/formats";
 import { checkLineup, describeWarning, type Assignments } from "@/domain/lineup";
+import { resolveCover } from "@/domain/look";
 import { summarizeShares, formatCents } from "@/domain/money";
 import { resolveRsvpMode } from "@/domain/selfRsvp";
 import { formatWhen, localDate, localTime } from "@/domain/time";
@@ -293,6 +294,8 @@ export type RsvpCounts = Record<RsvpStatus, number>;
 export interface EventSummary {
   id: string;
   title: string;
+  /** Cover emoji: the event's, else its series', else the crew's (ADR 0015). */
+  cover: string;
   kind: s.SeriesKind;
   format: FormatId;
   status: "scheduled" | "cancelled";
@@ -329,6 +332,7 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
   return {
     id: ev.id,
     title: ev.title,
+    cover: resolveCover(ev.coverEmoji, b.series?.coverEmoji, crew.emoji),
     kind: ev.kind,
     format: ev.format,
     status: ev.status,
@@ -379,6 +383,8 @@ export interface ChargeLine {
 export interface EventDetail extends EventSummary {
   /** The event's own chat link, if it overrides the series (for edit forms). */
   chatOverride: { url: string | null; label: string | null };
+  /** The event's own cover emoji (null = inherits), for edit forms. */
+  coverOverride: string | null;
   notes: string | null;
   rsvpDeadline: string | null;
   /** Resolved: event, then series, then crew. */
@@ -432,6 +438,7 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
   return {
     ...eventSummary(b, crew),
     chatOverride: { url: ev.chatUrl, label: ev.chatLabel },
+    coverOverride: ev.coverEmoji,
     notes: ev.notes,
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
     rsvpMode: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode),

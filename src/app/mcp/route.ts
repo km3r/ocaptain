@@ -31,7 +31,7 @@ async function serve(request: Request): Promise<Response> {
   if (limited) return withCors(limited);
   const res = await withGrant(request, async (grant) => {
     const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
-    // An agent's set_rsvps may have queued "you moved up" (ADR 0015); a quick no-op otherwise.
+    // An agent's set_rsvps may have queued "you moved up" (ADR 0016); a quick no-op otherwise.
     if (request.method === "POST") flushPushSoon(grant.crewId);
     return handler.fetch(request, { authInfo: toAuthInfo(grant, token) });
   });

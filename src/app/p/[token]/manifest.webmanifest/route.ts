@@ -16,10 +16,11 @@ export async function GET(_req: Request, { params }: RouteContext<"/p/[token]/ma
       display: "standalone",
       background_color: "#f6f6f3",
       theme_color: "#f6f6f3",
+      // The crew's emoji on its colour (./icon/[size], ADR 0015).
       icons: [
-        { src: "/icon/192", sizes: "192x192", type: "image/png" },
-        { src: "/icon/512", sizes: "512x512", type: "image/png" },
-        { src: "/icon/maskable", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        { src: `${home}/icon/192`, sizes: "192x192", type: "image/png" },
+        { src: `${home}/icon/512`, sizes: "512x512", type: "image/png" },
+        { src: `${home}/icon/maskable`, sizes: "512x512", type: "image/png", purpose: "maskable" },
       ],
     },
     { headers: { "Content-Type": "application/manifest+json" } },

@@ -3,6 +3,7 @@
  * Player-link actions. No session: the token in the form is the credential,
  * re-checked on every call, and the command layer limits what it can do.
  */
+import { answered } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { claimPaid, execute, setMyCalendarFeed, setMyRsvp } from "@/core/commands";
 import { PushError, removePushSubscription, savePushSubscription } from "@/core/push";
@@ -30,7 +31,7 @@ export async function playerRsvpAction(_prev: FormState, fd: FormData): Promise<
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath(`/p/${token}`);
   if (r.status !== "done") return null;
-  return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+  return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 
 /** Make or reset the read-only calendar link; the URL comes back as `secret`. */
@@ -62,7 +63,7 @@ export async function playerClaimAction(_prev: FormState, fd: FormData): Promise
   return { ok: claimed ? "Thanks! Your organizer will check and mark it paid." : "Okay, taken back." };
 }
 
-/** Notifications on this device (ADR 0015): save or remove this browser's push subscription for the player. */
+/** Notifications on this device (ADR 0016): save or remove this browser's push subscription for the player. */
 export async function playerPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const token = str(fd, "token") ?? "";
   const ipLimited = await overLimit(["playerIp", await clientIp()]);

@@ -33,4 +33,13 @@ CREATE TABLE `push_subscriptions` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `push_subscriptions_endpoint_unique` ON `push_subscriptions` (`endpoint`);--> statement-breakpoint
 CREATE INDEX `push_subscriptions_person_idx` ON `push_subscriptions` (`person_id`);--> statement-breakpoint
-ALTER TABLE `crews` ADD `push_off` text DEFAULT '[]' NOT NULL;
+ALTER TABLE `charge_shares` ADD `claimed_at` integer;--> statement-breakpoint
+ALTER TABLE `crews` ADD `rsvp_link_token` text;--> statement-breakpoint
+ALTER TABLE `crews` ADD `push_off` text DEFAULT '[]' NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX `crews_rsvp_link_token_unique` ON `crews` (`rsvp_link_token`);--> statement-breakpoint
+ALTER TABLE `events` ADD `hide_from_crew_link` integer DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE `events` ADD `album_url` text;--> statement-breakpoint
+ALTER TABLE `events` ADD `album_label` text;--> statement-breakpoint
+ALTER TABLE `series` ADD `hide_from_crew_link` integer DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE `series` ADD `album_url` text;--> statement-breakpoint
+ALTER TABLE `series` ADD `album_label` text;

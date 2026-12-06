@@ -33,7 +33,7 @@ Don't run `npm run db:seed` against production. It refuses non-`file:` URLs anyw
 | `PLAYER_LINK_SECRET`                    | Player links. Changing it turns off every link.                                                                                                                                            |
 | `CRON_SECRET`                           | Daily housekeeping (`/api/maintenance`). Vercel Cron sends it automatically.                                                                                                               |
 | `RESEND_API_KEY`, `EMAIL_FROM`          | Password reset emails (optional, but without them nobody can reset a password)                                                                                                             |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Opt-in push notifications to players ([ADR 0015](decisions/0015-web-push.md)). Optional. Make them with `npm run push:keys`. Changing them makes every player turn notifications on again. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Opt-in push notifications to players ([ADR 0016](decisions/0016-web-push.md)). Optional. Make them with `npm run push:keys`. Changing them makes every player turn notifications on again. |
 | `VAPID_SUBJECT`                         | Optional contact for push services (`mailto:` or an https URL); defaults to `BETTER_AUTH_URL`.                                                                                             |
 
 The server checks these at start and refuses to run with a list of what's wrong (`src/lib/env.ts`).
@@ -64,7 +64,7 @@ Push to `main`, or redeploy by hand: Actions → CI → Run workflow (on `main`)
 
 A deploy never cancels another one halfway.
 
-**Push notifications** ([ADR 0015](decisions/0015-web-push.md)): `.github/workflows/push.yml` calls `<PRODUCTION_URL>/api/push` every 15 minutes with `CRON_SECRET` (from the `production` environment). It queues game reminders and "RSVPs close soon" and sends anything queued. "You moved up" goes out right after the change; the run retries it if that failed. To turn push off, remove the VAPID keys from Vercel (or disable the workflow). Afterwards: sign up as the first organizer, create the crew, and connect an agent (Settings → Agents, or `claude mcp add --transport http ocaptain https://<origin>/mcp`). `vercel.json` schedules `/api/maintenance` daily.
+**Push notifications** ([ADR 0016](decisions/0016-web-push.md)): `.github/workflows/push.yml` calls `<PRODUCTION_URL>/api/push` every 15 minutes with `CRON_SECRET` (from the `production` environment). It queues game reminders and "RSVPs close soon" and sends anything queued. "You moved up" goes out right after the change; the run retries it if that failed. To turn push off, remove the VAPID keys from Vercel (or disable the workflow). Afterwards: sign up as the first organizer, create the crew, and connect an agent (Settings → Agents, or `claude mcp add --transport http ocaptain https://<origin>/mcp`). `vercel.json` schedules `/api/maintenance` daily.
 
 **Migrations must be backward compatible.** The previous deployment keeps serving for a minute after the migration runs. Add columns and tables freely. Rename or drop in two releases: first stop using the old one, then remove it.
 

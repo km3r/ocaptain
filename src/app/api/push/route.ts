@@ -1,5 +1,5 @@
 /**
- * Scheduled push run (ADR 0015): queue game reminders and "RSVPs close soon", then send everything queued.
+ * Scheduled push run (ADR 0016): queue game reminders and "RSVPs close soon", then send everything queued.
  * Called every 15 minutes by .github/workflows/push.yml with `Authorization: Bearer $CRON_SECRET`; any
  * other scheduler can do the same. Off without CRON_SECRET or the VAPID keys.
  */

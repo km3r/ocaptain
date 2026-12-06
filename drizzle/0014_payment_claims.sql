@@ -1,1 +1,0 @@
-ALTER TABLE `charge_shares` ADD `claimed_at` integer;

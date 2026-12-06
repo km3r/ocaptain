@@ -1,6 +1,6 @@
 "use client";
 /**
- * Opt-in push notifications on this device (ADR 0015), on a player link or My games. The browser asks for
+ * Opt-in push notifications on this device (ADR 0016), on a player link or My games. The browser asks for
  * permission; ocaptain stores this browser's subscription for this person and sends only the kinds the crew
  * allows. On an iPhone, web push needs the page added to the Home Screen first (iOS 16.4+).
  */

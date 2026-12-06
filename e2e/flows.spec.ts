@@ -180,8 +180,12 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   // Open gym repeats weekly: answer for the first one.
   const openGym = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first();
   await openGym.getByRole("button", { name: "In" }).click();
-  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(page.getByText("See you there.")).toBeVisible();
   await expect(openGym.getByRole("button", { name: "In" })).toHaveAttribute("aria-pressed", "true");
+  // Installed, the link has the crew's own icon (ADR 0015).
+  const manifest = await (await page.request.get(`${link}/manifest.webmanifest`)).json();
+  const icon = await page.request.get(new URL(manifest.icons[0].src, link).href);
+  expect(icon.headers()["content-type"]).toBe("image/png");
 
   await page.getByRole("link", { name: "Keep this on an account (optional)" }).click();
   await page.getByRole("link", { name: "Create an account" }).click();
@@ -222,7 +226,7 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   // Every open gym night is on the link; answer the second one.
   const second = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1);
   await second.getByRole("button", { name: "Maybe" }).click();
-  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(page.getByText("Noted. Change it once you know.")).toBeVisible();
   await page.reload();
   await expect(
     page
@@ -233,7 +237,7 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
 
   // A series link answers every game in one tap.
   await page.getByRole("button", { name: "In for all" }).click();
-  await expect(page.getByText(/^Got it: in for \d+ games/)).toBeVisible();
+  await expect(page.getByText(/^In for \d+ games\. See you there\./)).toBeVisible();
   await expect(
     page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1).getByRole("button", { name: "In" }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -444,7 +448,7 @@ test("the crew link: pick a name once for every link of the crew, answer, add to
   await expect(page.getByText("Answering as Ren")).toBeVisible();
   const first = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first();
   await first.getByRole("button", { name: "In" }).click();
-  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(page.getByText("See you there.")).toBeVisible();
   await expect(page.getByText("You’re in · Add to calendar").first()).toBeVisible();
   const ics = await page.getByRole("link", { name: "Apple / Outlook" }).first().getAttribute("href");
   const file = await page.request.get(ics ?? "");

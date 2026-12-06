@@ -93,7 +93,7 @@ export const setRsvps = defineWrite({
       }
       if (cur?.status !== want.status)
         changes.push({ personId: p.id, name: p.name, from: cur?.status ?? null, to: want.status });
-      // An organizer (or their agent) moved someone up: tell them, if they turned notifications on (ADR 0015).
+      // An organizer (or their agent) moved someone up: tell them, if they turned notifications on (ADR 0016).
       if (cur?.status === "waitlist" && want.status === "in" && (actor.kind === "user" || actor.kind === "agent"))
         await queueMovedUp(ctx.db, ctx.crew, ev, p.id, ctx.now);
       undo.push({

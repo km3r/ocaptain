@@ -285,4 +285,4 @@ The owner picked Q1–Q9, M1, M2, M4, M5, M7, M9 and B2. M3, M6, M8, B1 and B3 w
 - **M5** `game_soon`, `maybes_pending`, `waitlist_spot` (plus `payment_claimed` from M7 and `recap_ready` from M9) in `get_attention` and Home, only where there's somewhere to post.
 - **M7** `claim_paid` (player-only): "I sent it" is a claim, still owed until marked paid; organizers see it on the charge, in `get_money_summary.claims` and in Needs attention.
 - **M9** `draft_recap` and album links on events and series; the event page shows the recap once the game has started and points to finalizing drafts first.
-- **B2** Opt-in web push ([ADR 0015](../decisions/0015-web-push.md)), overriding DESIGN §8 for this only. Owner's calls: a GitHub Actions schedule every 15 minutes, "you moved up" sent right after the change, every kind on by default.
+- **B2** Opt-in web push ([ADR 0016](../decisions/0016-web-push.md)), overriding DESIGN §8 for this only. Owner's calls: a GitHub Actions schedule every 15 minutes, "you moved up" sent right after the change, every kind on by default.

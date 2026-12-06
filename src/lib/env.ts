@@ -63,7 +63,7 @@ export function checkEnv(env: Record<string, string | undefined>, production: bo
     warnings.push("CRON_SECRET is not set: daily housekeeping (/api/maintenance) is off.");
   else if (env.CRON_SECRET && env.CRON_SECRET.length < 16) errors.push("CRON_SECRET is shorter than 16 characters.");
 
-  // Web push (ADR 0015): optional, both keys or neither, and the scheduled run needs CRON_SECRET.
+  // Web push (ADR 0016): optional, both keys or neither, and the scheduled run needs CRON_SECRET.
   const vapid = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY].filter(Boolean).length;
   if (vapid === 1) errors.push("Set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (npm run push:keys), or neither.");
   else if (vapid === 2) {

@@ -1,3 +1,4 @@
+import { EmojiField } from "@/app/_ui/LookFields";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -184,6 +185,13 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
             <Field label="Name">
               <input name="name" required defaultValue={x.name} className={inputClass} />
             </Field>
+            <EmojiField
+              name="coverEmoji"
+              label="Cover"
+              hint="Every event in the series shows it, unless one sets its own. Empty = the crew emoji."
+              defaultValue={x.coverEmoji}
+              placeholder="🏐"
+            />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Chat link">
                 <input

@@ -1,5 +1,5 @@
 /**
- * Web Push, the protocol (ADR 0015): RFC 8291 message encryption (aes128gcm) and RFC 8292 VAPID, on
+ * Web Push, the protocol (ADR 0016): RFC 8291 message encryption (aes128gcm) and RFC 8292 VAPID, on
  * node:crypto, with no dependency. The push service (Apple, Google, Mozilla, Microsoft) only ever sees
  * ciphertext; the browser that subscribed decrypts it.
  *

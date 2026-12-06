@@ -58,7 +58,7 @@ describe("checkEnv", () => {
     ]);
   });
 
-  it("checks the web push keys: both or neither, real P-256 keys, and the scheduler's secret (ADR 0015)", () => {
+  it("checks the web push keys: both or neither, real P-256 keys, and the scheduler's secret (ADR 0016)", () => {
     expect(checkEnv({ ...good, VAPID_PRIVATE_KEY: undefined }, true).errors).toEqual([expect.stringMatching(/both/)]);
     expect(checkEnv({ ...good, VAPID_PUBLIC_KEY: "abc" }, true).errors).toEqual([
       expect.stringMatching(/isn't a P-256 key/),

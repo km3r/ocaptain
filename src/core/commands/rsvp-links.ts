@@ -15,6 +15,7 @@
  */
 import { and, eq, gte, inArray, isNull, max, ne } from "drizzle-orm";
 import { z } from "zod";
+import { crewLook, type CrewLook } from "@/domain/look";
 import {
   describeSelfRsvpBlock,
   resolveRsvpMode,
@@ -275,6 +276,8 @@ export const revokeRsvpLink = defineConsequential({
 
 export interface RsvpLinkView {
   crewName: string;
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
+  look: CrewLook;
   link: { kind: RsvpLinkKind; id: string; title: string };
   /**
    * The event; the series' events in the next SERIES_LINK_DAYS days; or, on the crew link, its games in the
@@ -367,6 +370,7 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
 
   return {
     crewName: ctx.crew.name,
+    look: crewLook(ctx.crew),
     link: { kind: t.kind, id: t.id, title: t.title },
     events,
     people,

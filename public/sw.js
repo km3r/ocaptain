@@ -4,7 +4,7 @@
  * error. It caches nothing else, so no organizer data or player link is
  * ever stored on the device by us. Static assets use normal HTTP caching.
  *
- * Opt-in push notifications (ADR 0015): show what the server sent (it was
+ * Opt-in push notifications (ADR 0016): show what the server sent (it was
  * encrypted for this browser), and open its page on a tap, on this origin only.
  */
 const CACHE = "ocaptain-offline-v1";

@@ -5,6 +5,7 @@ import { linkPreview } from "./link-preview";
 const game = (over: Partial<PlayerEvent> = {}): PlayerEvent => ({
   id: "e1",
   title: "Saturday 4s",
+  cover: "☀️",
   kind: "pickup",
   series: null,
   when: "Sat 12/5 · 10:00 am",
@@ -35,6 +36,7 @@ const game = (over: Partial<PlayerEvent> = {}): PlayerEvent => ({
 
 const view = (over: Partial<RsvpLinkView> = {}): RsvpLinkView => ({
   crewName: "Thursday Crew",
+  look: { emoji: "🦈", color: "sky" },
   link: { kind: "event", id: "e1", title: "Saturday 4s" },
   events: [game()],
   people: [],
@@ -48,7 +50,13 @@ describe("linkPreview (Q1)", () => {
     const p = linkPreview(view());
     expect(p.title).toBe("Saturday 4s · Sat 12/5 · 10:00 am");
     expect(p.description).toBe("6 in so far · Need 1 S · 2 spots left · tap to answer");
-    expect(p.card).toMatchObject({ eyebrow: "Thursday Crew", title: "Saturday 4s", cta: "Tap to answer" });
+    expect(p.card).toMatchObject({
+      eyebrow: "Thursday Crew",
+      title: "Saturday 4s",
+      cta: "Tap to answer",
+      emoji: "☀️",
+      color: "sky",
+    });
   });
 
   it("never names anyone", () => {

@@ -29,8 +29,34 @@
   --color-control: #8a8f98;
   --color-court: #e9cf9e;
 
+  /*
+   * The crew colour (ADR 0015): decorative only, for header bands, emoji
+   * tiles and link previews. Never on buttons, chips or status. Set per
+   * subtree with data-crew-color; values match CREW_PALETTE in src/domain/look.ts.
+   */
+  --color-crew-band: var(--crew-band);
+  --color-crew-tile: var(--crew-tile);
+
   --font-sans: var(--font-inter), system-ui, sans-serif;
   --font-display: var(--font-space-grotesk), var(--font-inter), sans-serif;
+}
+
+:root,
+[data-crew-color="sand"] {
+  --crew-band: #f3e6cc;
+  --crew-tile: #e9cf9e;
+}
+[data-crew-color="sky"] {
+  --crew-band: #e3e9f6;
+  --crew-tile: #c6d3ef;
+}
+[data-crew-color="clay"] {
+  --crew-band: #f4e1d6;
+  --crew-tile: #e6bfa8;
+}
+[data-crew-color="chalk"] {
+  --crew-band: #ecece7;
+  --crew-tile: #d4d4ce;
 }
 
 body {

@@ -1,6 +1,6 @@
 # ocaptain — Design
 
-> Status: **v1.1** (2026-12-02), after the [design review](reviews/2026-12-02-design-review.md). Mockups: [ocaptain mockups canvas](https://claude.ai/artifact/VugtXAKYr87uHTCv1jfTSL). Living doc: update it when behaviour changes. Decisions with trade-offs go in `docs/decisions/`.
+> Status: **v1.1** (2026-12-02), after the [design review](reviews/2026-12-02-design-review.md). Mockups: [ocaptain mockups canvas](https://claude.ai/artifact/VugtXAKYr87uHTCv1jfTSL); the crew look (§6.1) supersedes its link headers ([personality directions](https://claude.ai/artifact/5dQk7nfUoaxUVH6JjSbRU4), "B · Warm"). Living doc: update it when behaviour changes. Decisions with trade-offs go in `docs/decisions/`.
 
 ## 1. Problem
 
@@ -32,7 +32,7 @@ Today this lives across group chats, notes apps and Venmo requests. Recurring pa
 - A captain who plays is also a person on the list, linked to their account (`add_me`, or "I play too" at crew setup). Players can keep their link on an account ("Keep this on an account"); the account then shows exactly what the link shows, at `/me`. Organizers see only that a person has an account, never which one.
 - Player self-RSVP is **optional**, set per crew and overridable per series. When it's off, organizers record RSVPs themselves (usually copying from the group chat). **Every screen must work with player links off.**
 - Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions. They're signed (`nonce.HMAC`; the DB stores only the nonce), so organizers can copy a link again without rotating it ([ADR 0008](decisions/0008-player-links.md)).
-- On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days. Each game card also has "Add to calendar" (one game's .ics, or Google Calendar's add form), and every calendar file and feed reminds an hour before (`VALARM`). Cards show what the court still needs ("Need: 1 S"), spots left, and a waitlisted player's place. Owed shares with a Venmo collector get "Pay $12 on Venmo" (a prefilled Venmo link), and "I sent it" tells the collector to check (a claim, not a payment). Players can turn on push notifications for their device (§8, [ADR 0015](decisions/0015-web-push.md)).
+- On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days. Each game card also has "Add to calendar" (one game's .ics, or Google Calendar's add form), and every calendar file and feed reminds an hour before (`VALARM`). Cards show what the court still needs ("Need: 1 S"), spots left, and a waitlisted player's place. Owed shares with a Venmo collector get "Pay $12 on Venmo" (a prefilled Venmo link), and "I sent it" tells the collector to check (a claim, not a payment). Players can turn on push notifications for their device (§8, [ADR 0016](decisions/0016-web-push.md)).
 - A collector's payment handle shows on player links only if that person opted in (`showPaymentHandle`, default off).
 - **Shared RSVP links** ([ADR 0013](decisions/0013-shared-rsvp-links.md)): one optional link per event or per series (`/r/<token>`), for the group chat. Whoever opens it picks their name (the roster and anyone who answered, or the whole crew when there's no roster), or adds it ("Not on the list?" adds a person to the crew, or finds the one with that name), then answers under the same rules as a player link. It's an honor system: anyone with it can answer for anyone listed. It never shows what anyone owes. Activity shows each answer as "Shared RSVP link", with Undo.
 - **The crew link** ([ADR 0014](decisions/0014-crew-rsvp-link.md)): one more optional link, for the whole crew ("our games", made in Settings). It lists every players-mode game in the next 30 days except events and series marked "Keep off the crew link"; once someone picks a name it shows their games by the player-link rule. The picked name is remembered per crew for all of a crew's links on that device ("Answering as Sam · Not Sam?"). People who answered lately are listed first. Shared links unfurl in chats with the game, when, and counts (never names).
@@ -51,7 +51,7 @@ Crew ──< Person ──< PersonPosition
   └── Person.user? (the account that is this person, optional)
 ```
 
-- **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews.
+- **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews. Has an optional emoji and a decorative colour (§6.1).
 - **Person**: a player in the pool. Name, nickname, **positions ranked by preference**, optional contact (phone), payment handle (Venmo/CashApp/Zelle, free text), optional _lineup category_ for coed rules (see §5), notes, active/archived.
 - **Venue**: name, address, map link, court notes ("court 3 is the bad one", parking).
 - **Series**: a group of events that share settings. Kind (`league | tournament | pickup | open_gym`), **format** (see §5), default venue, **chat link** (+ label like "GroupMe"), season roster (subset of people), RSVP mode, fee, **house rules** (coed minimum; whether single-middle typewriter lineups are allowed, §5.1). A finished season can be **archived**: hidden from the series list, its shared RSVP link off, history and money kept, events left as they are.
@@ -151,13 +151,25 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /p/[token]/account      Keep this player link on an account (optional)
 /r/[token]              Shared RSVP link for one event, a series or the crew: pick or add your name, then answer
 /r/[token]/e/[id]/game.ics, /p/[token]/e/[id]/game.ics, /me/[person]/e/[id]/game.ics   One game's calendar file
-/api/push               Scheduled push run (CRON_SECRET; every 15 minutes, ADR 0015)
+/api/push               Scheduled push run (CRON_SECRET; every 15 minutes, ADR 0016)
 /me                     My games: the player view for each crew the account plays in
 /join/[token]           Co-captain invite: sign in or up, then join
 /cal/[token]/games.ics  Read-only calendar feed for one person (subscribe from /me or a player link)
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
+
+### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
+
+"Courtside": Space Grotesk headings, Inter body, a warm off-white ground, white cards with 16px corners, ink primary buttons. Touch targets ≥ 44px. **Status = text + colour, blue/orange, never red/green**: blue is in/covered, orange is short/owes, and they differ in lightness too.
+
+A little personality, warm but never in the way:
+
+- **Crew emoji and crew colour.** One emoji (default 🏐) and one of four light shades: Sand (default), Sky, Clay, Chalk. The colour is **decorative only**: header bands, emoji tiles, link preview cards, installed icons. Never buttons, chips, links or anything that shows status.
+- **Covers.** An event shows a cover emoji: its own, else its series', else the crew's.
+- **Links are where it shows** (`/p`, `/r`): a header band in the crew colour with the crew's emoji and name, the event's cover big on an event link, a cover tile on each game, a spots meter when there's a cap (blue = taken, with the count in words). An installed player link has the crew's emoji as its icon.
+- **The app stays light**: only Home's header takes the crew colour, with the emoji by the crew name. Captain cards and pages show no covers.
+- **Voice**: short and warm, never guilt. After answering: "See you there.", "Noted. Change it once you know.", "Thanks for saying." No "sorry you can't make it", no sad faces, no streaks or attendance shaming.
 
 Forms that edit or create a record keep **unsaved edits** for the browser tab (sessionStorage): switch tabs, reload, or have the phone drop the page, and they're back when the form opens again, with a note. **Cancel** drops them on purpose; saving clears them. Only the changed fields are kept, each with what it held before, so a field someone else saved in the meantime keeps their value and the form says so. Home's crew picker switches on selection (no button).
 
@@ -178,7 +190,7 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 ## 8. Non-goals (for now)
 
 - In-app chat, email or SMS (link out instead). **ocaptain never sends chat messages itself**: it drafts them, and the user (or their agent, through its own chat or email connectors, with the user's approval) sends them.
-- **One exception, approved by the owner (2026-12-05): opt-in push notifications to a player's own device** ([ADR 0015](decisions/0015-web-push.md)). A player turns them on, per device, on their player link or at /me; organizers choose which kinds their crew sends (game reminders a day before, "you moved up" from the waitlist, "RSVPs close soon"). Nothing goes to anyone who didn't turn it on, and the group chat still gets drafts only.
+- **One exception, approved by the owner (2026-12-05): opt-in push notifications to a player's own device** ([ADR 0016](decisions/0016-web-push.md)). A player turns them on, per device, on their player link or at /me; organizers choose which kinds their crew sends (game reminders a day before, "you moved up" from the waitlist, "RSVPs close soon"). Nothing goes to anyone who didn't turn it on, and the group chat still gets drafts only.
 - Real payments (we track, Venmo moves the money).
 - Stats, scorekeeping, standings.
 - Native apps (a responsive web app, installable as a PWA).
@@ -212,7 +224,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 3. **Preview, then commit** for anything consequential, so the agent can show the user exactly what will happen (Duet's approval moment) before it happens.
 4. **Everything is attributable and undoable** where it can be: the activity log records the actor ("Maya via Claude").
 5. **Outputs are for reading by a model**: human-readable summaries and stable ids, with no UI-only formatting. Errors say what to do next. Each error has a `code`, a `message` written for people (the UI shows it as is, and the agent can relay it), and an optional `hint` for the agent that names the tool to call next.
-6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow. The only exception is opt-in push to players' own devices (§8, [ADR 0015](decisions/0015-web-push.md)).
+6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow. The only exception is opt-in push to players' own devices (§8, [ADR 0016](decisions/0016-web-push.md)).
 
 ### 11.2 Transport & auth
 
@@ -260,13 +272,15 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 - `get_person` adds `recentGames` (the last 60 days and the next 14, with the answer) and `owes`. Coverage positions list `flex` names. Charge shares are ordered by name, so a row doesn't move when it's marked paid, and carry `markedBy`.
 - Activity has its own page, `/activity` (Home's "Recent changes and undo"); Settings shows the last five. On desktop the tab bar becomes a left rail.
 
+**Crew look** ([ADR 0015](decisions/0015-crew-look.md)): `update_crew` takes `emoji` and `color` (sand, sky, clay, chalk); `create_series`, `update_series`, `create_event` and `update_event` take `coverEmoji` (one emoji; null or "" inherits). Events carry a resolved `cover`, and player and RSVP link views a `look`.
+
 **Added after the 2026-12-05 [ideation review](reviews/2026-12-05-ideation-review.md)** (its Resolutions list each idea):
 
 - `draft_chat_update` takes `nudge` (default true: "No answer yet: …" and "Let us know by …") and returns `rsvpUrl`; the event page has a switch for the names. Share sheets get the RSVP link as the link, so chats show its preview.
 - `draft_who_owes` returns `payUrl` (Venmo). `get_player_view` events carry `needs`, `spotsLeft` and `waitlistPlace`; money lines carry `payUrl` and `claimedAt`; the view carries `pushKinds`. `get_money_summary` lists `claims`; charge shares carry `claimedAt`.
 - `get_rsvp_link`, `issue_rsvp_link`, `revoke_rsvp_link` and `get_rsvp_link_view` take `crew: true` ([ADR 0014](decisions/0014-crew-rsvp-link.md)). `create_event`, `update_event`, `create_series` and `update_series` take `hideFromCrewLink` and an album link (`albumUrl`, `albumLabel`). `get_rsvp_link_view` people carry `recent`.
 - `repeat_event` (`schedule`; its `rsvpLink` needs `admin`): run a one-off game back. `draft_recap` (read): the after-game message. `claim_paid` is player-only, not an agent tool, like `set_my_rsvp`.
-- `update_crew` takes `pushKinds` and `get_crew` returns `push` ([ADR 0015](decisions/0015-web-push.md)). Subscribing a device isn't a command (it's about a browser, like claiming a link).
+- `update_crew` takes `pushKinds` and `get_crew` returns `push` ([ADR 0016](decisions/0016-web-push.md)). Subscribing a device isn't a command (it's about a browser, like claiming a link).
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

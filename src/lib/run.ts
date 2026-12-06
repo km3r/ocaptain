@@ -51,7 +51,7 @@ export async function write<C extends AnyCommand>(
   const r = await execute(ctx, cmd, input, opts);
   if (r.ok && r.status === "done") {
     revalidatePath("/", "layout");
-    // set_rsvps may have queued "you moved up" (ADR 0015).
+    // set_rsvps may have queued "you moved up" (ADR 0016).
     if (cmd.name === "set_rsvps") flushPushSoon(ctx.crewId);
   }
   return r;

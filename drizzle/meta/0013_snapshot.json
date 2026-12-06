@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "bdfbad11-0ebe-4b8c-bca5-640411cce3e8",
+  "id": "b89c4a0f-b766-4506-8be3-109a024b8a9d",
   "prevId": "88c86d26-4fb3-4d75-9054-01e7dde78349",
   "tables": {
     "account": {
@@ -991,8 +991,15 @@
           "autoincrement": false,
           "default": "'organizer'"
         },
-        "rsvp_link_token": {
-          "name": "rsvp_link_token",
+        "emoji": {
+          "name": "emoji",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "color": {
+          "name": "color",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -1006,15 +1013,7 @@
           "autoincrement": false
         }
       },
-      "indexes": {
-        "crews_rsvp_link_token_unique": {
-          "name": "crews_rsvp_link_token_unique",
-          "columns": [
-            "rsvp_link_token"
-          ],
-          "isUnique": true
-        }
-      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -1149,6 +1148,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "cover_emoji": {
+          "name": "cover_emoji",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -1163,14 +1169,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "hide_from_crew_link": {
-          "name": "hide_from_crew_link",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "version": {
           "name": "version",
@@ -2977,20 +2975,19 @@
           "autoincrement": false,
           "default": false
         },
+        "cover_emoji": {
+          "name": "cover_emoji",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "rsvp_link_token": {
           "name": "rsvp_link_token",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "hide_from_crew_link": {
-          "name": "hide_from_crew_link",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "archived_at": {
           "name": "archived_at",

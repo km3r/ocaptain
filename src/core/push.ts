@@ -1,5 +1,5 @@
 /**
- * Opt-in push notifications for players (ADR 0015; ideation review B2, approved by the owner). The one
+ * Opt-in push notifications for players (ADR 0016; ideation review B2, approved by the owner). The one
  * place where ocaptain sends anything itself, and only to people who turned it on, on their own device.
  *
  * - Players subscribe a browser on their player link or at /me (savePushSubscription). Like claiming a

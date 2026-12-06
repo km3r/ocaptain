@@ -5,7 +5,7 @@
  * - OAuth clients that registered themselves (open dynamic registration,
  *   ADR 0007) but were never approved by anyone, after 7 days.
  * - Expired organizer sessions and verification rows (reset links).
- * - Push notifications sent or dropped more than a week ago (ADR 0015).
+ * - Push notifications sent or dropped more than a week ago (ADR 0016).
  * Rate-limit rows prune themselves.
  */
 import { and, inArray, lt, notInArray } from "drizzle-orm";
@@ -19,7 +19,7 @@ export interface PruneReport {
   oauthClients: number;
   sessions: number;
   verifications: number;
-  /** Push notifications older than a week (ADR 0015). */
+  /** Push notifications older than a week (ADR 0016). */
   pushDeliveries: number;
 }
 

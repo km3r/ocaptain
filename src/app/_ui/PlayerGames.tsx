@@ -7,6 +7,7 @@ import type { PlayerEvent, PlayerMoneyLine, PlayerView } from "@/core/commands";
 import { googleCalendarFor } from "@/lib/calendar";
 import { CopyHandle } from "./CopyText";
 import { ClaimButton } from "./ClaimButton";
+import { EmojiTile } from "./look";
 import { PlayerRsvp, type RsvpBinding } from "./PlayerRsvp";
 
 /** Where one game's .ics lives for this viewer (a player link, a shared link, /me). */
@@ -81,10 +82,24 @@ const STATUS_TEXT: Record<string, string> = {
   invited: "not answered yet",
 };
 
-/** One event card. Without `rsvp` (a shared link before anyone picks a name) it says how to answer instead. */
-export function EventCard({ e, rsvp, icsHref }: { e: PlayerEvent; rsvp: RsvpBinding | null; icsHref: IcsHref }) {
+/**
+ * One event card. Without `rsvp` (a shared link before anyone picks a name) it
+ * says how to answer instead. `bare` leaves out the title block, for a page
+ * whose header already shows this one event.
+ */
+export function EventCard({
+  e,
+  rsvp,
+  icsHref,
+  bare = false,
+}: {
+  e: PlayerEvent;
+  rsvp: RsvpBinding | null;
+  icsHref: IcsHref;
+  bare?: boolean;
+}) {
   const counts = [
-    `${e.counts.in}${e.capacity ? ` of ${e.capacity} spots` : " in"}`,
+    e.capacity ? null : `${e.counts.in} in`,
     e.counts.maybe ? `${e.counts.maybe} maybe` : null,
     e.counts.waitlist ? `${e.counts.waitlist} waitlist` : null,
     e.cost,
@@ -96,45 +111,27 @@ export function EventCard({ e, rsvp, icsHref }: { e: PlayerEvent; rsvp: RsvpBind
         e.cancelled && "opacity-80",
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <KindBadge kind={e.kind} />
-        <span className="text-[13px] font-semibold text-ink-2">{e.when}</span>
-      </div>
-      <div>
-        <h3 className="font-display text-lg font-bold">
-          {e.cancelled && <span className="text-warn-ink">Cancelled: </span>}
-          {e.title}
-        </h3>
-        {(e.where || e.opponent) && (
-          <p className="text-sm text-muted">
-            {[e.opponent && !e.title.includes(e.opponent) ? `vs ${e.opponent}` : null, e.where]
-              .filter(Boolean)
-              .join(" · ")}
-            {e.mapUrl && (
-              <>
-                {" · "}
-                <a href={e.mapUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-                  Map
-                </a>
-              </>
-            )}
-          </p>
-        )}
-      </div>
+      {!bare && (
+        <div className="flex gap-3">
+          <EmojiTile emoji={e.cover} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <KindBadge kind={e.kind} />
+              <span className="text-[13px] font-semibold text-ink-2">{e.when}</span>
+            </div>
+            <h3 className="font-display text-lg font-bold">
+              {e.cancelled && <span className="text-warn-ink">Cancelled: </span>}
+              {e.title}
+            </h3>
+            <EventWhere e={e} />
+          </div>
+        </div>
+      )}
+      {bare && e.cancelled && <p className="font-display text-lg font-bold text-warn-ink">Cancelled</p>}
 
-      {!e.cancelled && (e.needs.length > 0 || e.spotsLeft !== null) && (
-        <p className="text-[13px] font-semibold text-warn-ink">
-          {[
-            e.needs.length ? `Need: ${e.needs.join(", ")}` : null,
-            e.spotsLeft === null
-              ? null
-              : e.spotsLeft === 0
-                ? "Full, waitlist open"
-                : `${e.spotsLeft} spot${e.spotsLeft === 1 ? "" : "s"} left`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
+      {/* What the court still needs (Q6); how full it is shows in the spots meter below. */}
+      {!e.cancelled && e.needs.length > 0 && (
+        <p className="text-[13px] font-semibold text-warn-ink">Need: {e.needs.join(", ")}</p>
       )}
 
       {e.canRsvp ? (
@@ -169,6 +166,9 @@ export function EventCard({ e, rsvp, icsHref }: { e: PlayerEvent; rsvp: RsvpBind
         </p>
       )}
 
+      {e.capacity && !e.cancelled ? (
+        <Spots taken={e.counts.in} capacity={e.capacity} waitlist={e.counts.waitlist} />
+      ) : null}
       {!e.cancelled && <AddToCalendar e={e} icsHref={icsHref} />}
 
       {e.whoIsIn.length > 0 && (
@@ -177,7 +177,7 @@ export function EventCard({ e, rsvp, icsHref }: { e: PlayerEvent; rsvp: RsvpBind
         </p>
       )}
       <div className="flex items-center justify-between gap-2 text-[13px] text-ink-2">
-        <span className="min-w-0">{counts.join(" · ")}</span>
+        <span className="min-w-0">{counts.join(" · ") || null}</span>
         {e.chat && (
           <a
             href={e.chat.url}
@@ -227,5 +227,59 @@ function AddToCalendar({ e, icsHref }: { e: PlayerEvent; icsHref: IcsHref }) {
         </a>
       </div>
     </details>
+  );
+}
+
+/** Opponent, venue and map link, e.g. "vs Net Results · Rec Center · Map". */
+export function EventWhere({ e, className }: { e: PlayerEvent; className?: string }) {
+  if (!e.where && !e.opponent) return null;
+  return (
+    <p className={cx("text-sm text-muted", className)}>
+      {[e.opponent && !e.title.includes(e.opponent) ? `vs ${e.opponent}` : null, e.where].filter(Boolean).join(" · ")}
+      {e.mapUrl && (
+        <>
+          {" · "}
+          <a href={e.mapUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+            Map
+          </a>
+        </>
+      )}
+    </p>
+  );
+}
+
+/**
+ * How full an event is: the count in words, and a meter of filled and open
+ * spots (blue = in, as everywhere). One segment per spot up to 16, else a bar.
+ */
+export function Spots({ taken, capacity, waitlist }: { taken: number; capacity: number; waitlist: number }) {
+  const left = Math.max(capacity - taken, 0);
+  const shown = Math.min(taken, capacity);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="flex items-baseline gap-2 text-[13px] text-ink-2">
+        <span className="font-display text-xl font-bold text-ink">
+          {shown} of {capacity}
+        </span>
+        <span>
+          {left ? `spots taken · ${left} left` : "spots taken · full"}
+          {waitlist ? ` · ${waitlist} on the waitlist` : ""}
+        </span>
+      </p>
+      <div aria-hidden="true" className="flex h-2 gap-1">
+        {capacity <= 16 ? (
+          Array.from({ length: capacity }, (_, i) => (
+            <span
+              key={i}
+              className={cx("flex-1 rounded-full", i < shown ? "bg-accent" : "border border-dashed border-control")}
+            />
+          ))
+        ) : (
+          <span className="flex-1 overflow-hidden rounded-full border border-dashed border-control">
+            <span className="block h-full rounded-full bg-accent" style={{ width: `${(shown / capacity) * 100}%` }} />
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

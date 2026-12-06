@@ -4,6 +4,7 @@
  * further than the link's page does. Pure, so it's unit-tested.
  */
 import type { PlayerEvent, RsvpLinkView } from "@/core/commands";
+import { DEFAULT_CREW_COLOR, DEFAULT_CREW_EMOJI, type CrewColor } from "@/domain/look";
 
 export interface LinkPreview {
   title: string;
@@ -19,6 +20,9 @@ export interface LinkPreview {
     facts: string[];
     /** "Tap to answer", or why not. */
     cta: string;
+    /** The game's cover emoji (or the crew's) on the crew's decorative colour (ADR 0015). */
+    emoji: string;
+    color: CrewColor;
   };
 }
 
@@ -48,12 +52,13 @@ export function linkPreview(v: RsvpLinkView): LinkPreview {
   const cta = v.open ? "Tap to answer" : "See who’s in";
   const when = next ? [next.when, next.where].filter(Boolean).join(" · ") : null;
   const facts = next ? gameFacts(next) : [];
+  const look = { emoji: v.link.kind === "event" && next ? next.cover : v.look.emoji, color: v.look.color };
 
   if (v.link.kind === "event" && next) {
     return {
       title: `${next.title} · ${next.when}`,
       description: [...facts, v.open ? "tap to answer" : null].filter(Boolean).join(" · "),
-      card: { eyebrow: v.crewName, title: next.title, when, facts, cta },
+      card: { eyebrow: v.crewName, title: next.title, when, facts, cta, ...look },
     };
   }
   const upcoming = v.events.filter((e) => !e.cancelled).length;
@@ -63,7 +68,7 @@ export function linkPreview(v: RsvpLinkView): LinkPreview {
     return {
       title,
       description: "No games on this link right now.",
-      card: { eyebrow: v.crewName, title, when: null, facts: [], cta: "Check back later" },
+      card: { eyebrow: v.crewName, title, when: null, facts: [], cta: "Check back later", ...look },
     };
   return {
     title,
@@ -76,6 +81,7 @@ export function linkPreview(v: RsvpLinkView): LinkPreview {
       when: `Next: ${when ?? next.when}`,
       facts: [...facts, games],
       cta,
+      ...look,
     },
   };
 }
@@ -83,7 +89,15 @@ export function linkPreview(v: RsvpLinkView): LinkPreview {
 export const DEAD_LINK_PREVIEW: LinkPreview = {
   title: "Link not working",
   description: "Ask your organizer for the new one.",
-  card: { eyebrow: "ocaptain", title: "Link not working", when: null, facts: [], cta: "Ask for the new link" },
+  card: {
+    eyebrow: "ocaptain",
+    title: "Link not working",
+    when: null,
+    facts: [],
+    cta: "Ask for the new link",
+    emoji: DEFAULT_CREW_EMOJI,
+    color: DEFAULT_CREW_COLOR,
+  },
 };
 
 /** The app's public origin for absolute preview URLs (chat apps need them), when it's set. */

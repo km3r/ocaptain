@@ -4,6 +4,7 @@
  * parses FormData into a command input and calls write(), which authorizes
  * the caller itself. No rules live here.
  */
+import { answered } from "@/app/_ui/voice";
 import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
@@ -59,6 +60,7 @@ import { playerLinkSecret } from "@/core/player-links";
 import { PushError, removePushSubscription, savePushSubscription } from "@/core/push";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
+import { isCrewColor, type CrewColor } from "@/domain/look";
 import { parseCents } from "@/domain/money";
 import type { RsvpMode } from "@/domain/selfRsvp";
 import type { RsvpStatus } from "@/domain/types";
@@ -314,6 +316,7 @@ function eventFields(fd: FormData, clearable: boolean) {
     chatLabel: t("chatLabel"),
     albumUrl: t("albumUrl"),
     albumLabel: t("albumLabel"),
+    coverEmoji: t("coverEmoji"),
     capacity: clearable ? intOrNull(fd, "capacity") : int(fd, "capacity"),
     ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     rsvpDeadline:
@@ -440,6 +443,7 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
     venue: str(fd, "venue"),
     chatUrl: str(fd, "chatUrl"),
     chatLabel: str(fd, "chatLabel"),
+    coverEmoji: str(fd, "coverEmoji"),
     allowTypewriter: bool(fd, "allowTypewriter"),
     rsvpMode: modeOf(fd) ?? undefined,
     roster: [...fd.entries()].flatMap(([k, v]) =>
@@ -784,16 +788,24 @@ const modeOf = (fd: FormData): RsvpMode | null => {
   return m === "organizer" || m === "players" ? m : null;
 };
 
+const crewColorOf = (fd: FormData): CrewColor | undefined => {
+  const c = str(fd, "color");
+  return isCrewColor(c) ? c : undefined;
+};
+
 export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateCrew, {
     name: str(fd, "name"),
     rsvpMode: modeOf(fd) ?? undefined,
     timezone: str(fd, "timezone"),
+    // An empty box clears the emoji (back to the default).
+    emoji: fd.has("emoji") ? (str(fd, "emoji") ?? "") : undefined,
+    color: crewColorOf(fd),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
-/** Settings → Notifications to players: which kinds the crew sends (update_crew pushKinds, ADR 0015). */
+/** Settings → Notifications to players: which kinds the crew sends (update_crew pushKinds, ADR 0016). */
 export async function updatePushKindsAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateCrew, { pushKinds: all(fd, "pushKinds") as PushKind[] });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
@@ -805,6 +817,7 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     name: str(fd, "name"),
     chatUrl: strOrNull(fd, "chatUrl"),
     chatLabel: strOrNull(fd, "chatLabel"),
+    coverEmoji: strOrNull(fd, "coverEmoji"),
     ...(fd.has("albumUrl") ? { albumUrl: strOrNull(fd, "albumUrl"), albumLabel: strOrNull(fd, "albumLabel") } : {}),
     rsvpMode: modeOf(fd),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
@@ -927,7 +940,7 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/me");
   if (r.status !== "done") return null;
-  return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+  return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 
 /** /me: "I sent it" for a share this account's person owes (claim_paid, M7), or take it back. */
@@ -942,7 +955,7 @@ export async function myClaimAction(_prev: FormState, fd: FormData): Promise<For
   return { ok: claimed ? "Thanks! Your organizer will check and mark it paid." : "Okay, taken back." };
 }
 
-/** /me: notifications on this device for one of this account's people (ADR 0015). */
+/** /me: notifications on this device for one of this account's people (ADR 0016). */
 export async function myPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { player } = await requirePlayer(str(fd, "personId") ?? "");
   const limited = await overLimit(["playerWrite", player.personId]);

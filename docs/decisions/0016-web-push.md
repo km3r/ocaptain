@@ -1,4 +1,4 @@
-# 0015: Opt-in web push notifications for players
+# 0016: Opt-in web push notifications for players
 
 - Status: accepted (2026-12-05)
 - Decided by: the owner (build it, overriding DESIGN §8's "no notifications" for opt-in push only; a 15-minute scheduler on GitHub Actions; "you moved up" sent right after the change; every kind on by default) and Claude (the rest)

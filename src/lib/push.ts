@@ -1,5 +1,5 @@
 /**
- * Sending queued push notifications right after a response (ADR 0015): "you moved up" shouldn't wait for
+ * Sending queued push notifications right after a response (ADR 0016): "you moved up" shouldn't wait for
  * the next scheduled run, and shouldn't slow the organizer's tap either. Best effort: anything this misses
  * goes out on the next run of /api/push.
  */

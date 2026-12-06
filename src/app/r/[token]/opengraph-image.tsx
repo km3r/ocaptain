@@ -1,10 +1,11 @@
 /**
- * The card a chat app shows for a shared RSVP link (ideation review Q1): crew, game, when, and counts.
+ * The card a chat app shows for a shared RSVP link (ideation review Q1): the crew's look (ADR 0015), the game,
+ * when, and counts.
  * Never names (chat apps cache it). A dead link gets a neutral card.
  */
 import { ImageResponse } from "next/og";
 import { connection } from "next/server";
-import { ACCENT, INK, Mark } from "@/app/_ui/brand";
+import { ACCENT, CoverMark, INK } from "@/app/_ui/brand";
 import { execute, getRsvpLinkView } from "@/core/commands";
 import { DEAD_LINK_PREVIEW, linkPreview, type LinkPreview } from "@/lib/link-preview";
 import { clientIp, overLimit } from "@/lib/rate-limit";
@@ -41,9 +42,7 @@ export default async function Image({ params }: { params: Promise<{ token: strin
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-        <div style={{ display: "flex", borderRadius: 16, overflow: "hidden" }}>
-          <Mark size={64} />
-        </div>
+        <CoverMark emoji={card.emoji} color={card.color} size={72} radius={18} />
         <span style={{ fontSize: 34, fontWeight: 600, color: "#4A4F59" }}>{card.eyebrow}</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>

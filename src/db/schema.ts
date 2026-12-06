@@ -23,7 +23,7 @@ const createdAt = () =>
     .notNull()
     .$defaultFn(() => new Date());
 
-/** Push notifications players can opt in to (ADR 0015). */
+/** Push notifications players can opt in to (ADR 0016). */
 export const PUSH_KINDS = ["game_reminder", "moved_up", "rsvp_closing"] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
 
@@ -45,11 +45,15 @@ export const crews = sqliteTable("crews", {
    * hidden from it. Null = no link.
    */
   rsvpLinkToken: text("rsvp_link_token").unique(),
-  /** Push notification kinds the organizers turned off (ADR 0015). Empty = all on. */
+  /** Push notification kinds the organizers turned off (ADR 0016). Empty = all on. */
   pushOff: text("push_off", { mode: "json" })
     .$type<PushKind[]>()
     .notNull()
     .default(sql`'[]'`),
+  /** One emoji (ADR 0015). Null = the default volleyball. */
+  emoji: text("emoji"),
+  /** Decorative crew colour, one of CREW_COLORS (src/domain/look.ts). Null = the default. Never a status colour. */
+  color: text("color"),
   createdAt: createdAt(),
 });
 
@@ -483,6 +487,8 @@ export const series = sqliteTable(
     coedMinOnCourt: integer("coed_min_on_court"),
     /** House rule: lineups may use a single front-row-locked middle (typewriter). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
+    /** Cover emoji its events show unless they set their own (ADR 0015). Null = the crew emoji. */
+    coverEmoji: text("cover_emoji"),
     /** Nonce for the series' shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
     /** Its events stay off the crew's link (ADR 0014); their own links and player links still work. */
@@ -542,6 +548,8 @@ export const events = sqliteTable(
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     /** Single-middle house rule for a one-off event. Null = follow the series (off without one). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }),
+    /** Cover emoji (ADR 0015). Null = the series' cover, then the crew emoji. */
+    coverEmoji: text("cover_emoji"),
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
@@ -717,7 +725,7 @@ export const activity = sqliteTable(
   ],
 );
 
-// ── Web push (ADR 0015) ──
+// ── Web push (ADR 0016) ──
 
 /**
  * A browser that asked for notifications for one person: on their player link or at /me. The endpoint is
@@ -747,7 +755,7 @@ export const pushSubscriptions = sqliteTable(
 );
 
 /**
- * Notifications to send, and sent (ADR 0015). `dedupeKey` makes each one go out once
+ * Notifications to send, and sent (ADR 0016). `dedupeKey` makes each one go out once
  * ("game_reminder:<event>:<person>"). Queued by set_rsvps ("you moved up") and by the scheduled run.
  */
 export const pushDeliveries = sqliteTable(
