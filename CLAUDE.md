@@ -47,4 +47,4 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - No in-app chat or payment processing (see DESIGN §8) without the owner agreeing. ocaptain drafts messages; agents send them with their own connectors.
 - **Agent parity (DESIGN §11, ADR 0005)**: a feature isn't done until its command, UI and MCP tool all exist. Writes record `activity` and bump `version`. Consequential writes require a confirm token. Tool outputs follow the same privacy rules as the UI.
 - TypeScript is strict with `noUncheckedIndexedAccess`. Don't silence it with `!`. Handle the undefined.
-- UI follows the mockups canvas (link in DESIGN.md): touch targets ≥ 44px, status = text + colour, blue/orange not red/green.
+- UI follows the mockups canvas (link in DESIGN.md) and DESIGN §6.1: touch targets ≥ 44px, status = text + colour, blue/orange not red/green. The crew colour (`crew-band`, `crew-tile`) is decorative only: never on buttons, chips or status. Player-facing copy is warm and never guilt-trips (`src/app/_ui/voice.ts`).
