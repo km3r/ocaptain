@@ -6,6 +6,7 @@
  */
 import { answered } from "@/app/_ui/voice";
 import { APIError } from "better-auth/api";
+import { ZodError } from "zod";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -28,10 +29,12 @@ import {
   execute,
   finalizeCharge,
   inviteCoCaptain,
+  invitePlayer,
   issuePlayerLink,
   issueRsvpLink,
   removeCoCaptain,
   revokeCoCaptainInvite,
+  revokePlayerInvite,
   transferOwnership,
   unlinkAccount,
   markPaid,
@@ -50,14 +53,22 @@ import {
   suggestLineupCommand,
   upsertLineup,
   setSeriesRoster,
-  setMyCalendarFeed,
   setMyRsvp,
   undo,
   updateEvent,
   updatePerson,
 } from "@/core/commands";
+import {
+  answerPlayerInvite,
+  hideAccount,
+  hideInviter,
+  setAccountCalendarFeed,
+  unhideAccount,
+  updateProfile,
+  type InviteAnswer,
+} from "@/core/community";
 import { playerLinkSecret } from "@/core/player-links";
-import { PushError, removePushSubscription, savePushSubscription } from "@/core/push";
+import { PushError, removeAccountPushSubscription, saveAccountPushSubscription } from "@/core/push";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { isCrewColor, type CrewColor } from "@/domain/look";
@@ -396,6 +407,18 @@ export async function cancelEventAction(_prev: FormState, fd: FormData): Promise
 // ── People ───────────────────────────────────────────────────────────────
 
 const positionsOf = (fd: FormData) => all(fd, "positions") as Position[];
+
+/** People → Add → From your other crews: name and positions only (create_person copyFrom, ADR 0017). */
+export async function copyPersonAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(fd, createPerson, { copyFrom: str(fd, "copyFrom") ?? "" });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/** Person page: take the positions from their profile (an undoable update_person). */
+export async function takeProfilePositionsAction(fd: FormData): Promise<void> {
+  const r = await write(fd, updatePerson, { person: str(fd, "personId") ?? "", positions: positionsOf(fd) });
+  if (!r.ok) throw new Error(failMessage(r));
+}
 
 export async function createPersonAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, createPerson, {
@@ -827,6 +850,124 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
+/** Settings: whether this crew's games count for played-with suggestions (ADR 0017). */
+export async function updatePlayedWithAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(fd, updateCrew, { playedWithSuggestions: bool(fd, "playedWithSuggestions") });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+// ── Community (ADR 0017) ─────────────────────────────────────────────────
+
+/** Invite someone from suggestions to this crew, optionally for one game. */
+export async function invitePlayerAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const limited = await overLimit(["inviteUser", user.id]);
+  if (limited) return { error: limited };
+  const eventId = str(fd, "eventId");
+  const r = await write(fd, invitePlayer, { profileId: str(fd, "profileId") ?? "", ...(eventId ? { eventId } : {}) });
+  if (!r.ok) return { error: failMessage(r) };
+  return { ok: r.status === "done" ? `Invited. ${r.result.name} sees it at My games.` : undefined };
+}
+
+export async function revokePlayerInviteAction(fd: FormData): Promise<void> {
+  const r = await write(fd, revokePlayerInvite, { inviteId: str(fd, "inviteId") ?? "" });
+  if (!r.ok) throw new Error(failMessage(r));
+}
+
+/** An organizer: "Don't suggest us to each other" from a suggestion list. Account-level, silent. */
+export async function hideSuggestionAction(fd: FormData): Promise<void> {
+  const user = await requireUser();
+  if (await overLimit(["accountWrite", user.id])) return;
+  await hideAccount(db(), user.id, str(fd, "profileId") ?? "");
+  revalidatePath("/", "layout");
+}
+
+/** /me/profile. */
+export async function updateProfileAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const limited = await overLimit(["accountWrite", user.id]);
+  if (limited) return { error: limited };
+  try {
+    await updateProfile(db(), user.id, {
+      displayName: str(fd, "displayName") ?? "",
+      emoji: str(fd, "emoji") ?? null,
+      positions: positionsOf(fd),
+      paymentHandle: str(fd, "paymentHandle") ?? null,
+      showPaymentHandle: bool(fd, "showPaymentHandle"),
+      openToSub: bool(fd, "openToSub"),
+      subNote: str(fd, "subNote") ?? null,
+      findable: bool(fd, "findable") ? "played_with" : "off",
+      inviteNotices: bool(fd, "inviteNotices"),
+      expectedVersion: int(fd, "version"),
+    });
+  } catch (e) {
+    if (e instanceof AccountError) return { error: e.message };
+    if (e instanceof ZodError) return { error: e.issues[0]?.message ?? "Check the form." };
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Saved. Your crews see the change." };
+}
+
+export async function unhideAction(fd: FormData): Promise<void> {
+  const user = await requireUser();
+  await unhideAccount(db(), user.id, str(fd, "profileId") ?? "");
+  revalidatePath("/me/profile");
+}
+
+/** /me: answer a captain's invite. "hide" also says "Don't suggest us to each other". */
+export async function answerInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const limited = await overLimit(["accountWrite", user.id]);
+  if (limited) return { error: limited };
+  const op = str(fd, "answer") ?? "";
+  try {
+    if (op === "hide") {
+      await hideInviter(db(), user.id, str(fd, "inviteId") ?? "");
+      revalidatePath("/me");
+      return { ok: "Done. You won’t see each other in suggestions." };
+    }
+    if (op !== "join" && op !== "join_in" && op !== "not_now") return { error: "Pick Join or Not now." };
+    await answerPlayerInvite(db(), user.id, str(fd, "inviteId") ?? "", op as InviteAnswer);
+  } catch (e) {
+    if (e instanceof AccountError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  return { ok: op === "not_now" ? "Okay. Nothing more about it." : "You’re on the list. Welcome!" };
+}
+
+/** /me: notifications on this device for every crew this account plays in (ADR 0016 addendum). */
+export async function myAccountPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const limited = await overLimit(["accountWrite", user.id]);
+  if (limited) return { error: limited };
+  const endpoint = str(fd, "endpoint") ?? "";
+  if (str(fd, "op") === "off") {
+    await removeAccountPushSubscription(db(), user.id, endpoint);
+    return { ok: "Notifications off on this device." };
+  }
+  try {
+    await saveAccountPushSubscription(db(), user.id, {
+      endpoint,
+      p256dh: str(fd, "p256dh") ?? "",
+      auth: str(fd, "auth") ?? "",
+    });
+  } catch (e) {
+    if (e instanceof PushError) return { error: e.message };
+    throw e;
+  }
+  return { ok: "Notifications on." };
+}
+
+/** /me: make or reset the account's calendar link (every crew). */
+export async function myAccountCalendarAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const reset = bool(fd, "reset");
+  const url = await setAccountCalendarFeed(db(), user.id, reset);
+  return { secret: url, ...(reset ? { ok: "New link made. Subscribe with this one." } : {}) };
+}
+
 // ── Activity ─────────────────────────────────────────────────────────────
 
 export async function undoAction(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -953,39 +1094,6 @@ export async function myClaimAction(_prev: FormState, fd: FormData): Promise<For
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/me");
   return { ok: claimed ? "Thanks! Your organizer will check and mark it paid." : "Okay, taken back." };
-}
-
-/** /me: notifications on this device for one of this account's people (ADR 0016). */
-export async function myPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { player } = await requirePlayer(str(fd, "personId") ?? "");
-  const limited = await overLimit(["playerWrite", player.personId]);
-  if (limited) return { error: limited };
-  const endpoint = str(fd, "endpoint") ?? "";
-  if (str(fd, "op") === "off") {
-    await removePushSubscription(db(), player.personId, endpoint);
-    return { ok: "Notifications off on this device." };
-  }
-  try {
-    await savePushSubscription(
-      db(),
-      { crewId: player.crewId, personId: player.personId, via: "account" },
-      { endpoint, p256dh: str(fd, "p256dh") ?? "", auth: str(fd, "auth") ?? "" },
-    );
-  } catch (e) {
-    if (e instanceof PushError) return { error: e.message };
-    throw e;
-  }
-  return { ok: "Notifications on." };
-}
-
-/** /me: make or reset the read-only calendar link for one of this account's people. */
-export async function myCalendarAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { ctx } = await requirePlayer(str(fd, "personId") ?? "");
-  const reset = bool(fd, "reset");
-  const r = await execute(ctx, setMyCalendarFeed, { reset });
-  if (!r.ok) return { error: failMessage(r) };
-  if (r.status !== "done") return null;
-  return { secret: r.result.url, ...(reset ? { ok: "New link made. Subscribe with this one." } : {}) };
 }
 
 export async function unlinkMeAction(fd: FormData): Promise<void> {

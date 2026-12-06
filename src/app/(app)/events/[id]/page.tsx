@@ -9,6 +9,7 @@ import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import { STATUS_LABEL } from "@/app/_ui/status";
+import { PlayedWithList } from "@/app/_ui/Suggestions";
 import {
   btn,
   Card,
@@ -29,6 +30,8 @@ import {
   getEvent,
   getRsvpLink,
   listPeople,
+  suggestPeople,
+  type CommandContext,
   type CoverageView,
   type EventDetail,
 } from "@/core/commands";
@@ -117,6 +120,11 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
         </div>
 
         {e.coverage && <CoverageCard coverage={e.coverage} format={FORMATS[e.format].label} />}
+        {e.coverage?.short && e.status === "scheduled" && Date.parse(e.startsAt) > now.getTime() && (
+          <Suspense fallback={null}>
+            <SubsYouPlayedWith ctx={ctx} eventId={e.id} timeZone={crew.timezone} />
+          </Suspense>
+        )}
 
         <Card aria-labelledby="rsvps" className="flex flex-col gap-1 px-2 py-3">
           <div className="px-2">
@@ -329,6 +337,35 @@ function RsvpSummary({ e }: { e: EventDetail }) {
     e.counts.invited ? `${e.counts.invited} not answered` : null,
   ].filter(Boolean);
   return <p className="px-2 pb-1 text-sm text-ink-2">{parts.join(" · ")}</p>;
+}
+
+/**
+ * A short game: people happy to sub, from games the organizer played in their other crews, who'd fill what's
+ * missing (ADR 0017). "Ask to sub" is an invite for this game; they answer at their My games.
+ */
+async function SubsYouPlayedWith({
+  ctx,
+  eventId,
+  timeZone,
+}: {
+  ctx: CommandContext;
+  eventId: string;
+  timeZone: string;
+}) {
+  const s = await read(ctx, suggestPeople, { eventId });
+  if (!s.playedWith.length) return null;
+  const short = s.event?.short.length ? s.event.short.join(", ") : "players";
+  return (
+    <Card aria-labelledby="subs" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-0.5">
+        <SectionTitle id="subs">Subs you’ve played with</SectionTitle>
+        <p className="text-xs text-muted">
+          Only you see this. Happy to sub, and could play {short}. They answer at their My games.
+        </p>
+      </div>
+      <PlayedWithList people={s.playedWith} timeZone={timeZone} eventId={eventId} inviteLabel="Ask to sub" />
+    </Card>
+  );
 }
 
 function CoverageCard({ coverage, format }: { coverage: CoverageView; format: string }) {

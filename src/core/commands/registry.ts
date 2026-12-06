@@ -11,6 +11,7 @@ import {
   unlinkAccount,
 } from "./captains";
 import type { AnyCommand } from "./core";
+import { invitePlayer, revokePlayerInvite, suggestPeople } from "./community";
 import { getCrew, updateCrew } from "./crew";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
 import { draftChatUpdate, draftRecap, getAttention, listActivity } from "./feed";
@@ -72,6 +73,7 @@ const list = (): readonly AnyCommand[] => [
   getPlayerLink,
   getRsvpLink,
   getRsvpLinkView,
+  suggestPeople,
   // writes
   setRsvps,
   createEvent,
@@ -111,6 +113,8 @@ const list = (): readonly AnyCommand[] => [
   saveLineupTemplate,
   applyLineupTemplate,
   deleteLineupTemplate,
+  invitePlayer,
+  revokePlayerInvite,
   undo,
 ];
 

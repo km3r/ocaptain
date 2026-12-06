@@ -10,6 +10,7 @@ import { z } from "zod";
 import { crewLook, type CrewLook } from "@/domain/look";
 import type { Db } from "@/db/client";
 import * as s from "@/db/schema";
+import { applyProfileTo } from "./community";
 import { dropPushSubscriptions } from "./push";
 import type { Queryable } from "./commands/core";
 import { inviteHash, inviteStatus, isInviteToken, type InviteStatus } from "./invites";
@@ -330,6 +331,8 @@ export async function claimPlayerLink(
     if (other)
       throw new AccountError(`Your account is already ${other.name} in ${mine.crewName}. One person per account.`);
     await tx.update(s.people).set({ userId }).where(eq(s.people.id, p.id));
+    // Their profile's name and payment handle, where the crew allows (ADR 0017).
+    await applyProfileTo(tx, userId, p.id);
     await log(tx, {
       crewId: p.crewId,
       personId: p.id,

@@ -5,6 +5,7 @@ import { crewLook, type CrewColor } from "@/domain/look";
 import * as s from "@/db/schema";
 import { inviteStatus } from "../invites";
 import { pushConfig } from "../push";
+import { openPlayerInvites, type PlayerInviteView } from "./community";
 import { actorUserId, CommandError, defineRead, defineWrite, type RunContext } from "./core";
 import { crewColor, emoji, rsvpMode, storedEmoji } from "./schemas";
 
@@ -36,11 +37,15 @@ export interface CrewView {
    * crew allows (update_crew pushKinds), and how many people turned them on on at least one device.
    */
   push: { configured: boolean; kinds: Record<s.PushKind, boolean>; people: number };
+  /** The crew's past games count for "people you've played with" suggestions (ADR 0017). */
+  playedWithSuggestions: boolean;
+  /** Invites to people from outside the crew that are still waiting (invite_player). Names only. */
+  playerInvites: PlayerInviteView[];
 }
 
 async function crewView(ctx: RunContext): Promise<CrewView> {
   const admin = ctx.scopes.has("admin");
-  const [organizers, people, invites, pushPeople] = await Promise.all([
+  const [organizers, people, invites, pushPeople, accountPush, playerInvites] = await Promise.all([
     ctx.db
       .select({ id: s.user.id, name: s.user.name, email: s.user.email, role: s.crewMembers.role })
       .from(s.crewMembers)
@@ -63,6 +68,12 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
       .selectDistinct({ personId: s.pushSubscriptions.personId })
       .from(s.pushSubscriptions)
       .where(eq(s.pushSubscriptions.crewId, ctx.crewId)),
+    ctx.db
+      .selectDistinct({ personId: s.people.id })
+      .from(s.people)
+      .innerJoin(s.accountPushSubscriptions, eq(s.accountPushSubscriptions.userId, s.people.userId))
+      .where(and(eq(s.people.crewId, ctx.crewId), isNull(s.people.archivedAt))),
+    openPlayerInvites(ctx),
   ]);
   const me = actorUserId(ctx.actor);
   return {
@@ -108,8 +119,10 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
         s.PushKind,
         boolean
       >,
-      people: pushPeople.length,
+      people: new Set([...pushPeople, ...accountPush].map((p) => p.personId)).size,
     },
+    playedWithSuggestions: ctx.crew.playedWithSuggestions,
+    playerInvites,
   };
 }
 
@@ -117,7 +130,7 @@ export const getCrew = defineRead({
   name: "get_crew",
   title: "Get the crew",
   description:
-    "The crew's name, emoji and colour, time zone, currency, default RSVP mode (organizer, or players answering on their links), organizers with ids (emails and open co-captain invites with admin), who you are here (role, your person id) and how many people have player links or accounts.",
+    "The crew's name, emoji and colour, time zone, currency, default RSVP mode (organizer, or players answering on their links), organizers with ids (emails and open co-captain invites with admin), who you are here (role, your person id), how many people have player links or accounts, whether the crew's games count for played-with suggestions, and invites to people from outside the crew that are still waiting (playerInvites).",
   scope: "read",
   input: z.object({}),
   run: (ctx) => crewView(ctx),
@@ -130,6 +143,7 @@ type CrewPatch = {
   emoji?: string | null;
   color?: string | null;
   pushOff?: s.PushKind[];
+  playedWithSuggestions?: boolean;
 };
 
 const isTimeZone = (z: string) => {
@@ -169,6 +183,12 @@ export const updateCrew = defineWrite({
       .describe(
         "The push notifications players may get, if they turn them on on their own device: game_reminder (a day before, to people who are in), moved_up (when an organizer moves someone off the waitlist), rsvp_closing (2 hours before RSVPs close, to maybes and people who haven't answered). Kinds left out are off. ocaptain sends nothing else.",
       ),
+    playedWithSuggestions: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this crew's past games count for \"people you've played with\" suggestions in other crews (default on). Off: they stop counting at once, for everyone.",
+      ),
   }),
   async run(ctx, input) {
     const changes: CrewPatch = {};
@@ -181,6 +201,8 @@ export const updateCrew = defineWrite({
         changes.pushOff = off;
     }
     if (input.name !== undefined && input.name !== ctx.crew.name) changes.name = input.name;
+    if (input.playedWithSuggestions !== undefined && input.playedWithSuggestions !== ctx.crew.playedWithSuggestions)
+      changes.playedWithSuggestions = input.playedWithSuggestions;
     if (input.rsvpMode !== undefined && input.rsvpMode !== ctx.crew.rsvpMode) changes.rsvpMode = input.rsvpMode;
     if (input.timezone !== undefined && input.timezone !== ctx.crew.timezone) changes.timezone = input.timezone;
     const nextEmoji = storedEmoji(input.emoji);
@@ -195,6 +217,7 @@ export const updateCrew = defineWrite({
       ...(changes.pushOff ? { pushOff: ctx.crew.pushOff } : {}),
       ...("emoji" in changes ? { emoji: ctx.crew.emoji } : {}),
       ...("color" in changes ? { color: ctx.crew.color } : {}),
+      ...(changes.playedWithSuggestions !== undefined ? { playedWithSuggestions: ctx.crew.playedWithSuggestions } : {}),
     };
     await ctx.db.update(s.crews).set(changes).where(eq(s.crews.id, ctx.crewId));
     const what = [
@@ -207,6 +230,11 @@ export const updateCrew = defineWrite({
       changes.timezone ? `time zone ${changes.timezone} (event times now show in it)` : null,
       "emoji" in changes ? (changes.emoji ? `emoji ${changes.emoji}` : "default emoji") : null,
       changes.color ? `colour ${changes.color}` : null,
+      changes.playedWithSuggestions === undefined
+        ? null
+        : changes.playedWithSuggestions
+          ? "games count for played-with suggestions"
+          : "games don't count for played-with suggestions",
       changes.pushOff
         ? changes.pushOff.length === s.PUSH_KINDS.length
           ? "no push notifications"
@@ -228,6 +256,7 @@ export const updateCrew = defineWrite({
       emoji: z.string().nullable().optional(),
       color: z.string().nullable().optional(),
       pushOff: z.array(z.enum(s.PUSH_KINDS)).optional(),
+      playedWithSuggestions: z.boolean().optional(),
     });
     const { before, after } = z.object({ before: patch, after: patch }).parse(data);
     const moved =
@@ -236,7 +265,8 @@ export const updateCrew = defineWrite({
       (after.timezone !== undefined && after.timezone !== ctx.crew.timezone) ||
       (after.emoji !== undefined && after.emoji !== ctx.crew.emoji) ||
       (after.color !== undefined && after.color !== ctx.crew.color) ||
-      (after.pushOff !== undefined && JSON.stringify(after.pushOff) !== JSON.stringify(ctx.crew.pushOff));
+      (after.pushOff !== undefined && JSON.stringify(after.pushOff) !== JSON.stringify(ctx.crew.pushOff)) ||
+      (after.playedWithSuggestions !== undefined && after.playedWithSuggestions !== ctx.crew.playedWithSuggestions);
     if (moved) throw new CommandError("conflict", "Crew settings changed again since. Change them directly instead.");
     await ctx.db.update(s.crews).set(before).where(eq(s.crews.id, ctx.crewId));
     return { summary: "Restored the previous crew settings" };

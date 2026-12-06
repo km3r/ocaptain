@@ -1,11 +1,13 @@
 /** People: the crew's player pool (DESIGN §3). */
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import { formatCents } from "@/domain/money";
 import { formatWhen } from "@/domain/time";
+import type { Position } from "@/domain/formats";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
-import { CommandError, defineRead, defineWrite, requireScope, type RunContext } from "./core";
+import { profileCards } from "../community";
+import { actorUserId, CommandError, defineRead, defineWrite, requireScope, type RunContext } from "./core";
 import { moneyOwedBy } from "./money";
 import { personView, type PersonView } from "./views";
 import { bumpRowVersion, crewPeople, resolvePerson, type PersonRow } from "./resolve";
@@ -67,6 +69,11 @@ export interface PersonGame {
 }
 
 export type PersonDetail = PersonView & {
+  /**
+   * What the person says on their own profile (ADR 0017), when they're linked to an account that saved one:
+   * positions as a hint (update_person to use them) and "happy to sub". Null otherwise.
+   */
+  profile: { positions: Position[]; openToSub: boolean; subNote: string | null } | null;
   /** Up to 8 games from the last 60 days and the next 14, newest first. */
   recentGames: PersonGame[];
   /** Finalised shares they haven't paid, from get_money_summary. */
@@ -83,7 +90,7 @@ export const getPerson = defineRead({
   name: "get_person",
   title: "Get a person",
   description:
-    "One person by id or name, with ranked positions, their recent and upcoming games (what they answered) and what they owe. Contact details only with the admin scope.",
+    'One person by id or name, with ranked positions, their recent and upcoming games (what they answered) and what they owe. `profile` is what they say on their own ocaptain profile (positions as a hint, "happy to sub"), if they have an account. Contact details only with the admin scope.',
   scope: "read",
   input: z.object({ person: personRef }),
   async run(ctx, input): Promise<PersonDetail> {
@@ -111,8 +118,10 @@ export const getPerson = defineRead({
       upcoming: e.startsAt.getTime() > ctx.now.getTime(),
     }));
     const mine = (await moneyOwedBy(ctx)).get(p.id);
+    const card = p.userId ? (await profileCards(ctx.db, [p.userId])).get(p.userId) : undefined;
     return {
       ...personView(p, ctx),
+      profile: card?.saved ? { positions: card.positions, openToSub: card.openToSub, subNote: card.subNote } : null,
       recentGames,
       owes: mine ?? { totalCents: 0, total: formatCents(0, ctx.crew.currency), charges: [] },
     };
@@ -123,13 +132,24 @@ export const createPerson = defineWrite({
   name: "create_person",
   title: "Add a person",
   description:
-    "Add a player to the crew. Contact fields and lineupCategory need the admin scope. Fails if an active person already has this exact name.",
+    "Add a player to the crew. Contact fields and lineupCategory need the admin scope. Fails if an active person already has this exact name. copyFrom (a personId from suggest_people fromYourCrews, needs the community scope) copies the name and positions of someone in another crew you organize; nothing else comes across, and they aren't linked to an account (invite_player reaches their account instead).",
   scope: "schedule",
   idempotent: false,
   destructive: false,
-  input: z.object({ name: z.string().trim().min(1).max(80), ...personFields }),
-  async run(ctx, input) {
-    guardAdminFields(ctx, input);
+  input: z.object({
+    name: z.string().trim().min(1).max(80).optional().describe("Required unless copyFrom"),
+    ...personFields,
+    copyFrom: z
+      .string()
+      .optional()
+      .describe("A person in another crew you organize: copy their name and positions (ADR 0017)"),
+  }),
+  async run(ctx, { copyFrom, ...fields }) {
+    guardAdminFields(ctx, fields);
+    const source = copyFrom ? await copySource(ctx, copyFrom) : null;
+    const name = fields.name ?? source?.name;
+    if (!name) throw new CommandError("invalid_input", "Give the person a name.");
+    const input = { ...fields, name, positions: fields.positions ?? source?.positions ?? [] };
     const existing = (await crewPeople(ctx.db, ctx.crewId)).find(
       (p) => !p.archivedAt && p.name.toLocaleLowerCase() === input.name.toLocaleLowerCase(),
     );
@@ -142,10 +162,14 @@ export const createPerson = defineWrite({
       );
     const [p] = await ctx.db
       .insert(s.people)
-      .values({ ...input, positions: input.positions ?? [], crewId: ctx.crewId })
+      .values({ ...input, crewId: ctx.crewId })
       .returning();
     if (!p) throw new Error("insert returned no row");
-    return { result: personView(p, ctx), summary: `Added ${p.name}`, undo: { personId: p.id } };
+    return {
+      result: personView(p, ctx),
+      summary: source ? `Added ${p.name} (from ${source.crewName})` : `Added ${p.name}`,
+      undo: { personId: p.id },
+    };
   },
   async undo(ctx, data) {
     const { personId } = z.object({ personId: z.string() }).parse(data);
@@ -154,6 +178,27 @@ export const createPerson = defineWrite({
     return { summary: `Archived ${p.name}` };
   },
 });
+
+/** create_person copyFrom: an active person in another crew the acting organizer runs. Name and positions only. */
+async function copySource(ctx: RunContext, personId: string) {
+  requireScope(ctx, "community", "Copying someone from another crew");
+  const me = actorUserId(ctx.actor);
+  if (!me) throw new CommandError("forbidden", "Copying from another crew is for organizers.");
+  const [row] = await ctx.db
+    .select({ name: s.people.name, positions: s.people.positions, crewName: s.crews.name, crewId: s.people.crewId })
+    .from(s.people)
+    .innerJoin(s.crews, eq(s.crews.id, s.people.crewId))
+    .innerJoin(s.crewMembers, and(eq(s.crewMembers.crewId, s.people.crewId), eq(s.crewMembers.userId, me)))
+    .where(and(eq(s.people.id, personId), isNull(s.people.archivedAt)));
+  if (!row || row.crewId === ctx.crewId)
+    throw new CommandError(
+      "not_found",
+      "That person isn't in another crew you organize.",
+      undefined,
+      "Use suggest_people (fromYourCrews).",
+    );
+  return row;
+}
 
 type Updatable = "name" | "nickname" | "positions" | (typeof ADMIN_FIELDS)[number];
 type PersonPatch = Partial<Pick<PersonRow, Updatable>>;

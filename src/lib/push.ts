@@ -5,7 +5,7 @@
  */
 import "server-only";
 import { after } from "next/server";
-import { deliverPending, pushConfig } from "@/core/push";
+import { deliverInviteNotices, deliverPending, pushConfig } from "@/core/push";
 import { db } from "@/db/client";
 
 /** After this response, send what's queued for this crew (no-op when push isn't configured). */
@@ -15,6 +15,7 @@ export function flushPushSoon(crewId: string) {
   after(async () => {
     try {
       await deliverPending(db(), keys, new Date(), { crewId });
+      await deliverInviteNotices(db(), keys, new Date(), { crewId });
     } catch (e) {
       console.error("[push]", e);
     }

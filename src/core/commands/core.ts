@@ -14,7 +14,8 @@ import type { z } from "zod";
 import type { Db } from "@/db/client";
 import type * as s from "@/db/schema";
 
-export const SCOPES = ["read", "rsvp", "lineup", "schedule", "money", "admin"] as const;
+/** `community` (ADR 0017): reach beyond this crew, to people the organizer played with and their other crews. */
+export const SCOPES = ["read", "rsvp", "lineup", "schedule", "money", "admin", "community"] as const;
 export type Scope = (typeof SCOPES)[number];
 /** What an organizer gets in the UI. */
 export const ALL_SCOPES: ReadonlySet<Scope> = new Set(SCOPES);
