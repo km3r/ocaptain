@@ -28,7 +28,8 @@ export function newLinkNonce(): string {
  * What a token is for. Each purpose signs differently, so a calendar feed
  * token (read-only) can never be used as a player link (which can RSVP).
  */
-type Purpose = "player-link" | "calendar-feed" | "event-rsvp" | "series-rsvp" | "crew-rsvp" | "rsvp-picks";
+type Purpose =
+  "player-link" | "calendar-feed" | "account-calendar" | "event-rsvp" | "series-rsvp" | "crew-rsvp" | "rsvp-picks";
 
 function signature(secret: string, nonce: string, purpose: Purpose): Buffer {
   return createHmac("sha256", secret).update(`ocaptain/${purpose}/v1:${nonce}`).digest().subarray(0, SIG_BYTES);
@@ -117,6 +118,27 @@ export async function resolveCalendarFeed(
     .from(s.people)
     .where(and(eq(s.people.calendarToken, nonce), isNull(s.people.archivedAt)));
   return p ?? null;
+}
+
+// One feed for an account (ADR 0017, Part B): every crew it plays in, crews joined later too.
+// `profiles.calendar_token` holds the nonce; its own signature, so it can't pass as a person's feed.
+
+export const accountCalendarToken = (secret: string, nonce: string) => sign(secret, nonce, "account-calendar");
+
+export function accountCalendarUrl(secret: string, nonce: string): string {
+  const origin = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
+  return `${origin}${calendarFeedPath(accountCalendarToken(secret, nonce))}`;
+}
+
+/** The account a feed belongs to, or null (bad signature or reset). */
+export async function resolveAccountCalendarFeed(db: Queryable, secret: string, token: string): Promise<string | null> {
+  const nonce = verify(secret, token, "account-calendar");
+  if (!nonce) return null;
+  const [row] = await db
+    .select({ userId: s.profiles.userId })
+    .from(s.profiles)
+    .where(eq(s.profiles.calendarToken, nonce));
+  return row?.userId ?? null;
 }
 
 // ── Shared RSVP links (ADR 0013, 0014) ───────────────────────────────────

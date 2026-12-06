@@ -41,10 +41,13 @@ export function PushToggle({
   kinds,
   action,
   hidden,
+  who = "Your crew sends",
 }: {
   vapidPublicKey: string;
   /** What the crew sends, in words. */
   kinds: string[];
+  /** Whose notifications: "Your crew sends", or "Your crews send" on My games. */
+  who?: string;
   action: Action;
   hidden: Record<string, string>;
 }) {
@@ -119,7 +122,7 @@ export function PushToggle({
         Notifications
       </h2>
       <p className="text-sm text-ink-2">
-        Optional, on this device only. Your crew sends: {kinds.join("; ")}. Nothing else, and never to anyone else.
+        Optional, on this device only. {who}: {kinds.join("; ")}. Nothing else, and never to anyone else.
       </p>
       {!can ? (
         <p className="text-sm text-ink-2">

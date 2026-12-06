@@ -5,7 +5,9 @@ import {
   changePasswordAction,
   createVenueAction,
   signOutAction,
+  revokePlayerInviteAction,
   updateCrewAction,
+  updatePlayedWithAction,
   updatePushKindsAction,
   updateVenueAction,
 } from "@/app/actions";
@@ -138,6 +140,46 @@ async function SettingsContent() {
             ))}
             <SubmitButton className={btn.secondary}>Save notifications</SubmitButton>
           </ActionForm>
+        </Card>
+
+        <Card aria-labelledby="played-with" className="flex flex-col gap-3 text-sm">
+          <SectionTitle id="played-with">People you’ve played with</SectionTitle>
+          <p className="text-ink-2">
+            Players with an account who played a game here can show up as suggestions for each other’s captains in their
+            other crews, if they let themselves be found. Turn this off for a private crew: its games stop counting at
+            once.
+          </p>
+          <ActionForm action={updatePlayedWithAction}>
+            <label className="flex min-h-11 items-start gap-2">
+              <input
+                type="checkbox"
+                name="playedWithSuggestions"
+                defaultChecked={info.playedWithSuggestions}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+              />
+              Let our games count for played-with suggestions
+            </label>
+            <SubmitButton className={btn.secondary}>Save</SubmitButton>
+          </ActionForm>
+          {info.playerInvites.length > 0 && (
+            <div className="flex flex-col border-t border-line pt-2">
+              <span className="font-semibold">Invites waiting</span>
+              <ul className="flex flex-col">
+                {info.playerInvites.map((i) => (
+                  <li key={i.inviteId} className="flex min-h-11 items-center justify-between gap-2">
+                    <span>
+                      {i.name}
+                      {i.event ? <span className="text-ink-2"> · {i.event.title}</span> : null}
+                    </span>
+                    <form action={revokePlayerInviteAction}>
+                      <input type="hidden" name="inviteId" value={i.inviteId} />
+                      <button className={btn.quiet}>Take back</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
 
         <Captains info={info} />

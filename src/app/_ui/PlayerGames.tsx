@@ -41,13 +41,15 @@ export function PlayerGames({
   );
 }
 
-function MoneyLine({ l, claim }: { l: PlayerMoneyLine; claim: RsvpBinding }) {
+/** What they owe or will owe. `crew` names the crew on a timeline of several (/me). */
+export function MoneyLine({ l, claim, crew }: { l: PlayerMoneyLine; claim: RsvpBinding; crew?: string }) {
   return (
     <section
       aria-label={l.kind === "owed" ? "You owe" : "Estimated cost"}
       className="flex items-center gap-3 rounded-2xl border border-warn-line bg-warn-tint px-4 py-3.5"
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {crew && <span className="text-[13px] font-semibold text-warn-deep">{crew}</span>}
         <h2 className="text-[13px] font-bold tracking-wide text-warn-ink uppercase">
           {l.kind === "owed" ? `You owe ${l.amount}` : l.amount}
         </h2>
@@ -92,11 +94,17 @@ export function EventCard({
   rsvp,
   icsHref,
   bare = false,
+  crew,
+  alsoThen = [],
 }: {
   e: PlayerEvent;
   rsvp: RsvpBinding | null;
   icsHref: IcsHref;
   bare?: boolean;
+  /** Which crew it's in, on a timeline of several (/me). */
+  crew?: string;
+  /** Other games they're going to at the same time (ADR 0017, Part B): information, never a warning. */
+  alsoThen?: string[];
 }) {
   const counts = [
     e.capacity ? null : `${e.counts.in} in`,
@@ -111,6 +119,7 @@ export function EventCard({
         e.cancelled && "opacity-80",
       )}
     >
+      {crew && <span className="-mb-1 text-[13px] font-semibold text-ink-2">{crew}</span>}
       {!bare && (
         <div className="flex gap-3">
           <EmojiTile emoji={e.cover} />
@@ -128,6 +137,11 @@ export function EventCard({
         </div>
       )}
       {bare && e.cancelled && <p className="font-display text-lg font-bold text-warn-ink">Cancelled</p>}
+      {alsoThen.map((line) => (
+        <p key={line} className="text-[13px] text-ink-2">
+          {line}
+        </p>
+      ))}
 
       {/* What the court still needs (Q6); how full it is shows in the spots meter below. */}
       {!e.cancelled && e.needs.length > 0 && (

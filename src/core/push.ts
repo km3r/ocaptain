@@ -86,6 +86,96 @@ export async function dropPushSubscriptions(db: Queryable, personId: string, via
     .where(and(eq(s.pushSubscriptions.personId, personId), eq(s.pushSubscriptions.via, via)));
 }
 
+/**
+ * Turn on notifications for this browser for a whole account, at /me (ADR 0016 addendum, ADR 0017 Part B):
+ * every crew it plays in, crews joined later too. Replaces this browser's per-person /me rows.
+ */
+export async function saveAccountPushSubscription(db: Queryable, userId: string, sub: PushSubscriptionKeys) {
+  if (!isPushEndpoint(sub.endpoint)) throw new PushError("This browser's push service isn't one we know.");
+  if (!validKeys(sub)) throw new PushError("That subscription doesn't look right. Try again.");
+  await db
+    .insert(s.accountPushSubscriptions)
+    .values({ userId, endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth })
+    .onConflictDoUpdate({
+      target: s.accountPushSubscriptions.endpoint,
+      set: { userId, p256dh: sub.p256dh, auth: sub.auth, createdAt: new Date() },
+    });
+  await db
+    .delete(s.pushSubscriptions)
+    .where(and(eq(s.pushSubscriptions.endpoint, sub.endpoint), eq(s.pushSubscriptions.via, "account")));
+  const mine = await db
+    .select({ id: s.accountPushSubscriptions.id })
+    .from(s.accountPushSubscriptions)
+    .where(eq(s.accountPushSubscriptions.userId, userId))
+    .orderBy(asc(s.accountPushSubscriptions.createdAt));
+  const extra = mine.slice(0, Math.max(0, mine.length - MAX_DEVICES)).map((r) => r.id);
+  if (extra.length) await db.delete(s.accountPushSubscriptions).where(inArray(s.accountPushSubscriptions.id, extra));
+}
+
+/** Turn off this browser for the account, and any older per-person /me rows of its people. */
+export async function removeAccountPushSubscription(db: Queryable, userId: string, endpoint: string) {
+  await db
+    .delete(s.accountPushSubscriptions)
+    .where(and(eq(s.accountPushSubscriptions.userId, userId), eq(s.accountPushSubscriptions.endpoint, endpoint)));
+  const mine = await db.select({ id: s.people.id }).from(s.people).where(eq(s.people.userId, userId));
+  if (mine.length)
+    await db.delete(s.pushSubscriptions).where(
+      and(
+        eq(s.pushSubscriptions.endpoint, endpoint),
+        eq(s.pushSubscriptions.via, "account"),
+        inArray(
+          s.pushSubscriptions.personId,
+          mine.map((p) => p.id),
+        ),
+      ),
+    );
+}
+
+/** A device a notification for a person can go to: theirs (a link or /me), or their account's. */
+interface Device {
+  id: string;
+  table: "person" | "account";
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  via: "link" | "account";
+}
+
+/** Each person's devices: their own rows, plus their account's (if linked and active). One per endpoint. */
+async function devicesOf(db: Queryable, personIds: readonly string[]): Promise<Map<string, Device[]>> {
+  const out = new Map<string, Device[]>();
+  if (!personIds.length) return out;
+  const ids = [...new Set(personIds)];
+  const [own, linked] = await Promise.all([
+    db.select().from(s.pushSubscriptions).where(inArray(s.pushSubscriptions.personId, ids)),
+    db
+      .select({ personId: s.people.id, d: s.accountPushSubscriptions })
+      .from(s.people)
+      .innerJoin(s.accountPushSubscriptions, eq(s.accountPushSubscriptions.userId, s.people.userId))
+      .where(and(inArray(s.people.id, ids), isNull(s.people.archivedAt))),
+  ]);
+  const add = (personId: string, d: Device) => {
+    const list = out.get(personId) ?? [];
+    if (!list.some((x) => x.endpoint === d.endpoint)) out.set(personId, [...list, d]);
+  };
+  for (const r of own)
+    add(r.personId, { id: r.id, table: "person", endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth, via: r.via });
+  for (const { personId, d } of linked)
+    add(personId, { id: d.id, table: "account", endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, via: "account" });
+  return out;
+}
+
+async function forgetDevice(db: Queryable, d: Pick<Device, "id" | "table">) {
+  if (d.table === "account") await db.delete(s.accountPushSubscriptions).where(eq(s.accountPushSubscriptions.id, d.id));
+  else await db.delete(s.pushSubscriptions).where(eq(s.pushSubscriptions.id, d.id));
+}
+
+async function markSent(db: Queryable, d: Pick<Device, "id" | "table">, now: Date) {
+  if (d.table === "account")
+    await db.update(s.accountPushSubscriptions).set({ lastSentAt: now }).where(eq(s.accountPushSubscriptions.id, d.id));
+  else await db.update(s.pushSubscriptions).set({ lastSentAt: now }).where(eq(s.pushSubscriptions.id, d.id));
+}
+
 const kindOn = (crew: Pick<Crew, "pushOff">, kind: s.PushKind) => !crew.pushOff.includes(kind);
 
 /** Queue a notification, once per dedupe key, for someone with at least one device. */
@@ -102,12 +192,7 @@ async function queue(
   },
   now: Date,
 ): Promise<boolean> {
-  const [device] = await db
-    .select({ id: s.pushSubscriptions.id })
-    .from(s.pushSubscriptions)
-    .where(eq(s.pushSubscriptions.personId, d.personId))
-    .limit(1);
-  if (!device) return false;
+  if (!(await devicesOf(db, [d.personId])).get(d.personId)?.length) return false;
   const r = await db
     .insert(s.pushDeliveries)
     .values({
@@ -186,25 +271,15 @@ export async function planScheduled(db: Queryable, now: Date): Promise<number> {
   ]);
   const candidates = [...new Set([...rsvps.map((r) => r.personId), ...roster.map((r) => r.personId)])];
   if (!candidates.length) return 0;
-  const subs = await db
-    .selectDistinct({ personId: s.pushSubscriptions.personId })
-    .from(s.pushSubscriptions)
-    .where(inArray(s.pushSubscriptions.personId, candidates));
+  const devices = await devicesOf(db, candidates);
+  const subs = [...devices.keys()];
   if (!subs.length) return 0;
   const active = new Set(
     (
       await db
         .select({ id: s.people.id })
         .from(s.people)
-        .where(
-          and(
-            inArray(
-              s.people.id,
-              subs.map((x) => x.personId),
-            ),
-            isNull(s.people.archivedAt),
-          ),
-        )
+        .where(and(inArray(s.people.id, subs), isNull(s.people.archivedAt)))
     ).map((p) => p.id),
   );
   const crews = new Map(crewRows.map((c) => [c.id, c]));
@@ -339,8 +414,8 @@ export async function deliverPending(
   if (!pending.length) return report;
   const personIds = [...new Set(pending.map((d) => d.personId))];
   const eventIds = [...new Set(pending.flatMap((d) => (d.eventId ? [d.eventId] : [])))];
-  const [subs, people, events] = await Promise.all([
-    db.select().from(s.pushSubscriptions).where(inArray(s.pushSubscriptions.personId, personIds)),
+  const [devices, people, events] = await Promise.all([
+    devicesOf(db, personIds),
     db.select().from(s.people).where(inArray(s.people.id, personIds)),
     eventIds.length ? db.select().from(s.events).where(inArray(s.events.id, eventIds)) : [],
   ]);
@@ -363,11 +438,11 @@ export async function deliverPending(
     if (!claimed) continue;
     const person = personById.get(d.personId);
     let delivered = false;
-    for (const sub of subs.filter((x) => x.personId === d.personId)) {
+    for (const sub of devices.get(d.personId) ?? []) {
       if (person?.archivedAt) continue;
       // Tapping opens their player link, or My games. A link turned off means that device is done.
       if (sub.via === "link" && !person?.playerToken) {
-        await db.delete(s.pushSubscriptions).where(eq(s.pushSubscriptions.id, sub.id));
+        await forgetDevice(db, sub);
         continue;
       }
       const url =
@@ -386,10 +461,10 @@ export async function deliverPending(
       if (outcome === "sent") {
         delivered = true;
         report.sent++;
-        await db.update(s.pushSubscriptions).set({ lastSentAt: now }).where(eq(s.pushSubscriptions.id, sub.id));
+        await markSent(db, sub, now);
       } else if (outcome === "gone") {
         report.gone++;
-        await db.delete(s.pushSubscriptions).where(eq(s.pushSubscriptions.id, sub.id));
+        await forgetDevice(db, sub);
       } else report.failed++;
     }
     // Sent, or released for the next run to retry.
@@ -401,10 +476,97 @@ export async function deliverPending(
   return report;
 }
 
+/**
+ * Invites from captains (ADR 0017), to invitees who turned invite notices on, on their account's devices.
+ * The invite row is the queue: `notifiedAt` is set once it went out (or there was nowhere to send it).
+ * Invites older than a day aren't announced late. Optionally one crew's, right after invite_player.
+ */
+export async function deliverInviteNotices(
+  db: Queryable,
+  keys: VapidKeys,
+  now: Date,
+  { crewId, fetchImpl }: { crewId?: string; fetchImpl?: typeof fetch } = {},
+): Promise<Omit<DeliveryReport, "queued">> {
+  const report = { sent: 0, failed: 0, gone: 0, dropped: 0 };
+  const pending = await db
+    .select({ i: s.crewPlayerInvites, crew: s.crews.name, by: s.user.name, by2: s.profiles.displayName })
+    .from(s.crewPlayerInvites)
+    .innerJoin(s.crews, eq(s.crews.id, s.crewPlayerInvites.crewId))
+    .leftJoin(s.user, eq(s.user.id, s.crewPlayerInvites.invitedBy))
+    .leftJoin(s.profiles, eq(s.profiles.userId, s.crewPlayerInvites.invitedBy))
+    .where(
+      and(
+        isNull(s.crewPlayerInvites.notifiedAt),
+        isNull(s.crewPlayerInvites.answeredAt),
+        isNull(s.crewPlayerInvites.revokedAt),
+        gt(s.crewPlayerInvites.expiresAt, now),
+        gt(s.crewPlayerInvites.createdAt, new Date(now.getTime() - STALE_MS)),
+        ...(crewId ? [eq(s.crewPlayerInvites.crewId, crewId)] : []),
+      ),
+    )
+    .limit(100);
+  for (const { i, crew, by, by2 } of pending) {
+    // Claim it first, so two runs don't both announce it.
+    const [claimed] = await db
+      .update(s.crewPlayerInvites)
+      .set({ notifiedAt: now })
+      .where(and(eq(s.crewPlayerInvites.id, i.id), isNull(s.crewPlayerInvites.notifiedAt)))
+      .returning({ id: s.crewPlayerInvites.id });
+    if (!claimed) continue;
+    const [wants] = await db
+      .select({ on: s.profiles.inviteNotices })
+      .from(s.profiles)
+      .where(eq(s.profiles.userId, i.userId));
+    if (!wants?.on) continue;
+    const devices = await db
+      .select()
+      .from(s.accountPushSubscriptions)
+      .where(eq(s.accountPushSubscriptions.userId, i.userId));
+    let sent = false;
+    let failed = false;
+    for (const sub of devices) {
+      const outcome = await sendPush(
+        sub,
+        {
+          title: `${by2 ?? by ?? "A captain"} invited you to ${crew}`,
+          body: "Join or not, at My games.",
+          url: "/me",
+          tag: `invite:${i.id}`,
+        },
+        keys,
+        { topic: `invite${i.id}`.slice(0, 32), ...(fetchImpl ? { fetchImpl } : {}) },
+      );
+      if (outcome === "sent") {
+        sent = true;
+        report.sent++;
+        await markSent(db, { id: sub.id, table: "account" }, now);
+      } else if (outcome === "gone") {
+        report.gone++;
+        await forgetDevice(db, { id: sub.id, table: "account" });
+      } else {
+        failed = true;
+        report.failed++;
+      }
+    }
+    // Nothing got through but a device is still there: release it for the next run (until it's a day old).
+    if (failed && !sent)
+      await db.update(s.crewPlayerInvites).set({ notifiedAt: null }).where(eq(s.crewPlayerInvites.id, i.id));
+  }
+  return report;
+}
+
 /** /api/push: plan, then send. */
 export async function runPush(db: Queryable, keys: VapidKeys, now = new Date()): Promise<DeliveryReport> {
   const queued = await planScheduled(db, now);
-  return { queued, ...(await deliverPending(db, keys, now)) };
+  const games = await deliverPending(db, keys, now);
+  const invites = await deliverInviteNotices(db, keys, now);
+  return {
+    queued,
+    sent: games.sent + invites.sent,
+    failed: games.failed + invites.failed,
+    gone: games.gone + invites.gone,
+    dropped: games.dropped + invites.dropped,
+  };
 }
 
 /** Sent notifications are kept a week (dedupe), then pruned with the daily housekeeping. */

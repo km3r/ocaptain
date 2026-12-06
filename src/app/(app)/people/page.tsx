@@ -7,7 +7,8 @@ import { Dismissible } from "@/app/_ui/Dismissible";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
 import { btn, Card, Empty, Field, inputClass, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
-import { getMoneySummary, listPeople, type PersonView } from "@/core/commands";
+import { getMoneySummary, listPeople, suggestPeople, type PersonView } from "@/core/commands";
+import { FromYourCrewsList, PlayedWithList } from "@/app/_ui/Suggestions";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 import { PeopleList } from "./PeopleList";
@@ -77,6 +78,10 @@ async function PeopleContent() {
           </ActionForm>
         </Card>
 
+        <Suspense fallback={null}>
+          <Suggested session={session} />
+        </Suspense>
+
         {archived.length > 0 && (
           <details className="px-1 text-sm">
             <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-2">
@@ -98,6 +103,42 @@ async function PeopleContent() {
         )}
       </div>
     </CrewScope>
+  );
+}
+
+/**
+ * People the captain has played with in their other crews, and people from crews they also run (ADR 0017).
+ * Only shows what there is: nothing for a captain of one crew who hasn't played elsewhere.
+ */
+async function Suggested({ session }: { session: Awaited<ReturnType<typeof requireCrew>> }) {
+  const s = await read(session.ctx, suggestPeople, {});
+  const tz = session.crew.timezone;
+  return (
+    <>
+      {s.playedWith.length > 0 && (
+        <Card aria-labelledby="played-with" className="flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <SectionTitle id="played-with">People you’ve played with</SectionTitle>
+            <p className="text-xs text-muted">
+              Only you see this: people from games you were in, in your other crews, who let themselves be found.
+            </p>
+          </div>
+          <PlayedWithList people={s.playedWith} timeZone={tz} inviteLabel="Invite" />
+          <p className="text-xs text-muted">
+            An invite shows at their My games. If they join, they’re added here, linked to their account.
+          </p>
+        </Card>
+      )}
+      {s.fromYourCrews.length > 0 && (
+        <Card aria-labelledby="your-crews" className="flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <SectionTitle id="your-crews">From your other crews</SectionTitle>
+            <p className="text-xs text-muted">Add copies the name and positions only.</p>
+          </div>
+          <FromYourCrewsList people={s.fromYourCrews} timeZone={tz} />
+        </Card>
+      )}
+    </>
   );
 }
 

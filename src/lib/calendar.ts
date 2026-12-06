@@ -4,7 +4,9 @@
  * Plus one game at a time ("Add to calendar" on a card, ideation review Q4).
  */
 import "server-only";
-import { execute, getPlayerView, type CommandContext, type PlayerEvent } from "@/core/commands";
+import { listMyPlayers } from "@/core/account";
+import { execute, getPlayerView, PLAYER_SCOPES, type CommandContext, type PlayerEvent } from "@/core/commands";
+import type { Db } from "@/db/client";
 import { buildIcs, googleCalendarUrl, type IcsEvent } from "@/domain/ics";
 
 /** One game as a calendar entry: title, time, place and the chat link. Never names or notes. */
@@ -41,6 +43,32 @@ export async function playerCalendar(ctx: CommandContext): Promise<Response> {
     buildIcs(`${v.crewName} · ${v.person.greeting}`, v.events.map(calendarEntry), new Date()),
     "games.ics",
   );
+}
+
+/**
+ * The account's feed (ADR 0017, Part B): every crew it plays in, the next 60 days, each crew's games as that
+ * crew's player view shows them. Crews joined later show up on their own.
+ */
+export async function accountCalendar(db: Db, userId: string): Promise<Response> {
+  const players = await listMyPlayers(db, userId);
+  const views = await Promise.all(
+    players.map((p) =>
+      execute(
+        {
+          db,
+          crewId: p.crewId,
+          actor: { kind: "player", personId: p.personId },
+          // Reading only, like a person's feed.
+          scopes: new Set([...PLAYER_SCOPES].filter((x) => x === "read")),
+        },
+        getPlayerView,
+        { days: 60 },
+      ),
+    ),
+  );
+  const events = views.flatMap((r) => (r.ok && r.status === "done" ? r.result.events : []));
+  events.sort((a, z) => a.startsAt.localeCompare(z.startsAt));
+  return icsResponse(buildIcs("ocaptain · My games", events.map(calendarEntry), new Date()), "games.ics");
 }
 
 /** One game as a downloadable .ics, from whatever view the caller may see (a player link, a shared link, /me). */

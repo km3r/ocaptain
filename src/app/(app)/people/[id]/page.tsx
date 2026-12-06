@@ -6,6 +6,7 @@ import {
   archivePersonAction,
   issuePlayerLinkAction,
   revokePlayerLinkAction,
+  takeProfilePositionsAction,
   unlinkAccountAction,
   updatePersonAction,
 } from "@/app/actions";
@@ -52,6 +53,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
       />
       <div className="flex flex-col gap-4 px-4">
         <HistoryCard p={p} />
+        {p.profile && <ProfileHint p={p} profile={p.profile} />}
         <Card className="flex flex-col gap-3">
           <ActionForm action={updatePersonAction} draft={`person:${p.id}`}>
             <input type="hidden" name="personId" value={p.id} />
@@ -212,6 +214,39 @@ async function AccountCard({ p, ctx }: { p: PersonView; ctx: CommandContext }) {
             </ActionForm>
           )}
         </>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * What they say on their own profile (ADR 0017): "happy to sub", and positions as a suggestion the captain
+ * may take (an undoable edit). The crew's ranking stays theirs until then.
+ */
+function ProfileHint({ p, profile }: { p: PersonDetail; profile: NonNullable<PersonDetail["profile"]> }) {
+  const differs = profile.positions.length > 0 && profile.positions.join() !== p.positions.join();
+  if (!differs && !profile.openToSub) return null;
+  return (
+    <Card aria-labelledby="profile" className="flex flex-col gap-2 text-sm">
+      <SectionTitle id="profile">{p.name}’s profile</SectionTitle>
+      {profile.openToSub && (
+        <p>
+          <strong>Happy to sub</strong>
+          {profile.subNote ? `: “${profile.subNote}”` : ""}
+        </p>
+      )}
+      {differs && (
+        <form action={takeProfilePositionsAction} className="flex flex-wrap items-center justify-between gap-2">
+          <input type="hidden" name="personId" value={p.id} />
+          {profile.positions.map((x) => (
+            <input key={x} type="hidden" name="positions" value={x} />
+          ))}
+          <span className="text-ink-2">
+            Says they play <strong className="text-ink">{profile.positions.join(", ")}</strong>
+            {p.positions.length ? ` (you have ${p.positions.join(", ")})` : ""}
+          </span>
+          <button className={btn.secondary}>Use these</button>
+        </form>
       )}
     </Card>
   );

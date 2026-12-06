@@ -42,3 +42,8 @@ Constraints: no SMS or email (cost, carrier rules, and a phone number or email a
 - No waitlist auto-promote (M6 was not built), so `moved_up` follows an organizer's move, not an automatic one.
 - Subscriptions are per browser: someone with a phone and a laptop turns it on twice. A player who clears site data loses theirs silently; the push service's 410 cleans it up.
 - `after()` is best effort: a request that's cut off leaves `moved_up` for the next run (at most ~15 minutes late).
+
+## Addendum (2026-12-06): one switch per account, and invite notices (ADR 0017)
+
+- At `/me`, "Turn on notifications" now subscribes the browser for the **account** (`account_push_subscriptions`), not one person: a notification for any person linked to the account goes to its devices, crews joined later included. Each crew's kinds still apply to its own games. Per-person rows (player links, and `/me` before this) keep working; saving an account subscription replaces the same browser's per-person `/me` rows, and a person's devices are deduplicated by endpoint when sending. Unlinking a person stops it at once (the link between person and account is what's followed).
+- A fourth thing can be sent, only to someone who turned it on in their profile: "Maya invited you to Thursday Crew" (ADR 0017). The invite row is its own queue (`crew_player_invites.notified_at`, claimed before sending), sent right after `invite_player` like `moved_up`, or by the next scheduled run; not announced if more than a day old. It names the inviter and the crew, nothing else.

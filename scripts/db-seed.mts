@@ -9,7 +9,7 @@ import { playerLinkSecret, playerLinkUrl, rsvpLinkUrl } from "../src/core/player
 import { createDb } from "../src/db/client";
 import { migrateDb } from "../src/db/migrate";
 import { crews, events, people } from "../src/db/schema";
-import { DEMO_LOGIN, seedDemo, seedDemoOrganizer } from "../src/db/seed";
+import { DEMO_LOGIN, DEMO_SUB_LOGIN, seedDemo, seedDemoCommunity, seedDemoOrganizer } from "../src/db/seed";
 
 // Same env as `next dev`, so the printed player link works there.
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
@@ -32,9 +32,12 @@ if (existing.length) {
   process.exit(1);
 }
 const out = await seedDemo(db);
-await seedDemoOrganizer(db, out.crewId);
+const mayaId = await seedDemoOrganizer(db, out.crewId);
+// Another crew Maya plays in, with a sub she has played with (ADR 0017).
+await seedDemoCommunity(db, mayaId, { id: out.thursdayId });
 console.log(`Seeded crew ${out.crewId} into ${path}`);
 console.log(`Sign in as ${DEMO_LOGIN.email} (password in src/db/seed.ts, DEMO_LOGIN).`);
+console.log(`A sub Maya has played with: ${DEMO_SUB_LOGIN.email} (password in src/db/seed.ts, DEMO_SUB_LOGIN).`);
 const jordan = await db.query.people.findFirst({ where: eq(people.id, out.people.jordan) });
 if (jordan?.playerToken && process.env.PLAYER_LINK_SECRET)
   console.log(`Jordan's player link: ${playerLinkUrl(playerLinkSecret(), jordan.playerToken)}`);

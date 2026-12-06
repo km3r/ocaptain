@@ -6,6 +6,7 @@
  */
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { getProfile } from "../community";
 import { dropPushSubscriptions } from "../push";
 import * as s from "@/db/schema";
 import { INVITE_TTL_MS, inviteHash, inviteStatus, inviteUrl, MAX_OPEN_INVITES, newInviteToken } from "../invites";
@@ -90,7 +91,9 @@ export const addMe = defineWrite({
         undo: { personId: p.id, userId, created: false },
       };
     }
-    const name = await userName(ctx.db, userId);
+    // What they go by on their profile (ADR 0017), else the account name.
+    const profile = await getProfile(ctx.db, userId);
+    const name = profile.displayName;
     const clash = await ctx.db.query.people.findFirst({
       where: and(eq(s.people.crewId, ctx.crewId), isNull(s.people.archivedAt), eq(s.people.name, name)),
     });
@@ -103,7 +106,14 @@ export const addMe = defineWrite({
       );
     const [p] = await ctx.db
       .insert(s.people)
-      .values({ crewId: ctx.crewId, name, positions: input.positions ?? [], userId })
+      .values({
+        crewId: ctx.crewId,
+        name,
+        positions: input.positions ?? profile.positions,
+        paymentHandle: profile.paymentHandle,
+        showPaymentHandle: profile.paymentHandle ? profile.showPaymentHandle : false,
+        userId,
+      })
       .returning();
     if (!p) throw new Error("insert returned no row");
     return {
