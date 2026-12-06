@@ -776,6 +776,8 @@ export const pushDeliveries = sqliteTable(
     createdAt: createdAt(),
     sentAt: integer("sent_at", { mode: "timestamp_ms" }),
     attempts: integer("attempts").notNull().default(0),
+    /** Set by the run sending it (a short lease), so a scheduled run and an after() never both send it. */
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
   },
   (t) => [index("push_deliveries_pending_idx").on(t.sentAt, t.createdAt)],
 );

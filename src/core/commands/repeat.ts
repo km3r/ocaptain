@@ -38,7 +38,7 @@ export const repeatEvent = defineWrite({
   name: "repeat_event",
   title: "Run it back",
   description:
-    'Make the same one-off event again ("run it back"): a copy a week later (or on `date`, at the same time unless `time`), with the same venue, court, format, capacity, RSVP mode, chat link and house rules. Who was in last time (invite: "in", the default), everyone who answered ("answered") or nobody ("none") is marked invited. Its charges come along as drafts (label and total; nobody owes anything until you finalize). rsvpLink: true also makes the new event\'s shared RSVP link (needs admin). Series events come from their series instead. Undo deletes the copy while nobody has touched it.',
+    'Make the same one-off event again ("run it back"): a copy a week later (or on `date`, at the same time unless `time`), with the same venue, court, format, capacity, RSVP mode, chat link, cover and house rules. Who was in last time (invite: "in", the default), everyone who answered ("answered") or nobody ("none") is marked invited. Its charges come along as drafts (label and total; nobody owes anything until you finalize). rsvpLink: true also makes the new event\'s shared RSVP link (needs admin). Series events come from their series instead. Undo deletes the copy while nobody has touched it.',
   scope: "schedule",
   idempotent: false,
   destructive: false,
@@ -86,6 +86,7 @@ export const repeatEvent = defineWrite({
         rsvpDeadline: deadline && deadline > ctx.now ? deadline : null,
         rsvpMode: ev.rsvpMode,
         allowTypewriter: ev.allowTypewriter,
+        coverEmoji: ev.coverEmoji,
         hideFromCrewLink: ev.hideFromCrewLink,
         rsvpLinkToken: input.rsvpLink ? newLinkNonce() : null,
       })

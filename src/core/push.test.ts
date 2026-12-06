@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { execute } from "./commands/execute";
 import { updateCrew, getCrew } from "./commands/crew";
-import { updateEvent } from "./commands/events";
+import { cancelEvent, updateEvent } from "./commands/events";
 import { issuePlayerLink } from "./commands/players";
 import { setRsvps } from "./commands/rsvps";
 import { LINK_SECRET, NOW, setup } from "./commands/testing";
@@ -125,5 +125,54 @@ describe("the scheduled run", () => {
     expect(
       (await t.db.select().from(s.pushSubscriptions)).filter((x) => x.personId === t.seeded.people.jordan),
     ).toEqual([]);
+  });
+});
+
+describe("delivery", () => {
+  const moveRenUp = async () => {
+    await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "waitlist" }] });
+    await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "in" }] });
+  };
+
+  it("sends once when two runs overlap (a scheduled run and a send after a response)", async () => {
+    await subscribe(t.seeded.people.ren);
+    await moveRenUp();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = vi.fn(async () => {
+      await gate;
+      return new Response(null, { status: 201 });
+    });
+    const first = deliverPending(t.db, keys, NOW, { fetchImpl: slow });
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
+    expect(await deliverPending(t.db, keys, NOW, { crewId: t.seeded.crewId, fetchImpl: slow })).toMatchObject({
+      sent: 0,
+    });
+    release();
+    expect(await first).toMatchObject({ sent: 1 });
+    expect(slow).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops what no longer holds: a cancelled game", async () => {
+    await subscribe(t.seeded.people.ren);
+    await moveRenUp();
+    const c = await execute(t.ctx(), cancelEvent, { eventId: t.seeded.pickupId });
+    if (c.ok && c.status === "preview")
+      await t.ok(t.ctx(), cancelEvent, { eventId: t.seeded.pickupId }, { confirmToken: c.confirmToken });
+    const fetchImpl = ok201();
+    expect(await deliverPending(t.db, keys, NOW, { fetchImpl })).toMatchObject({ sent: 0, dropped: 1 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([]);
+  });
+
+  it("keeps link devices when the link secret is missing, and sends once it's back", async () => {
+    await subscribe(t.seeded.people.ren, "link");
+    await moveRenUp();
+    vi.stubEnv("PLAYER_LINK_SECRET", "");
+    const fetchImpl = ok201();
+    expect(await deliverPending(t.db, keys, NOW, { fetchImpl })).toMatchObject({ sent: 0 });
+    expect(await t.db.select().from(s.pushSubscriptions)).toHaveLength(1);
+    vi.stubEnv("PLAYER_LINK_SECRET", LINK_SECRET);
+    expect(await deliverPending(t.db, keys, NOW, { fetchImpl })).toMatchObject({ sent: 1 });
   });
 });

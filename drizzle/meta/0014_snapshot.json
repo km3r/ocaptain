@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "33c7d73f-3b5a-42b4-9b1f-7bc0399b1902",
+  "id": "ddc03cd2-dc17-42eb-bcb5-ec98774c704d",
   "prevId": "b89c4a0f-b766-4506-8be3-109a024b8a9d",
   "tables": {
     "account": {
@@ -2878,6 +2878,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {

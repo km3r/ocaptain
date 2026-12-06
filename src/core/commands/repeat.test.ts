@@ -36,6 +36,13 @@ describe("repeat_event (M4: run it back)", () => {
     expect(Date.parse(r.event.rsvpDeadline ?? "") - Date.parse(orig.rsvpDeadline ?? "")).toBe(7 * 86_400_000);
   });
 
+  it("keeps the game's cover emoji (ADR 0015)", async () => {
+    await t.db.update(s.events).set({ coverEmoji: "🏐" }).where(eq(s.events.id, t.seeded.pickupId));
+    const r = await t.ok(t.ctx(), repeatEvent, { eventId: t.seeded.pickupId, invite: "none" });
+    const copy = await t.db.query.events.findFirst({ where: eq(s.events.id, r.event.id) });
+    expect(copy?.coverEmoji).toBe("🏐");
+  });
+
   it("can ask everyone who answered, or nobody, on a chosen date, and make the RSVP link", async () => {
     await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Sam", status: "out" }] });
     const all = await t.ok(t.ctx(), repeatEvent, {

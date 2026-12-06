@@ -31,7 +31,9 @@ Constraints: no SMS or email (cost, carrier rules, and a phone number or email a
 
 - `moved_up` is queued by `set_rsvps` in its own transaction. The server action or `/mcp` request then delivers this crew's queue right after the response, with Next's `after()` (owner's call). If that fails, the next scheduled run retries it.
 - `/api/push` (with `Authorization: Bearer $CRON_SECRET`) plans game reminders and closing reminders, then delivers everything queued. `.github/workflows/push.yml` calls it every 15 minutes (owner's call; Vercel Hobby's cron is daily). GitHub may start scheduled runs a few minutes late; the windows (24 hours, 2 hours) absorb that. Any scheduler that can send the header works (`docs/DEPLOY.md`).
-- A notification is retried up to 3 times and dropped after a day rather than sent late.
+- A notification is retried up to 3 times and dropped after a day rather than sent late. It is also dropped when its game was cancelled or its moment passed (the game started, RSVPs closed).
+- A run claims each notification before sending it (`claimed_at`, a 5-minute lease), so a scheduled run and a send after a response never send the same one twice. A crash mid-send leaves it for the next run once the lease runs out.
+- Without `PLAYER_LINK_SECRET`, devices that came through a player link wait rather than being deleted; only a link turned off or replaced removes them.
 
 ## Consequences
 
