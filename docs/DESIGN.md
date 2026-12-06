@@ -30,6 +30,7 @@ Today this lives across group chats, notes apps and Venmo requests. Recurring pa
 | **Agent** (e.g. Claude Duet)    | Everything its organizer can, through MCP tools (§11)   | OAuth grant from an organizer, scoped and revocable                                                         |
 
 - A captain who plays is also a person on the list, linked to their account (`add_me`, or "I play too" at crew setup). Players can keep their link on an account ("Keep this on an account"); the account then shows exactly what the link shows, at `/me`. Organizers see only that a person has an account, never which one.
+- **Across crews** ([ADR 0017](decisions/0017-player-profiles-and-played-with.md)): `/me` is one timeline of every crew the account plays in, with crew chips, a quiet note where two games overlap ("Also 6:30 pm: Tuesday coed · Make-up game"), one calendar feed and one notification switch for all of them. An account may save a **profile** (`/me/profile`): name, emoji, ranked positions, a payment handle, "happy to sub" with a note, and whether people it played with can find it (**on by default**, owner's call). The name and a payment handle the crew hasn't typed carry to its people in every crew (a crew nickname still shows where nicknames do); positions and "happy to sub" are hints on the person page and in `get_person`. Captains see **people they've played with** (both `in` for the same past game, in a crew they're both in, last 2 years) who are findable and not hidden, on People → Add and as "Subs you've played with" on a short game, and invite them; the player answers at `/me` (Join, or Not now). Captains only ever see "Invited" or a lapsed invite, never a no. Crews can turn their games off for this in Settings. People without accounts are never suggested across crews; there's no directory or search.
 - Player self-RSVP is **optional**, set per crew and overridable per series. When it's off, organizers record RSVPs themselves (usually copying from the group chat). **Every screen must work with player links off.**
 - Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions. They're signed (`nonce.HMAC`; the DB stores only the nonce), so organizers can copy a link again without rotating it ([ADR 0008](decisions/0008-player-links.md)).
 - On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days. Each game card also has "Add to calendar" (one game's .ics, or Google Calendar's add form), and every calendar file and feed reminds an hour before (`VALARM`). Cards show what the court still needs ("Need: 1 S"), spots left, and a waitlisted player's place. Owed shares with a Venmo collector get "Pay $12 on Venmo" (a prefilled Venmo link), and "I sent it" tells the collector to check (a claim, not a payment). Players can turn on push notifications for their device (§8, [ADR 0016](decisions/0016-web-push.md)).
@@ -152,9 +153,10 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /r/[token]              Shared RSVP link for one event, a series or the crew: pick or add your name, then answer
 /r/[token]/e/[id]/game.ics, /p/[token]/e/[id]/game.ics, /me/[person]/e/[id]/game.ics   One game's calendar file
 /api/push               Scheduled push run (CRON_SECRET; every 15 minutes, ADR 0016)
-/me                     My games: the player view for each crew the account plays in
+/me                     My games: one timeline across the account's crews, invites from captains on top
+/me/profile             The account's profile: name, positions, payment handle, happy to sub, findable, hidden people
 /join/[token]           Co-captain invite: sign in or up, then join
-/cal/[token]/games.ics  Read-only calendar feed for one person (subscribe from /me or a player link)
+/cal/[token]/games.ics  Read-only calendar feed for one person (a player link) or an account (every crew, from /me)
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
@@ -281,6 +283,13 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 - `get_rsvp_link`, `issue_rsvp_link`, `revoke_rsvp_link` and `get_rsvp_link_view` take `crew: true` ([ADR 0014](decisions/0014-crew-rsvp-link.md)). `create_event`, `update_event`, `create_series` and `update_series` take `hideFromCrewLink` and an album link (`albumUrl`, `albumLabel`). `get_rsvp_link_view` people carry `recent`.
 - `repeat_event` (`schedule`; its `rsvpLink` needs `admin`): run a one-off game back. `draft_recap` (read): the after-game message. `claim_paid` is player-only, not an agent tool, like `set_my_rsvp`.
 - `update_crew` takes `pushKinds` and `get_crew` returns `push` ([ADR 0016](decisions/0016-web-push.md)). Subscribing a device isn't a command (it's about a browser, like claiming a link).
+
+**Added with community across crews** ([ADR 0017](decisions/0017-player-profiles-and-played-with.md)):
+
+- A new opt-in scope, `community` ("People you've played with"), unticked by default for agents: it reads beyond the grant's crew. Organizers in the UI have it.
+- `suggest_people` (read; also checks `community`): people the organizer played with who are findable and not in this crew, with a plain reason and any open invite, plus `fromYourCrews` (people in other crews they organize). With `eventId`: only people happy to sub who'd fill what the game is short of.
+- `invite_player` (write, `community` plus `schedule`; not consequential, owner's call; undo takes it back while unanswered) and `revoke_player_invite` (`schedule`). `create_person` takes `copyFrom` (needs `community`): name and positions only. `get_person` returns `profile` (positions, happy to sub) for linked people. `update_crew` takes `playedWithSuggestions`; `get_crew` returns it and `playerInvites`.
+- Account-level, not commands (like claiming a link): saving a profile, answering an invite, hiding someone, the account calendar feed and account push (`src/core/community.ts`, `src/core/push.ts`).
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

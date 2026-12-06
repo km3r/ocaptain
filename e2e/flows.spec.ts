@@ -4,7 +4,7 @@
  * these check the pages, forms, redirects and cookies around them.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { DEMO_LOGIN } from "../src/db/seed";
+import { DEMO_LOGIN, DEMO_SUB_LOGIN } from "../src/db/seed";
 
 const run = Date.now().toString(36);
 /** Throwaway test accounts on the e2e server only. */
@@ -14,7 +14,7 @@ const newAccount = (who: string) => ({
   password: `e2e-${run}-${who}-pw`,
 });
 
-async function signIn(page: Page, email = DEMO_LOGIN.email, password = DEMO_LOGIN.password) {
+async function signIn(page: Page, email: string = DEMO_LOGIN.email, password: string = DEMO_LOGIN.password) {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
@@ -388,7 +388,8 @@ test("a captain of two crews with one name: labelled, records open in their crew
   await expect(crew.locator("option:checked")).toHaveText(alexLabel);
   await maya.goto("/people");
   await expect(crewTag(maya, alexLabel)).toBeVisible();
-  await expect(maya.getByText(name)).toHaveCount(0);
+  // Not on Alex's list (it may show under "From your other crews", ADR 0017: Maya runs both).
+  await expect(maya.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
   await alex.goto("/people");
   await expect(alex.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(alex.getByText(name)).toHaveCount(0);
@@ -477,4 +478,58 @@ test("the crew link: pick a name once for every link of the crew, answer, add to
   await maya.getByLabel(/Keep off the crew link/).uncheck();
   await maya.getByRole("button", { name: "Save series settings" }).click();
   await expect(maya.getByText(/Updated Lincoln HS open gym \(crew link\)/)).toBeVisible();
+});
+
+test("a sub the captain played with: asked from a short game, joins at My games, sees the overlap; no no", async ({
+  browser,
+}) => {
+  // Seeded (src/db/seed.ts, seedDemoCommunity): Maya and Noa played together in Tuesday coed; Noa is
+  // happy to sub as a middle, and Week 4 is short one MB.
+  const maya = await captain(browser);
+  await maya.goto("/");
+  await maya.goto(
+    (await maya
+      .getByRole("link", { name: /Net Results/ })
+      .first()
+      .getAttribute("href")) ?? "/",
+  );
+  const subs = maya.getByRole("region", { name: "Subs you’ve played with" });
+  await expect(subs).toContainText("Noa Brooks");
+  await expect(subs).toContainText("Played together 3 times");
+  await expect(subs).toContainText("Tuesday coed");
+  await subs.getByRole("button", { name: "Ask to sub" }).click();
+  await expect(subs.getByText("Invited · waiting")).toBeVisible();
+
+  // Noa signs in: the invite is on top of My games, with the game.
+  const noa = await (await browser.newContext()).newPage();
+  await signIn(noa, DEMO_SUB_LOGIN.email, DEMO_SUB_LOGIN.password);
+  // Plays in a crew, runs none: signing in lands on My games.
+  await expect(noa).toHaveURL(/\/me$/);
+  const invite = noa.getByRole("region", { name: "Invite to Thursday Crew" });
+  await expect(invite).toContainText("Maya invited you to Thursday Crew for a game.");
+  await expect(invite).toContainText("Week 4 vs Net Results");
+  await invite.getByRole("button", { name: "Join · I’m in" }).click();
+  // Answered: the card goes, and the crew's games join the timeline.
+  await expect(invite).toHaveCount(0);
+
+  // One timeline: both crews, with a quiet note where two games overlap.
+  await noa.goto("/me");
+  await expect(
+    noa.getByRole("navigation", { name: "Crews" }).getByRole("link", { name: "Thursday Crew" }),
+  ).toBeVisible();
+  await expect(noa.getByText("Also 6:30 pm: Tuesday coed · Make-up game")).toBeVisible();
+  await expect(noa.getByText(/Also 7:00 pm: Thursday Crew · Week 4 vs Net Results/)).toBeVisible();
+  await noa.getByRole("navigation", { name: "Crews" }).getByRole("link", { name: "Tuesday coed" }).click();
+  await expect(noa.getByRole("heading", { name: "Week 4 vs Net Results" })).toHaveCount(0);
+
+  // The captain sees Noa on the list, linked to their account; never a "no".
+  await openPerson(maya, "Noa Brooks");
+  await expect(maya.getByRole("region", { name: "Account" })).toContainText("Linked");
+  await expect(maya.getByRole("region", { name: "Noa Brooks’s profile" })).toContainText("Happy to sub");
+
+  // Noa's profile: turning "find me" off takes them out of suggestions at once.
+  await noa.goto("/me/profile");
+  await noa.getByLabel(/Let people I’ve played with find me/).uncheck();
+  await noa.getByRole("button", { name: "Save" }).click();
+  await expect(noa.getByText("Saved. Your crews see the change.")).toBeVisible();
 });
