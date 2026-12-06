@@ -1,4 +1,3 @@
-import { EmojiTile } from "@/app/_ui/look";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -67,7 +66,6 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
         back={{ href: "/", label: "This week" }}
         eyebrow={
           <span className="flex items-center gap-2">
-            <EmojiTile emoji={e.cover} size="sm" />
             <KindBadge kind={e.kind} />
             {e.series && e.series.name !== e.title && (
               <Link href={`/series/${e.series.id}`} className="underline-offset-4 hover:underline">

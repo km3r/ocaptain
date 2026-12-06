@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { EventSummary } from "@/core/commands";
-import { EmojiTile } from "./look";
 import { btn, CoverageChips, KindBadge } from "./ui";
 
 export function whereLine(e: Pick<EventSummary, "venue" | "court" | "opponent">) {
@@ -28,30 +27,27 @@ export function EventCard({ e, now }: { e: EventSummary; now?: number }) {
   return (
     <article className="overflow-hidden rounded-2xl border border-line bg-surface">
       <Link href={`/events/${e.id}`} className="flex flex-col gap-2.5 px-4 pt-3.5 pb-3 hover:bg-ground/50">
-        <div className="flex gap-3">
-          <EmojiTile emoji={e.cover} />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="flex items-center justify-between gap-2">
-              <KindBadge kind={e.kind} />
-              <span className="text-[13px] font-semibold text-ink-2">{e.when}</span>
-            </div>
-            <h3 className="font-display text-lg leading-tight font-semibold">
-              {e.title}
-              {e.status === "cancelled" && (
-                <>
-                  {" "}
-                  <span className="ml-1 text-sm font-bold text-warn-ink">Cancelled</span>
-                </>
-              )}
-              {ended && (
-                <>
-                  {" "}
-                  <span className="ml-1 text-sm font-bold text-muted">Ended</span>
-                </>
-              )}
-            </h3>
-            {whereLine(e) && <p className="text-sm text-muted">{whereLine(e)}</p>}
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <KindBadge kind={e.kind} />
+          <span className="text-[13px] font-semibold text-ink-2">{e.when}</span>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <h3 className="font-display text-lg leading-tight font-semibold">
+            {e.title}
+            {e.status === "cancelled" && (
+              <>
+                {" "}
+                <span className="ml-1 text-sm font-bold text-warn-ink">Cancelled</span>
+              </>
+            )}
+            {ended && (
+              <>
+                {" "}
+                <span className="ml-1 text-sm font-bold text-muted">Ended</span>
+              </>
+            )}
+          </h3>
+          {whereLine(e) && <p className="text-sm text-muted">{whereLine(e)}</p>}
         </div>
         <div className="flex items-center gap-2.5">
           <span className="font-display text-[22px] font-bold">{e.counts.in}</span>
