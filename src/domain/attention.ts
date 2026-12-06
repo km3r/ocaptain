@@ -210,8 +210,15 @@ export function computeAttention(
       ev.rsvpDeadline && ev.rsvpDeadline.getTime() >= t ? ev.rsvpDeadline.getTime() : start,
     );
     if (upcoming && ev.remindable && pending.length && closes - t <= 2 * DAY && !deadlineItem) {
-      const maybes = pending.filter((a) => a.status === "maybe").map((a) => a.name);
-      const silent = pending.filter((a) => a.status === "invited").map((a) => a.name);
+      const byName = (x: string, y: string) => x.localeCompare(y);
+      const maybes = pending
+        .filter((a) => a.status === "maybe")
+        .map((a) => a.name)
+        .sort(byName);
+      const silent = pending
+        .filter((a) => a.status === "invited")
+        .map((a) => a.name)
+        .sort(byName);
       items.push({
         item: {
           kind: "maybes_pending",
