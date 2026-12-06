@@ -4,7 +4,7 @@
  * re-checked on every call, and the command layer limits what it can do.
  */
 import { revalidatePath } from "next/cache";
-import { execute, setMyCalendarFeed, setMyRsvp } from "@/core/commands";
+import { claimPaid, execute, setMyCalendarFeed, setMyRsvp } from "@/core/commands";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import { bool, str, strOrNull, type FormState } from "@/lib/forms";
 import { DEAD_LINK, playerSession } from "@/lib/player";
@@ -42,4 +42,20 @@ export async function playerCalendarAction(_prev: FormState, fd: FormData): Prom
   if (!r.ok) return { error: failMessage(r) };
   if (r.status !== "done") return null;
   return { secret: r.result.url, ...(bool(fd, "reset") ? { ok: "New link made. Subscribe with this one." } : {}) };
+}
+
+/** "I sent it" for a share the player owes (claim_paid, ideation review M7), or take it back. */
+export async function playerClaimAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const token = str(fd, "token") ?? "";
+  const ipLimited = await overLimit(["playerIp", await clientIp()]);
+  if (ipLimited) return { error: ipLimited };
+  const session = await playerSession(token);
+  if (!session) return { error: DEAD_LINK };
+  const limited = await overLimit(["playerWrite", session.person.id]);
+  if (limited) return { error: limited };
+  const claimed = str(fd, "claimed") !== "false";
+  const r = await execute(session.ctx, claimPaid, { chargeId: str(fd, "chargeId") ?? "", claimed });
+  if (!r.ok) return { error: failMessage(r) };
+  revalidatePath(`/p/${token}`);
+  return { ok: claimed ? "Thanks! Your organizer will check and mark it paid." : "Okay, taken back." };
 }

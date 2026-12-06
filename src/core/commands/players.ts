@@ -270,6 +270,8 @@ export interface PlayerMoneyLine {
   note: string;
   /** Owed lines with a Venmo collector who shows their handle: Venmo's pay screen, amount filled in (Q8). */
   payUrl: string | null;
+  /** The player said "I sent it" (claim_paid, M7); still owed until the organizer marks it paid. */
+  claimedAt: string | null;
   chat: { url: string; label: string } | null;
 }
 
@@ -391,6 +393,7 @@ async function playerView(
           collector,
           note: collector ? `Pay ${collector.name}` : "Pay the organizer",
           payUrl: paymentLink(collector?.paymentHandle, share.amountCents, title, ctx.crew.currency),
+          claimedAt: share.claimedAt,
           chat: v.chat,
         },
       ];
@@ -409,6 +412,7 @@ async function playerView(
         collector,
         note: closes ? `Final when RSVPs close ${closes}` : "Final once the organizer locks it in",
         payUrl: null,
+        claimedAt: null,
         chat: v.chat,
       },
     ];

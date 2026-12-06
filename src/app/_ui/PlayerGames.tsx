@@ -6,16 +6,28 @@ import { cx, KindBadge } from "@/app/_ui/ui";
 import type { PlayerEvent, PlayerMoneyLine, PlayerView } from "@/core/commands";
 import { googleCalendarFor } from "@/lib/calendar";
 import { CopyHandle } from "./CopyText";
+import { ClaimButton } from "./ClaimButton";
 import { PlayerRsvp, type RsvpBinding } from "./PlayerRsvp";
 
 /** Where one game's .ics lives for this viewer (a player link, a shared link, /me). */
 export type IcsHref = (eventId: string) => string;
 
-export function PlayerGames({ v, rsvp, icsHref }: { v: PlayerView; rsvp: RsvpBinding; icsHref: IcsHref }) {
+export function PlayerGames({
+  v,
+  rsvp,
+  claim,
+  icsHref,
+}: {
+  v: PlayerView;
+  rsvp: RsvpBinding;
+  /** "I sent it" (claim_paid): the action and who's asking, like `rsvp`. */
+  claim: RsvpBinding;
+  icsHref: IcsHref;
+}) {
   return (
     <>
       {v.money.lines.map((l) => (
-        <MoneyLine key={l.chargeId} l={l} />
+        <MoneyLine key={l.chargeId} l={l} claim={claim} />
       ))}
       {v.events.length ? (
         v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} icsHref={icsHref} />)
@@ -28,7 +40,7 @@ export function PlayerGames({ v, rsvp, icsHref }: { v: PlayerView; rsvp: RsvpBin
   );
 }
 
-function MoneyLine({ l }: { l: PlayerMoneyLine }) {
+function MoneyLine({ l, claim }: { l: PlayerMoneyLine; claim: RsvpBinding }) {
   return (
     <section
       aria-label={l.kind === "owed" ? "You owe" : "Estimated cost"}
@@ -39,7 +51,10 @@ function MoneyLine({ l }: { l: PlayerMoneyLine }) {
           {l.kind === "owed" ? `You owe ${l.amount}` : l.amount}
         </h2>
         <span className="text-sm font-semibold text-warn-deep">{l.title}</span>
-        <span className="text-sm text-warn-deep">{l.note}</span>
+        <span className="text-sm text-warn-deep">
+          {l.claimedAt ? `You said you sent it. ${l.collector?.name ?? "Your organizer"} will mark it paid.` : l.note}
+        </span>
+        {l.kind === "owed" && <ClaimButton claim={claim} chargeId={l.chargeId} claimed={!!l.claimedAt} />}
       </div>
       <div className="flex shrink-0 flex-col items-stretch gap-1.5">
         {l.payUrl && (

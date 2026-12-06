@@ -646,6 +646,11 @@ export const chargeShares = sqliteTable(
     /** Audit for "mark paid" (supports undo and "who marked this"). */
     markedBy: text("marked_by"),
     markedAt: integer("marked_at", { mode: "timestamp_ms" }),
+    /**
+     * The player said "I sent it" (ideation review M7). A claim, not a payment: the share stays owed until an
+     * organizer marks it paid.
+     */
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     primaryKey({ columns: [t.chargeId, t.personId] }),

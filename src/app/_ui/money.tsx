@@ -145,6 +145,7 @@ export function ChargeCard({
                 ) : (
                   <span className="text-xs font-semibold text-warn-ink">
                     Owes {sh.amount}
+                    {sh.claimedAt ? ` · says they paid ${shortDate(sh.claimedAt, timeZone)}: check and mark paid` : ""}
                     {sh.note ? ` · “${sh.note}”` : ""}
                   </span>
                 )}

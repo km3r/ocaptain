@@ -19,6 +19,7 @@ import {
   createPerson,
   createSeries,
   addCharge,
+  claimPaid,
   createVenue,
   updateVenue,
   deleteCharge,
@@ -916,6 +917,18 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   revalidatePath("/me");
   if (r.status !== "done") return null;
   return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+}
+
+/** /me: "I sent it" for a share this account's person owes (claim_paid, M7), or take it back. */
+export async function myClaimAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { ctx, player } = await requirePlayer(str(fd, "personId") ?? "");
+  const limited = await overLimit(["playerWrite", player.personId]);
+  if (limited) return { error: limited };
+  const claimed = str(fd, "claimed") !== "false";
+  const r = await execute(ctx, claimPaid, { chargeId: str(fd, "chargeId") ?? "", claimed });
+  if (!r.ok) return { error: failMessage(r) };
+  revalidatePath("/me");
+  return { ok: claimed ? "Thanks! Your organizer will check and mark it paid." : "Okay, taken back." };
 }
 
 /** /me: make or reset the read-only calendar link for one of this account's people. */

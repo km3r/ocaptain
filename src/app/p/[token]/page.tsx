@@ -9,7 +9,7 @@ import { clientIp, overLimit } from "@/lib/rate-limit";
 import { publicOrigin } from "@/lib/link-preview";
 import { read } from "@/lib/run";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
-import { playerCalendarAction, playerRsvpAction } from "../actions";
+import { playerCalendarAction, playerClaimAction, playerRsvpAction } from "../actions";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export async function generateMetadata({ params }: PageProps<"/p/[token]">): Promise<Metadata> {
@@ -77,6 +77,7 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
       <PlayerGames
         v={v}
         rsvp={{ action: playerRsvpAction, hidden: { token } }}
+        claim={{ action: playerClaimAction, hidden: { token } }}
         icsHref={(id) => `/p/${token}/e/${id}/game.ics`}
       />
 

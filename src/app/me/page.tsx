@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { myCalendarAction, myRsvpAction, signOutAction, unlinkMeAction } from "@/app/actions";
+import { myCalendarAction, myClaimAction, myRsvpAction, signOutAction, unlinkMeAction } from "@/app/actions";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
 import { PlayerGames } from "@/app/_ui/PlayerGames";
 import { btn, Skeleton } from "@/app/_ui/ui";
@@ -100,6 +100,7 @@ async function CrewGames({
       <PlayerGames
         v={v}
         rsvp={{ action: myRsvpAction, hidden: { personId } }}
+        claim={{ action: myClaimAction, hidden: { personId } }}
         icsHref={(id) => `/me/${personId}/e/${id}/game.ics`}
       />
       <CalendarSubscribe feed={v.calendarFeed ?? null} action={myCalendarAction} hidden={{ personId }} />
