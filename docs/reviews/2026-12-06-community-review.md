@@ -1,6 +1,6 @@
 # Community review: player profiles across crews, and "people you've played with"
 
-Date: 2026-12-06 · Scope: review and design proposal, no source changes. Read against `docs/DESIGN.md` v1.1 (§2, §6.1 voice, §8 non-goals, §11 agent parity), ADRs 0008, 0011, 0012, 0013, 0014 and 0016, the [ideation review](2026-12-05-ideation-review.md) (its "Don't copy" list), `src/core/account.ts`, `src/lib/session.ts`, `src/app/me/` and the schema. The decision record is [ADR 0017](../decisions/0017-player-profiles-and-played-with.md) (proposed). Mockups: [community canvas](https://claude.ai/artifact/FCurtDPb6C4KfUDA7ritto) (event "Could fill S", People → Add, one `/me` with an invite, the profile).
+Date: 2026-12-06 · Scope: review and design proposal, no source changes. Read against `docs/DESIGN.md` v1.1 (§2, §6.1 voice, §8 non-goals, §11 agent parity), ADRs 0008, 0011, 0012, 0013, 0014 and 0016, the [ideation review](2026-12-05-ideation-review.md) (its "Don't copy" list), `src/core/account.ts`, `src/lib/session.ts`, `src/app/me/` and the schema. The decision record is [ADR 0017](../decisions/0017-player-profiles-and-played-with.md) (accepted with the owner's answers in §11). Mockups: [community canvas](https://claude.ai/artifact/FCurtDPb6C4KfUDA7ritto) (event "Could fill S", People → Add, one `/me` with an invite, the profile).
 
 **Effort**: **S** ≤ a day · **M** 2–4 days · **L** a week or more. **Owner call** marks anything that reverses a recorded decision.
 
@@ -207,6 +207,10 @@ Copy, in the house voice:
 3. **Then:** Part D (played-with suggestions, invites, `community` scope, "from your other crews"), with an e2e flow: two crews, a player findable in one, invited from the other, accepts at `/me`, sees the game, and the inviter never sees "declined".
 
 ## 11. Questions for the owner
+
+**Answered 2026-12-06:** build B, C and D now and leave A for later; `findable` on by default; the profile name follows automatically (nickname still wins); `invite_player` needs no preview; "happy to sub" shows to captains of crews the player is already in; the window is 2 years. ADR 0017 is accepted with these. Where the text above says otherwise (default off, consequential, 18 months), the answers win.
+
+The questions as asked:
 
 1. Bring back the cross-crew idea in this consent-only form (overriding the ideation review's "Don't copy")? Or stop at Parts A and B?
 2. `findable` default **off** (recommended) or on for accounts that claimed a link?
