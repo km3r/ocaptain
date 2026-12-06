@@ -5,6 +5,7 @@
  * link to its own event or series. Who's answering is the picked person,
  * sent with each answer.
  */
+import { answered as answeredOne, answeredAll } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { answerByLink, execute, getRsvpLinkView, joinByLink } from "@/core/commands";
 import { rsvpLinkPath } from "@/core/player-links";
@@ -72,9 +73,7 @@ export async function answerAllAction(_prev: FormState, fd: FormData): Promise<F
   }
   revalidatePath(rsvpLinkPath(token));
   return {
-    ok: `Got it: ${status === "in" ? "in" : status === "out" ? "out" : status} for ${answered} game${answered === 1 ? "" : "s"}.${
-      waitlisted ? ` ${waitlisted} ${waitlisted === 1 ? "is" : "are"} full, so you're on the waitlist there.` : ""
-    }`,
+    ok: answeredAll(status, answered, waitlisted),
   };
 }
 
@@ -96,5 +95,5 @@ export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<Fo
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath(rsvpLinkPath(token));
   if (r.status !== "done") return null;
-  return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+  return { ok: answeredOne((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }

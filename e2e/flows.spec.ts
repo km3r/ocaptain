@@ -180,7 +180,7 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   // Open gym repeats weekly: answer for the first one.
   const openGym = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first();
   await openGym.getByRole("button", { name: "In" }).click();
-  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(page.getByText("See you there.")).toBeVisible();
   await expect(openGym.getByRole("button", { name: "In" })).toHaveAttribute("aria-pressed", "true");
 
   await page.getByRole("link", { name: "Keep this on an account (optional)" }).click();
@@ -222,7 +222,7 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   // Every open gym night is on the link; answer the second one.
   const second = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1);
   await second.getByRole("button", { name: "Maybe" }).click();
-  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(page.getByText("Noted. Change it once you know.")).toBeVisible();
   await page.reload();
   await expect(
     page
@@ -233,7 +233,7 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
 
   // A series link answers every game in one tap.
   await page.getByRole("button", { name: "In for all" }).click();
-  await expect(page.getByText(/^Got it: in for \d+ games/)).toBeVisible();
+  await expect(page.getByText(/^In for \d+ games\. See you there\./)).toBeVisible();
   await expect(
     page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1).getByRole("button", { name: "In" }),
   ).toHaveAttribute("aria-pressed", "true");

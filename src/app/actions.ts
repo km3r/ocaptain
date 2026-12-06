@@ -4,6 +4,7 @@
  * parses FormData into a command input and calls write(), which authorizes
  * the caller itself. No rules live here.
  */
+import { answered } from "@/app/_ui/voice";
 import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
@@ -910,7 +911,7 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/me");
   if (r.status !== "done") return null;
-  return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+  return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 
 /** /me: make or reset the read-only calendar link for one of this account's people. */
