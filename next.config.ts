@@ -46,6 +46,15 @@ const nextConfig: NextConfig = {
     ];
   },
   partialPrefetching: true,
+  experimental: {
+    /**
+     * Keep a visited page in the browser for 30s, so going back to a tab is
+     * instant instead of a fresh server render. Every write already clears it
+     * (`revalidatePath("/", "layout")` in write() and the crew switch), so this
+     * only delays changes made elsewhere (a co-captain, an agent, a player link).
+     */
+    staleTimes: { dynamic: 30 },
+  },
   turbopack: {
     rules: {
       "*.css": {

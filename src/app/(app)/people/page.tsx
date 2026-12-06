@@ -3,20 +3,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { addMeAction, createPersonAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { TabHeader } from "@/app/_ui/TabHeader";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
-import {
-  btn,
-  Card,
-  Chevron,
-  Empty,
-  Field,
-  inputClass,
-  PageHeader,
-  SectionTitle,
-  selectClass,
-  Skeleton,
-} from "@/app/_ui/ui";
+import { btn, Card, Chevron, Empty, Field, inputClass, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
 import { listPeople, type PersonView } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -26,8 +16,8 @@ export const metadata: Metadata = { title: "People" };
 export default function People() {
   return (
     <>
-      <PageHeader title="People" />
-      <Suspense fallback={<Skeleton />}>
+      <TabHeader title="People" />
+      <Suspense fallback={<Skeleton heading={false} />}>
         <PeopleContent />
       </Suspense>
     </>
@@ -42,7 +32,7 @@ async function PeopleContent() {
   const archived = people.filter((p) => p.archived);
   const me = people.find((p) => p.isYou);
   return (
-    <CrewScope session={session} tag="below">
+    <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-4 px-4">
         {!me && <AddMe name={user.name} people={active} />}
         <Card className="p-2">

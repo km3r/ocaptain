@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
+import { TabHeader } from "@/app/_ui/TabHeader";
 import { EventCard } from "@/app/_ui/EventCard";
 import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { getAttention, listEvents, type EventSummary } from "@/core/commands";
@@ -14,35 +14,11 @@ const KINDS: EventSummary["kind"][] = ["league", "tournament", "pickup", "open_g
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <Suspense fallback={<Skeleton />}>
-      <HomeContent searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const session = await requireCrew();
-  const { ctx, crew, memberships } = session;
-  const kindParam = (await searchParams).kind;
-  const kind = KINDS.find((k) => k === kindParam);
-  const today = localDate(new Date(), crew.timezone);
-  const [attention, events] = await Promise.all([
-    read(ctx, getAttention, {}),
-    read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
-  ]);
-  const shown = kind ? events.filter((e) => e.kind === kind) : events;
-
-  return (
-    <CrewScope session={session} tag={false}>
-      <header className="flex flex-col gap-3.5 px-5 pt-5 pb-3">
-        <div className="flex items-center justify-between gap-2">
-          {memberships.length > 1 ? (
-            // Keyed by crew: Next keeps this page mounted across navigations and the select would
-            // keep the last choice, naming a crew other than the one shown (defaultValue only seeds it).
-            <CrewSwitcher key={crew.crewId} current={crew.crewId} crews={memberships} />
-          ) : (
-            <span className="min-w-0 truncate text-sm font-semibold text-ink-2">{crew.name}</span>
-          )}
+    <>
+      <TabHeader
+        title="This week"
+        switcher
+        actions={
           <Link href="/events/new" className={cx(btn.primary, "flex-none")}>
             <svg
               width="18"
@@ -57,10 +33,29 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
             </svg>
             New
           </Link>
-        </div>
-        <h1 className="font-display text-[34px] leading-[1.05] font-bold tracking-tight">This week</h1>
-      </header>
+        }
+      />
+      <Suspense fallback={<Skeleton heading={false} />}>
+        <HomeContent searchParams={searchParams} />
+      </Suspense>
+    </>
+  );
+}
 
+async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const session = await requireCrew();
+  const { ctx, crew } = session;
+  const kindParam = (await searchParams).kind;
+  const kind = KINDS.find((k) => k === kindParam);
+  const today = localDate(new Date(), crew.timezone);
+  const [attention, events] = await Promise.all([
+    read(ctx, getAttention, {}),
+    read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
+  ]);
+  const shown = kind ? events.filter((e) => e.kind === kind) : events;
+
+  return (
+    <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-3 px-4">
         {attention.items.length > 0 && (
           // Starts closed so the week's events lead; the count in the summary says whether to open it.

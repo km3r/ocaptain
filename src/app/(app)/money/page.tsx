@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { Card, Chevron, Chip, Empty, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
+import { TabHeader } from "@/app/_ui/TabHeader";
+import { Card, Chevron, Chip, Empty, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { getMoneySummary, type ChargeView } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -13,8 +14,8 @@ export const metadata: Metadata = { title: "Money" };
 export default function Money() {
   return (
     <>
-      <PageHeader title="Money" />
-      <Suspense fallback={<Skeleton rows={3} />}>
+      <TabHeader title="Money" />
+      <Suspense fallback={<Skeleton rows={3} heading={false} />}>
         <Content />
       </Suspense>
     </>
@@ -50,7 +51,7 @@ async function Content() {
   const chargeById = new Map([...m.open, ...m.settled, ...m.drafts].map((c) => [c.id, c]));
 
   return (
-    <CrewScope session={session} tag="below">
+    <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-4 px-4">
         <section aria-labelledby="owed" className="flex flex-col gap-1 rounded-2xl bg-ink p-4 text-white">
           <h2 id="owed" className="text-[13px] font-bold tracking-wide text-[#c9ccd3] uppercase">

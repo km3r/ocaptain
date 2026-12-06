@@ -148,10 +148,11 @@ export function Empty({ children }: { children: ReactNode }) {
   );
 }
 
-export function Skeleton({ rows = 3 }: { rows?: number }) {
+/** Loading placeholder. `heading={false}` where the page's real header renders outside <Suspense>. */
+export function Skeleton({ rows = 3, heading = true }: { rows?: number; heading?: boolean }) {
   return (
-    <div className="flex flex-col gap-3 px-4 pt-6" aria-busy="true" aria-label="Loading">
-      <div className="mx-1 h-9 w-2/3 animate-pulse rounded-lg bg-line" />
+    <div className={cx("flex flex-col gap-3 px-4", heading && "pt-6")} aria-busy="true" aria-label="Loading">
+      {heading && <div className="mx-1 h-9 w-2/3 animate-pulse rounded-lg bg-line" />}
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="h-28 animate-pulse rounded-2xl bg-line/60" />
       ))}

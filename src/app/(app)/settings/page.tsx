@@ -9,21 +9,11 @@ import {
   updateVenueAction,
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { TabHeader } from "@/app/_ui/TabHeader";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
-import {
-  btn,
-  Card,
-  Chevron,
-  Empty,
-  Field,
-  inputClass,
-  PageHeader,
-  SectionTitle,
-  selectClass,
-  Skeleton,
-} from "@/app/_ui/ui";
+import { btn, Card, Chevron, Empty, Field, inputClass, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
 import { getCrew, listActivity, listVenues } from "@/core/commands";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
@@ -35,8 +25,8 @@ export const metadata: Metadata = { title: "Settings" };
 export default function Settings() {
   return (
     <>
-      <PageHeader title="Settings" />
-      <Suspense fallback={<Skeleton rows={3} />}>
+      <TabHeader title="Settings" />
+      <Suspense fallback={<Skeleton rows={3} heading={false} />}>
         <SettingsContent />
       </Suspense>
     </>
@@ -52,7 +42,7 @@ async function SettingsContent() {
     read(ctx, getCrew, {}),
   ]);
   return (
-    <CrewScope session={session} tag="below">
+    <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-4 px-4">
         <Card aria-labelledby="crew" className="flex flex-col gap-3 text-sm">
           <SectionTitle id="crew">Crew</SectionTitle>
