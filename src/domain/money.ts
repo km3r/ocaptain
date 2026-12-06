@@ -90,6 +90,8 @@ export interface ShareState {
   personId: string;
   amountCents: number;
   paidAt: Date | string | null;
+  /** The player said "I sent it" (a claim, never a payment). */
+  claimedAt?: Date | string | null;
 }
 
 export interface ChargeSummary {

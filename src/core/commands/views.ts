@@ -241,6 +241,12 @@ export function snapshot(b: EventBundle): EventSnapshot {
       })),
     ],
     lineupCount: b.lineups.length,
+    capacity: b.ev.capacity,
+    waitlist: b.rsvps
+      .filter((r) => r.status === "waitlist")
+      .sort((a, z) => a.updatedAt.getTime() - z.updatedAt.getTime())
+      .map((r) => r.personId),
+    hasAlbum: !!(b.ev.albumUrl ?? b.series?.albumUrl),
     charges: b.charges.map((c) => ({ id: c.id, label: c.label, status: c.status, shares: c.shares })),
   };
 }

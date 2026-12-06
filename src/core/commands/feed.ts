@@ -29,7 +29,7 @@ export const getAttention = defineRead({
   name: "get_attention",
   title: "What needs attention",
   description:
-    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), unfinalised charges. Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
+    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), unfinalised charges, players who say they paid (payment_claimed), and reminders to draft (game_soon, maybes_pending, waitlist_spot, recap_ready: draft them with draft_chat_update or draft_recap and send them with your own connector after the user approves; ocaptain sends nothing). Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
   scope: "read",
   input: z.object({ horizonDays: z.number().int().min(1).max(60).default(10) }),
   async run(ctx, input): Promise<{ generatedAt: string; items: AttentionView[] }> {
@@ -44,11 +44,17 @@ export const getAttention = defineRead({
       for (const sh of b.charges.flatMap((c) => c.shares)) names.set(sh.personId, b.nameOf(sh.personId));
     const seasonFees = await seriesChargeSnapshots(ctx);
     for (const sh of seasonFees.flatMap((c) => c.shares)) if (sh.name) names.set(sh.personId, sh.name);
-    const items = computeAttention(ctx.now, bundles.map(snapshot), {
-      horizonDays: input.horizonDays,
-      names: (id) => names.get(id) ?? "someone",
-      seriesCharges: seasonFees,
-    });
+    for (const b of bundles) for (const r of b.rsvps) names.set(r.personId, r.person.name);
+    const items = computeAttention(
+      ctx.now,
+      bundles.map((b) => ({ ...snapshot(b), remindable: remindable(ctx, b) })),
+      {
+        horizonDays: input.horizonDays,
+        names: (id) => names.get(id) ?? "someone",
+        seriesCharges: seasonFees,
+        currency: ctx.crew.currency,
+      },
+    );
     const when = new Map(bundles.map((b) => [b.ev.id, b.ev.startsAt]));
     const since = new Map(seasonFees.map((c) => [c.id, c.finalizedAt]));
     return {
@@ -70,6 +76,13 @@ export const getAttention = defineRead({
     };
   },
 });
+
+/** Somewhere to send a reminder: a chat link, or a shared RSVP link the event is on (its own, its series', the crew's). */
+function remindable(ctx: RunContext, b: EventBundle): boolean {
+  if (b.ev.chatUrl ?? b.series?.chatUrl) return true;
+  if (b.ev.rsvpLinkToken || (b.series?.rsvpLinkToken && !b.series.archivedAt)) return true;
+  return ctx.crew.rsvpLinkToken !== null && onCrewList(ctx, b);
+}
 
 /** Finalized season charges (on a series) with their shares and people's names. */
 async function seriesChargeSnapshots(ctx: RunContext) {
@@ -97,7 +110,13 @@ async function seriesChargeSnapshots(ctx: RunContext) {
     finalizedAt: c.finalizedAt,
     shares: shares
       .filter((x) => x.sh.chargeId === c.id)
-      .map((x) => ({ personId: x.sh.personId, amountCents: x.sh.amountCents, paidAt: x.sh.paidAt, name: x.name })),
+      .map((x) => ({
+        personId: x.sh.personId,
+        amountCents: x.sh.amountCents,
+        paidAt: x.sh.paidAt,
+        claimedAt: x.sh.claimedAt,
+        name: x.name,
+      })),
   }));
 }
 

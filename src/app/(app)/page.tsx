@@ -185,7 +185,9 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
 function attentionHref(a: AttentionView): string {
   const base = a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`;
   if (a.kind === "no_lineup" && a.eventId) return `${base}/lineups`;
-  if (a.kind === "unpaid" || a.kind === "charge_not_finalized") return `${base}/money`;
+  if (a.kind === "unpaid" || a.kind === "charge_not_finalized" || a.kind === "payment_claimed") return `${base}/money`;
+  if (a.kind === "game_soon" || a.kind === "maybes_pending") return `${base}#update`;
+  if (a.kind === "recap_ready") return `${base}#recap`;
   return base;
 }
 
