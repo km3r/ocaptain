@@ -14,6 +14,7 @@ import {
   archivePerson,
   archiveSeries,
   cancelEvent,
+  repeatEvent,
   createEvent,
   createPerson,
   createSeries,
@@ -350,6 +351,19 @@ export async function updateEventAction(_prev: FormState, fd: FormData): Promise
   });
   if (!r.ok) return { error: failMessage(r) };
   redirect(`/events/${eventId}`);
+}
+
+/** "Run it back" (repeat_event): the copy opens next, with its RSVP link ready to share if one was made. */
+export async function repeatEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const invite = str(fd, "invite");
+  const r = await write(fd, repeatEvent, {
+    eventId: str(fd, "eventId") ?? "",
+    date: str(fd, "date"),
+    invite: invite === "answered" || invite === "none" ? invite : "in",
+    rsvpLink: bool(fd, "rsvpLink"),
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  redirect(r.status === "done" ? `/events/${r.result.event.id}` : "/events");
 }
 
 /** Two steps: the first submit previews (and returns a token); the second, with the token, cancels. */

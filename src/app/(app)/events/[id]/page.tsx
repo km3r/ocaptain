@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { addRsvpsAction, newLineupAction } from "@/app/actions";
+import { addRsvpsAction, newLineupAction, repeatEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { UpdateText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
@@ -32,7 +32,8 @@ import {
   type EventDetail,
 } from "@/core/commands";
 import { FORMATS, POSITION_LABELS } from "@/domain/formats";
-import { formatWhen } from "@/domain/time";
+import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
+import { formatWhen, localDate } from "@/domain/time";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
 
@@ -57,6 +58,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
     read(ctx, listPeople, {}),
     read(ctx, getRsvpLink, { eventId: id }),
   ]);
+  const now = new Date();
   const endTime = e.endsAt ? formatWhen(new Date(e.endsAt), crew.timezone).split(" · ")[1] : null;
   const listed = new Set(e.rsvps.map((r) => r.personId));
   const addable = people.filter((p) => !listed.has(p.id));
@@ -284,6 +286,8 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
         </Card>
 
         {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
+
+        {!e.series && <RunItBack e={e} hasLink={!!rsvpLink.url} now={now} timeZone={crew.timezone} />}
       </div>
     </CrewScope>
   );
@@ -345,6 +349,61 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
           Need {coverage.needs.join(", ")}. Counts each player&apos;s first-choice position.
         </p>
       )}
+    </Card>
+  );
+}
+
+/**
+ * "Run it back" (ideation review M4): the same one-off game a week later, with the same people asked.
+ * Open by default once the game is over.
+ */
+function RunItBack({ e, hasLink, now, timeZone }: { e: EventDetail; hasLink: boolean; now: Date; timeZone: string }) {
+  const nextWeek = toIsoDate(parseIsoDate(e.localDate) + 7 * 86_400_000);
+  const today = localDate(now, timeZone);
+  const over = Date.parse(e.endsAt ?? e.startsAt) < now.getTime();
+  return (
+    <Card id="run-it-back" aria-labelledby="run-it-back-title" className="py-1">
+      <details open={over}>
+        <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2">
+          <h2 id="run-it-back-title" className="font-display text-lg font-bold">
+            Run it back
+          </h2>
+          <span className="text-sm text-ink-2">Same game, same people</span>
+        </summary>
+        <ActionForm action={repeatEventAction} className="pb-4">
+          <input type="hidden" name="eventId" value={e.id} />
+          <p className="text-sm text-ink-2">
+            A copy with the same time, place, format, capacity and chat link. Costs come along as drafts.
+          </p>
+          <Field label="Date">
+            <input
+              name="date"
+              type="date"
+              required
+              min={today}
+              defaultValue={nextWeek < today ? today : nextWeek}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Ask again">
+            <select name="invite" defaultValue="in" className={selectClass}>
+              <option value="in">Who was in ({e.counts.in})</option>
+              <option value="answered">Everyone who answered</option>
+              <option value="none">Nobody yet</option>
+            </select>
+          </Field>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="rsvpLink"
+              defaultChecked={hasLink || e.rsvpMode === "players"}
+              className="h-5 w-5 accent-accent"
+            />
+            Make an RSVP link for the chat
+          </label>
+          <SubmitButton>Run it back</SubmitButton>
+        </ActionForm>
+      </details>
     </Card>
   );
 }

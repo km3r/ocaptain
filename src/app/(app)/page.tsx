@@ -29,11 +29,20 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
   const date = new Date();
   const now = date.getTime();
   const today = localDate(date, crew.timezone);
-  const [attention, events, info] = await Promise.all([
+  const [attention, events, info, lately] = await Promise.all([
     read(ctx, getAttention, {}),
     read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
     read(ctx, getCrew, {}),
+    read(ctx, listEvents, { from: toIsoDate(parseIsoDate(today) - 86_400_000), to: today }),
   ]);
+  // The day after a one-off game: offer to run it back (ideation review M4).
+  const runBack = lately.filter(
+    (e) =>
+      !e.series &&
+      e.status === "scheduled" &&
+      hasEnded(e, now) &&
+      now - Date.parse(e.endsAt ?? e.startsAt) < 36 * 3600_000,
+  );
   const shown = kind ? events.filter((e) => e.kind === kind) : events;
   // A ready-made update per upcoming event, for one-tap Share on its card.
   const updates = new Map(
@@ -113,6 +122,20 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
             </details>
           </Card>
         )}
+
+        {runBack.map((e) => (
+          <Link
+            key={e.id}
+            href={`/events/${e.id}#run-it-back`}
+            className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+          >
+            <span>
+              <strong className="font-semibold">{e.title}</strong> was {e.localDate === today ? "today" : "yesterday"}.{" "}
+              <span className="font-semibold text-accent">Run it back?</span>
+            </span>
+            <Chevron />
+          </Link>
+        ))}
 
         {settingUp ? (
           <SetUp people={info.people} organizers={info.organizers.length} />

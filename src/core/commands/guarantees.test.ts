@@ -47,6 +47,7 @@ const samples = (): Record<string, unknown> => ({
   create_event: { title: "Pickup", kind: "pickup", format: "6s_rec", date: "2026-12-13", time: "15:00" },
   update_event: { eventId: t.seeded.thursdayId, court: "Court 4" },
   cancel_event: { eventId: t.seeded.thursdayId },
+  repeat_event: { eventId: t.seeded.pickupId },
   create_series: { kind: "pickup", name: "Sun pickup", format: "6s_rec", roster: [{ person: "Maya" }] },
   set_series_roster: { seriesId: "__league__", add: [{ person: "Jess" }] },
   create_person: { name: "Kim" },

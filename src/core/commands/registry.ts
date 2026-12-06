@@ -37,6 +37,7 @@ import {
   setMyCalendarFeed,
   setMyRsvp,
 } from "./players";
+import { repeatEvent } from "./repeat";
 import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
 import { setRsvps } from "./rsvps";
 import { archiveSeries, createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
@@ -74,6 +75,7 @@ const list = (): readonly AnyCommand[] => [
   createEvent,
   updateEvent,
   cancelEvent,
+  repeatEvent,
   createSeries,
   setSeriesRoster,
   createPerson,
