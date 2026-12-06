@@ -381,6 +381,10 @@ export interface EventDetail extends EventSummary {
   rsvpModeOverride: s.RsvpMode | null;
   /** Kept off the crew's RSVP link (ADR 0014): `own` is the event's setting, `bySeries` its series'. */
   hideFromCrewLink: { own: boolean; bySeries: boolean };
+  /** The shared photo album (the event's, else its series'), for recaps (M9). */
+  album: { url: string; label: string } | null;
+  /** The event's own album link, for edit forms. */
+  albumOverride: { url: string | null; label: string | null };
   venueAddress: string | null;
   mapUrl: string | null;
   /** Grouped in status order; "invited" includes roster regulars not yet asked (`setBy` organizer). */
@@ -427,6 +431,12 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     rsvpMode: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode),
     rsvpModeOverride: ev.rsvpMode,
     hideFromCrewLink: { own: ev.hideFromCrewLink, bySeries: series?.hideFromCrewLink ?? false },
+    album: ev.albumUrl
+      ? { url: ev.albumUrl, label: ev.albumLabel ?? "Photos" }
+      : series?.albumUrl
+        ? { url: series.albumUrl, label: series.albumLabel ?? "Photos" }
+        : null,
+    albumOverride: { url: ev.albumUrl, label: ev.albumLabel },
     venueAddress: b.venue?.address ?? null,
     mapUrl: b.venue?.mapUrl ?? null,
     rsvps,

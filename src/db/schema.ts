@@ -478,6 +478,9 @@ export const series = sqliteTable(
     rsvpLinkToken: text("rsvp_link_token"),
     /** Its events stay off the crew's link (ADR 0014); their own links and player links still work. */
     hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
+    /** A shared photo album (Google Photos, iCloud…) for recaps (ideation review M9). ocaptain hosts no photos. */
+    albumUrl: text("album_url"),
+    albumLabel: text("album_label"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     /** Bumped by edits to the series settings (update_series). */
     version: version(),
@@ -537,6 +540,9 @@ export const events = sqliteTable(
     rsvpLinkToken: text("rsvp_link_token"),
     /** Off the crew's link (ADR 0014); its own link and player links still work. Its series can hide it too. */
     hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
+    /** Overrides the series' album link when set (M9). */
+    albumUrl: text("album_url"),
+    albumLabel: text("album_label"),
     version: version(),
     createdAt: createdAt(),
   },

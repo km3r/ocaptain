@@ -80,3 +80,31 @@ export function buildWhoOwesText(input: WhoOwesInput): string {
   lines.push(`${input.paidCount} of ${input.shareCount} paid. Thank you!`);
   return lines.join("\n");
 }
+
+export interface RecapInput {
+  /** People who were in. */
+  played: number;
+  /** One line per charge, e.g. "Court rental $120 → $12 each". */
+  costLines: readonly string[];
+  /** "Maya · Venmo @maya-sets"; the handle only when the collector allows it. */
+  payTo?: string | null;
+  /** A Venmo pay link (paymentLink in money.ts). */
+  payUrl?: string | null;
+  album?: { url: string; label: string } | null;
+  /** The next game, e.g. "Thu 12/10 · 7:00 pm · Week 5", and its RSVP link. */
+  next?: { when: string; rsvpUrl: string | null } | null;
+}
+
+/**
+ * The after-game message (ideation review M9): "Good game! 10 played. Court $120 → $12 each, Venmo @maya.
+ * Next: Thu 7pm, RSVP: …". Plain text for the group chat; ocaptain doesn't send it.
+ */
+export function buildRecapText(input: RecapInput): string {
+  const lines = [`Good game! ${input.played} played.`];
+  lines.push(...input.costLines);
+  if (input.costLines.length && input.payTo) lines.push(`Pay ${input.payTo}`);
+  if (input.costLines.length && input.payUrl) lines.push(`Pay on Venmo: ${input.payUrl}`);
+  if (input.album) lines.push(`${input.album.label}: ${input.album.url}`);
+  if (input.next) lines.push(`Next: ${input.next.when}${input.next.rsvpUrl ? `. RSVP: ${input.next.rsvpUrl}` : ""}`);
+  return lines.join("\n");
+}

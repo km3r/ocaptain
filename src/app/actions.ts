@@ -310,6 +310,8 @@ function eventFields(fd: FormData, clearable: boolean) {
     notes: t("notes"),
     chatUrl: t("chatUrl"),
     chatLabel: t("chatLabel"),
+    albumUrl: t("albumUrl"),
+    albumLabel: t("albumLabel"),
     capacity: clearable ? intOrNull(fd, "capacity") : int(fd, "capacity"),
     ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     rsvpDeadline:
@@ -795,6 +797,7 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     name: str(fd, "name"),
     chatUrl: strOrNull(fd, "chatUrl"),
     chatLabel: strOrNull(fd, "chatLabel"),
+    ...(fd.has("albumUrl") ? { albumUrl: strOrNull(fd, "albumUrl"), albumLabel: strOrNull(fd, "albumLabel") } : {}),
     rsvpMode: modeOf(fd),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
     ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),

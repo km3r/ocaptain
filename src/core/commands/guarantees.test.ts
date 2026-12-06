@@ -27,6 +27,7 @@ const samples = (): Record<string, unknown> => ({
   list_venues: {},
   list_activity: {},
   draft_chat_update: { eventId: t.seeded.thursdayId },
+  draft_recap: { eventId: t.seeded.tournamentId },
   get_money_summary: {},
   get_charge: { chargeId: "__final__" },
   list_charges: { eventId: t.seeded.tournamentId },
@@ -178,6 +179,7 @@ describe("privacy and output shape", () => {
     "list_charges",
     "draft_who_owes",
     "draft_chat_update",
+    "draft_recap",
     "get_player_view",
   ])
     money.add(n);

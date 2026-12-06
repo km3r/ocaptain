@@ -203,6 +203,25 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
                 />
               </Field>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Photo album link" hint="Shared photos (Google Photos, iCloud), for recaps.">
+                <input
+                  name="albumUrl"
+                  type="url"
+                  defaultValue={x.album?.url ?? ""}
+                  placeholder="https://"
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Album name">
+                <input
+                  name="albumLabel"
+                  defaultValue={x.album?.label ?? ""}
+                  placeholder="Photos"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
             <Field label="Who answers RSVPs" hint="Events can override this.">
               <select name="rsvpMode" defaultValue={x.rsvpMode ?? ""} className={selectClass}>
                 <option value="">Crew default ({crew.rsvpMode === "players" ? "players" : "organizers"})</option>

@@ -64,6 +64,25 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
           />
         </Field>
       </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Photo album link" hint="Shared photos, for the recap. Overrides the series one.">
+          <input
+            name="albumUrl"
+            type="url"
+            defaultValue={e?.albumOverride.url ?? ""}
+            placeholder="https://"
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Album name">
+          <input
+            name="albumLabel"
+            defaultValue={e?.albumOverride.label ?? ""}
+            placeholder="Photos"
+            className={inputClass}
+          />
+        </Field>
+      </div>
       <Field label="Capacity" hint="Leave empty for no limit.">
         <input
           name="capacity"

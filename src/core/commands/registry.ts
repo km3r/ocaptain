@@ -13,7 +13,7 @@ import {
 import type { AnyCommand } from "./core";
 import { getCrew, updateCrew } from "./crew";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
-import { draftChatUpdate, getAttention, listActivity } from "./feed";
+import { draftChatUpdate, draftRecap, getAttention, listActivity } from "./feed";
 import {
   addCharge,
   claimPaid,
@@ -60,6 +60,7 @@ const list = (): readonly AnyCommand[] => [
   listVenues,
   listActivity,
   draftChatUpdate,
+  draftRecap,
   getLineup,
   suggestLineupCommand,
   getMoneySummary,

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { addRsvpsAction, newLineupAction, repeatEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { UpdateText } from "@/app/_ui/CopyText";
+import { CopyText, UpdateText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
@@ -25,6 +25,7 @@ import {
 } from "@/app/_ui/ui";
 import {
   draftChatUpdate,
+  draftRecap,
   getEvent,
   getRsvpLink,
   listPeople,
@@ -59,6 +60,11 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
     read(ctx, getRsvpLink, { eventId: id }),
   ]);
   const now = new Date();
+  // After the game: the recap for the chat (M9).
+  const recap =
+    e.status === "scheduled" && Date.parse(e.startsAt) < now.getTime()
+      ? await read(ctx, draftRecap, { eventId: id })
+      : null;
   const endTime = e.endsAt ? formatWhen(new Date(e.endsAt), crew.timezone).split(" · ")[1] : null;
   const listed = new Set(e.rsvps.map((r) => r.personId));
   const addable = people.filter((p) => !listed.has(p.id));
@@ -274,6 +280,28 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
             {e.charges.length ? "Open money" : "Add a cost"}
           </Link>
         </Card>
+
+        {recap && (
+          <Card aria-labelledby="recap" className="flex flex-col gap-3">
+            <SectionTitle id="recap">Recap for {e.chat?.label ?? "the chat"}</SectionTitle>
+            {recap.unfinalized.length > 0 && (
+              <p className="rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn-ink">
+                {recap.unfinalized.map((c) => c.label).join(", ")} {recap.unfinalized.length === 1 ? "is" : "are"} still
+                a draft, so the amounts are estimates.{" "}
+                <Link href={`/events/${e.id}/money`} className="font-semibold underline underline-offset-4">
+                  Finalize first
+                </Link>
+              </p>
+            )}
+            <CopyText
+              text={recap.text}
+              chat={recap.chat}
+              label="Recap text"
+              copyLabel="Copy recap"
+              shareUrl={recap.payUrl}
+            />
+          </Card>
+        )}
 
         <Card aria-labelledby="update" className="flex flex-col gap-3">
           <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>

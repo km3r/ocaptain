@@ -2,7 +2,8 @@
 import { and, asc, desc, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { computeAttention, type AttentionItem } from "@/domain/attention";
-import { buildUpdateText } from "@/domain/chatUpdate";
+import { buildRecapText, buildUpdateText } from "@/domain/chatUpdate";
+import { paymentLink } from "@/domain/money";
 import { computeCoverage } from "@/domain/coverage";
 import { getFormat } from "@/domain/formats";
 import { formatWhen } from "@/domain/time";
@@ -314,5 +315,83 @@ export const draftChatUpdate = defineRead({
     const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [input.eventId], includeCancelled: true });
     if (!b) throw notFound("Event", "Use list_events to find event ids.");
     return chatUpdateFor(ctx, b, { nudge: input.nudge });
+  },
+});
+
+export interface Recap {
+  eventId: string;
+  text: string;
+  chat: { url: string; label: string } | null;
+  /** A Venmo pay link for the first final charge, when the collector shares a Venmo handle. */
+  payUrl: string | null;
+  /** Charges still in draft: finalize them first (finalize_charge) so the recap has final amounts. */
+  unfinalized: { chargeId: string; label: string }[];
+  /** The next game in the same series, if any. */
+  next: { eventId: string; when: string; title: string } | null;
+}
+
+export const draftRecap = defineRead({
+  name: "draft_recap",
+  title: "Draft a post-game recap",
+  description:
+    "Paste-ready after-game message for the group chat: how many played, what each person owes and how to pay (with a Venmo pay link when the collector shares one), the shared photo album link if the event or series has one, and the next game in the series with its RSVP link (admin). unfinalized lists draft charges: offer finalize_charge first so the amounts are final. ocaptain doesn't send it: post it with your own messaging connector after the user approves.",
+  scope: "read",
+  input: z.object({ eventId }),
+  async run(ctx, input): Promise<Recap> {
+    const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [input.eventId], includeCancelled: true });
+    if (!b) throw notFound("Event", "Use list_events to find event ids.");
+    if (b.ev.status === "cancelled")
+      throw new CommandError("rejected", `${b.ev.title} was cancelled, so there's nothing to recap.`);
+    const d = eventDetail(b, ctx.crew);
+    const charges = await chargeViews(ctx, { eventId: d.id });
+    const costLines = charges.flatMap((c): string[] => {
+      if (c.status === "final") {
+        const amounts = new Set(c.shares.filter((sh) => !sh.collector).map((sh) => sh.amount));
+        const [each] = [...amounts];
+        return [`${c.label} ${c.total}${amounts.size === 1 && each ? ` → ${each} each` : ""}`];
+      }
+      return c.estimate?.each ? [`${c.label} ${c.total} → est. ${c.estimate.each} each (not final yet)`] : [];
+    });
+    const first = charges.find((c) => c.status === "final") ?? charges[0];
+    const payTo = first?.collector
+      ? [first.collector.name, first.collector.paymentHandle].filter(Boolean).join(" · ")
+      : null;
+    const owing = first?.status === "final" ? first.shares.filter((sh) => !sh.paid && sh.amountCents > 0) : [];
+    const amounts = new Set(owing.map((sh) => sh.amountCents));
+    const payUrl =
+      first && owing.length
+        ? paymentLink(
+            first.collector?.paymentHandle,
+            amounts.size === 1 ? ([...amounts][0] ?? null) : null,
+            `${d.title} ${first.label.toLowerCase()}`,
+            ctx.crew.currency,
+          )
+        : null;
+    const [nb] = b.ev.seriesId
+      ? await loadEventBundles(ctx.db, ctx.crewId, {
+          seriesId: b.ev.seriesId,
+          from: new Date(Math.max(b.ev.startsAt.getTime() + 1, ctx.now.getTime())),
+          limit: 1,
+        })
+      : [];
+    const next = nb
+      ? { eventId: nb.ev.id, when: formatWhen(nb.ev.startsAt, ctx.crew.timezone), title: nb.ev.title }
+      : null;
+    const text = buildRecapText({
+      played: d.counts.in,
+      costLines,
+      payTo,
+      payUrl,
+      album: d.album,
+      next: next && nb ? { when: `${next.when} · ${next.title}`, rsvpUrl: rsvpUrlFor(ctx, nb) } : null,
+    });
+    return {
+      eventId: d.id,
+      text,
+      chat: d.chat,
+      payUrl,
+      unfinalized: charges.filter((c) => c.status === "draft").map((c) => ({ chargeId: c.id, label: c.label })),
+      next,
+    };
   },
 });
