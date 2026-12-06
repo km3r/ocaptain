@@ -6,7 +6,7 @@ describe("cookieNames", () => {
     expect(cookieNames(true, "/srv/app")).toEqual({
       authPrefix: undefined,
       crew: "ocaptain_crew",
-      rsvpAs: "ocaptain_rsvp_as",
+      rsvpPicks: "ocaptain_rsvp_picks",
     });
     expect(cookieNames(true, "/srv/other")).toEqual(cookieNames(true, "/srv/app"));
   });
@@ -18,8 +18,8 @@ describe("cookieNames", () => {
     expect(a.crew).toMatch(/^ocaptain_crew_dev_[0-9a-f]{8}$/);
     expect(b.authPrefix).not.toBe(a.authPrefix);
     expect(b.crew).not.toBe(a.crew);
-    expect(a.rsvpAs).toMatch(/^ocaptain_rsvp_as_dev_[0-9a-f]{8}$/);
-    expect(b.rsvpAs).not.toBe(a.rsvpAs);
+    expect(a.rsvpPicks).toMatch(/^ocaptain_rsvp_picks_dev_[0-9a-f]{8}$/);
+    expect(b.rsvpPicks).not.toBe(a.rsvpPicks);
     expect(cookieNames(false, "C:/code/ocaptain/.claude/worktrees/a")).toEqual(a);
   });
 });

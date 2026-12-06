@@ -25,7 +25,8 @@ import {
   selectClass,
   Skeleton,
 } from "@/app/_ui/ui";
-import { getCrew, listActivity, listVenues } from "@/core/commands";
+import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
+import { getCrew, getRsvpLink, listActivity, listVenues } from "@/core/commands";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -47,10 +48,11 @@ export default function Settings() {
 async function SettingsContent() {
   const session = await requireCrew();
   const { ctx, user, crew } = session;
-  const [venues, activity, info] = await Promise.all([
+  const [venues, activity, info, crewLink] = await Promise.all([
     read(ctx, listVenues, {}),
     read(ctx, listActivity, { limit: 5 }),
     read(ctx, getCrew, {}),
+    read(ctx, getRsvpLink, { crew: true }),
   ]);
   return (
     <CrewScope session={session} tag="below">
@@ -94,6 +96,8 @@ async function SettingsContent() {
             <button className={btn.secondary}>Sign out</button>
           </form>
         </Card>
+
+        <RsvpLinkCard info={crewLink} />
 
         <Captains info={info} />
 

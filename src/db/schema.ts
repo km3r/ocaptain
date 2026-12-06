@@ -36,6 +36,11 @@ export const crews = sqliteTable("crews", {
   currency: text("currency").notNull().default("USD"),
   /** Default for new series; player self-RSVP is optional. */
   rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }).notNull().default("organizer"),
+  /**
+   * Nonce for the crew's shared RSVP link, "our games" (ADR 0014): every upcoming players-mode event not
+   * hidden from it. Null = no link.
+   */
+  rsvpLinkToken: text("rsvp_link_token").unique(),
   createdAt: createdAt(),
 });
 
@@ -471,6 +476,8 @@ export const series = sqliteTable(
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
     /** Nonce for the series' shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
+    /** Its events stay off the crew's link (ADR 0014); their own links and player links still work. */
+    hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     /** Bumped by edits to the series settings (update_series). */
     version: version(),
@@ -528,6 +535,8 @@ export const events = sqliteTable(
       .default("scheduled"),
     /** Nonce for the event's shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
+    /** Off the crew's link (ADR 0014); its own link and player links still work. Its series can hide it too. */
+    hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
     version: version(),
     createdAt: createdAt(),
   },

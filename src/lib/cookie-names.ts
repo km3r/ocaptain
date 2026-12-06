@@ -17,14 +17,18 @@ export interface CookieNames {
   /** Better Auth's `advanced.cookiePrefix`; undefined keeps its default. */
   authPrefix: string | undefined;
   crew: string;
-  /** Who someone picked on a shared RSVP link (ADR 0013), scoped to that link's path. */
-  rsvpAs: string;
+  /** Who someone picked on a crew's shared RSVP links (ADR 0014): signed, one name per crew, path /r. */
+  rsvpPicks: string;
 }
 
 export function cookieNames(production: boolean, checkout: string): CookieNames {
-  if (production) return { authPrefix: undefined, crew: "ocaptain_crew", rsvpAs: "ocaptain_rsvp_as" };
+  if (production) return { authPrefix: undefined, crew: "ocaptain_crew", rsvpPicks: "ocaptain_rsvp_picks" };
   const tag = createHash("sha256").update(checkout).digest("hex").slice(0, 8);
-  return { authPrefix: `ocaptain-dev-${tag}`, crew: `ocaptain_crew_dev_${tag}`, rsvpAs: `ocaptain_rsvp_as_dev_${tag}` };
+  return {
+    authPrefix: `ocaptain-dev-${tag}`,
+    crew: `ocaptain_crew_dev_${tag}`,
+    rsvpPicks: `ocaptain_rsvp_picks_dev_${tag}`,
+  };
 }
 
 /** This server's names: per checkout folder in development. */

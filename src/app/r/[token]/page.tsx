@@ -65,9 +65,10 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
   if (limited) return <Notice title="Slow down a little">{limited}</Notice>;
   const session = await linkSession(token);
   if (!session) return <Notice title="Link not working">{DEAD_RSVP_LINK}</Notice>;
-  const personId = await picked();
+  const personId = await picked(session.target.crewId);
   const v = await read(session.ctx, getRsvpLinkView, personId ? { person: personId } : {});
   const series = v.link.kind === "series";
+  const crewLink = v.link.kind === "crew";
 
   const rsvp = v.me ? { action: linkRsvpAction, hidden: { token, personId: v.me.id } } : null;
 
@@ -75,9 +76,11 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
     <>
       <header className="flex flex-col gap-1">
         <span className="text-[13px] font-semibold text-ink-2">{v.crewName}</span>
-        <h1 className="font-display text-[30px] leading-tight font-bold tracking-tight">{v.link.title}</h1>
+        <h1 className="font-display text-[30px] leading-tight font-bold tracking-tight">
+          {crewLink ? "Our games" : v.link.title}
+        </h1>
         <p className="text-sm text-ink-2">
-          {series ? "Every upcoming game in this series. " : ""}
+          {series ? "Every upcoming game in this series. " : crewLink ? "What’s on in the next 30 days. " : ""}
           {!v.open
             ? "Here’s who’s in."
             : v.me

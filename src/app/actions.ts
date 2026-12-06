@@ -309,6 +309,7 @@ function eventFields(fd: FormData, clearable: boolean) {
     chatUrl: t("chatUrl"),
     chatLabel: t("chatLabel"),
     capacity: clearable ? intOrNull(fd, "capacity") : int(fd, "capacity"),
+    ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     rsvpDeadline:
       deadlineDate && deadlineTime
         ? { date: deadlineDate, time: deadlineTime }
@@ -721,6 +722,7 @@ async function playerLinkStep(fd: FormData, cmd: typeof issuePlayerLink | typeof
 const linkTarget = (fd: FormData) => {
   const eventId = str(fd, "eventId");
   const seriesId = str(fd, "seriesId");
+  if (str(fd, "crew") === "1") return { crew: true };
   return eventId ? { eventId } : { seriesId: seriesId ?? "" };
 };
 
@@ -731,7 +733,7 @@ const linkTarget = (fd: FormData) => {
  */
 export async function issueRsvpLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const target = linkTarget(fd);
-  if (str(fd, "letPlayers") === "1") {
+  if (str(fd, "letPlayers") === "1" && str(fd, "crew") !== "1") {
     const eventId = str(fd, "eventId");
     const m = eventId
       ? await write(fd, updateEvent, { eventId, rsvpMode: "players" })
@@ -780,6 +782,7 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     chatLabel: strOrNull(fd, "chatLabel"),
     rsvpMode: modeOf(fd),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
+    ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     expectedVersion: int(fd, "version"),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };

@@ -14,7 +14,7 @@ import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
 import { failMessage } from "@/lib/run";
 
-/** Pick a name from the list: remembered on this device for this link. */
+/** Pick a name from the list: remembered on this device for every link of this crew (ADR 0014). */
 export async function pickNameAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const token = str(fd, "token") ?? "";
   const limited = await overLimit(["linkIp", await clientIp()]);
@@ -24,7 +24,7 @@ export async function pickNameAction(_prev: FormState, fd: FormData): Promise<Fo
   const r = await execute(session.ctx, getRsvpLinkView, { person: str(fd, "personId") ?? "" });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status !== "done" || !r.result.me) return { error: "That name isn't in the crew anymore. Pick again." };
-  await rememberPick(token, r.result.me.id);
+  await rememberPick(session.target.crewId, r.result.me.id);
   revalidatePath(rsvpLinkPath(token));
   return null;
 }
@@ -42,7 +42,7 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
   const r = await execute(session.ctx, joinByLink, { name: str(fd, "name") ?? "" });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status !== "done") return null;
-  await rememberPick(token, r.result.person.id);
+  await rememberPick(session.target.crewId, r.result.person.id);
   revalidatePath(rsvpLinkPath(token));
   return {
     ok: r.result.created ? `Added ${r.result.person.name}. Now answer below.` : `Found you, ${r.result.person.name}.`,

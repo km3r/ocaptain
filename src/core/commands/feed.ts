@@ -10,6 +10,7 @@ import * as s from "@/db/schema";
 import { playerLinkSecret, rsvpLinkUrl } from "../player-links";
 import { CommandError, defineRead, notFound, type RunContext } from "./core";
 import { getCommand } from "./registry";
+import { CREW_LINK_DAYS, onCrewList } from "./rsvp-links";
 import { eventId } from "./schemas";
 import { chargeViews } from "./money";
 import { eventDetail, loadEventBundles, snapshot, type EventBundle } from "./views";
@@ -233,16 +234,22 @@ export const listActivity = defineRead({
 });
 
 /**
- * The shared RSVP link to post with an event (ADR 0013): its own, else its series'. Admin only,
- * like get_rsvp_link: anyone holding it can answer for anyone.
+ * The shared RSVP link to post with an event (ADR 0013): its own, else its series', else the crew's
+ * when the event is on it (ADR 0014). Admin only, like get_rsvp_link: anyone holding it can answer for anyone.
  */
 export function rsvpUrlFor(ctx: RunContext, b: EventBundle): string | null {
   if (!ctx.scopes.has("admin")) return null;
+  const onCrewLink =
+    ctx.crew.rsvpLinkToken !== null &&
+    onCrewList(ctx, b) &&
+    b.ev.startsAt.getTime() < ctx.now.getTime() + CREW_LINK_DAYS * DAY;
   const link = b.ev.rsvpLinkToken
     ? ({ kind: "event", nonce: b.ev.rsvpLinkToken } as const)
     : b.series?.rsvpLinkToken && !b.series.archivedAt
       ? ({ kind: "series", nonce: b.series.rsvpLinkToken } as const)
-      : null;
+      : onCrewLink && ctx.crew.rsvpLinkToken
+        ? ({ kind: "crew", nonce: ctx.crew.rsvpLinkToken } as const)
+        : null;
   return link ? rsvpLinkUrl(playerLinkSecret(ctx.playerLinkSecret), link.kind, link.nonce) : null;
 }
 
@@ -297,7 +304,7 @@ export const draftChatUpdate = defineRead({
   name: "draft_chat_update",
   title: "Draft a chat update",
   description:
-    "Paste-ready text for the event's group chat (who's in, maybes, who hasn't answered yet, what positions are needed, when RSVPs close) plus the chat link and label. nudge: false leaves out the names of people who haven't answered, for groups that find it pushy. With the admin scope, it ends with the event's (or its series') shared RSVP link if there is one (also returned as rsvpUrl). ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
+    "Paste-ready text for the event's group chat (who's in, maybes, who hasn't answered yet, what positions are needed, when RSVPs close) plus the chat link and label. nudge: false leaves out the names of people who haven't answered, for groups that find it pushy. With the admin scope, it ends with the event's shared RSVP link, else its series', else the crew's if the event is on it (also returned as rsvpUrl). ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
   scope: "read",
   input: z.object({
     eventId,

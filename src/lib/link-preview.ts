@@ -58,7 +58,7 @@ export function linkPreview(v: RsvpLinkView): LinkPreview {
   }
   const upcoming = v.events.filter((e) => !e.cancelled).length;
   const games = `${upcoming} game${upcoming === 1 ? "" : "s"} coming up`;
-  const title = v.link.title;
+  const title = v.link.kind === "crew" ? `${v.link.title}: our games` : v.link.title;
   if (!next)
     return {
       title,

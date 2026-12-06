@@ -7,7 +7,18 @@ import { localDate, localTime as toLocalTime, zonedToUtc } from "@/domain/time";
 import * as s from "@/db/schema";
 import { CommandError, defineConsequential, defineRead, defineWrite, notFound, type RunContext } from "./core";
 import { bumpEventVersion, loadEvent, loadSeries, resolveVenue, type EventRow } from "./resolve";
-import { eventId, expectedVersion, formatId, isoDate, localTime, optText, rsvpMode, seriesKind, url } from "./schemas";
+import {
+  eventId,
+  expectedVersion,
+  formatId,
+  hideFromCrewLink,
+  isoDate,
+  localTime,
+  optText,
+  rsvpMode,
+  seriesKind,
+  url,
+} from "./schemas";
 import { eventDetail, eventSummary, loadEventBundles, type EventDetail, type EventSummary } from "./views";
 
 const DAY = 86_400_000;
@@ -80,6 +91,7 @@ const eventFields = {
     .describe(
       "One-off events only (series events follow the series' rule, see update_series): allow single-middle (typewriter) lineups. 6s 5-1 and 6-2 only. Null = off",
     ),
+  hideFromCrewLink: hideFromCrewLink.optional(),
 };
 
 /**
@@ -169,6 +181,7 @@ export const createEvent = defineWrite({
           : null,
         rsvpMode: input.rsvpMode ?? null,
         allowTypewriter: allowTypewriter ?? null,
+        hideFromCrewLink: input.hideFromCrewLink ?? false,
       })
       .returning();
     if (!ev) throw new Error("insert returned no row");
@@ -217,7 +230,8 @@ type EventColumn =
   | "rsvpDeadline"
   | "rsvpMode"
   | "format"
-  | "allowTypewriter";
+  | "allowTypewriter"
+  | "hideFromCrewLink";
 type EventPatch = Partial<Pick<EventRow, EventColumn>>;
 
 /** Dates don't survive JSON; the undo data stores them as ms. */
@@ -235,7 +249,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, whether it shows on the crew's RSVP link (hideFromCrewLink), format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -274,7 +288,16 @@ export const updateEvent = defineWrite({
     }
     if (input.venue !== undefined)
       patch.venueId = input.venue && (await resolveVenue(ctx.db, ctx.crewId, input.venue)).id;
-    for (const k of ["court", "opponent", "notes", "chatUrl", "chatLabel", "capacity", "rsvpMode"] as const)
+    for (const k of [
+      "court",
+      "opponent",
+      "notes",
+      "chatUrl",
+      "chatLabel",
+      "capacity",
+      "rsvpMode",
+      "hideFromCrewLink",
+    ] as const)
       if (input[k] !== undefined) Object.assign(patch, { [k]: input[k] });
     if (input.rsvpDeadline !== undefined)
       patch.rsvpDeadline = input.rsvpDeadline && zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, tz);

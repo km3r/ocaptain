@@ -379,6 +379,8 @@ export interface EventDetail extends EventSummary {
   rsvpMode: s.RsvpMode;
   /** The event's own setting (null = inherits), for edit forms. */
   rsvpModeOverride: s.RsvpMode | null;
+  /** Kept off the crew's RSVP link (ADR 0014): `own` is the event's setting, `bySeries` its series'. */
+  hideFromCrewLink: { own: boolean; bySeries: boolean };
   venueAddress: string | null;
   mapUrl: string | null;
   /** Grouped in status order; "invited" includes roster regulars not yet asked (`setBy` organizer). */
@@ -424,6 +426,7 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
     rsvpMode: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode),
     rsvpModeOverride: ev.rsvpMode,
+    hideFromCrewLink: { own: ev.hideFromCrewLink, bySeries: series?.hideFromCrewLink ?? false },
     venueAddress: b.venue?.address ?? null,
     mapUrl: b.venue?.mapUrl ?? null,
     rsvps,

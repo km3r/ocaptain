@@ -12,6 +12,7 @@ import { bumpRowVersion, loadEvent, loadSeries, resolvePeople, resolveVenue } fr
 import {
   expectedVersion,
   formatId,
+  hideFromCrewLink,
   isoDate,
   localTime,
   optText,
@@ -34,6 +35,8 @@ export interface SeriesSummary {
   allowTypewriter: boolean;
   coed: { category: string; minOnCourt: number } | null;
   rsvpMode: s.RsvpMode | null;
+  /** Its events stay off the crew's RSVP link (ADR 0014). */
+  hideFromCrewLink: boolean;
   archived: boolean;
   regulars: number;
   subs: number;
@@ -68,6 +71,7 @@ async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSumm
       allowTypewriter: r.allowTypewriter,
       coed: r.coedCategory && r.coedMinOnCourt ? { category: r.coedCategory, minOnCourt: r.coedMinOnCourt } : null,
       rsvpMode: r.rsvpMode,
+      hideFromCrewLink: r.hideFromCrewLink,
       archived: r.archivedAt !== null,
       regulars: mine.filter((x) => x.role === "regular").length,
       subs: mine.filter((x) => x.role === "sub").length,
@@ -143,6 +147,7 @@ export const createSeries = defineWrite({
     chatLabel: optText(40),
     rsvpMode: rsvpMode.optional(),
     allowTypewriter: z.boolean().default(false).describe("House rule: allow single-middle (typewriter) lineups"),
+    hideFromCrewLink: hideFromCrewLink.default(false),
     coed: z
       .object({ category: z.string().trim().min(1).max(20), minOnCourt: z.number().int().min(1).max(6) })
       .optional()
@@ -193,6 +198,7 @@ export const createSeries = defineWrite({
         chatLabel: input.chatLabel ?? null,
         rsvpMode: input.rsvpMode ?? null,
         allowTypewriter: input.allowTypewriter,
+        hideFromCrewLink: input.hideFromCrewLink,
         coedCategory: input.coed?.category ?? null,
         coedMinOnCourt: input.coed?.minOnCourt ?? null,
       })
@@ -394,13 +400,16 @@ export const archiveSeries = defineWrite({
   },
 });
 
-type SeriesPatch = Partial<Pick<SeriesRow, "name" | "chatUrl" | "chatLabel" | "rsvpMode" | "allowTypewriter">>;
+type SeriesPatch = Partial<
+  Pick<SeriesRow, "name" | "chatUrl" | "chatLabel" | "rsvpMode" | "allowTypewriter" | "hideFromCrewLink">
+>;
 const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
   name: "name",
   chatUrl: "chat link",
   chatLabel: "chat label",
   rsvpMode: "RSVP mode",
   allowTypewriter: "single-middle rule",
+  hideFromCrewLink: "crew link",
 };
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -408,7 +417,7 @@ export const updateSeries = defineWrite({
   name: "update_series",
   title: "Edit a series",
   description:
-    'Rename a series or change its chat link, RSVP mode or single-middle house rule. rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.',
+    'Rename a series or change its chat link, RSVP mode, single-middle house rule, or whether its events show on the crew\'s RSVP link (hideFromCrewLink). rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.',
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -419,6 +428,7 @@ export const updateSeries = defineWrite({
     chatLabel: optText(40),
     rsvpMode: rsvpMode.nullable().optional().describe("Null = use the crew default"),
     allowTypewriter: z.boolean().optional(),
+    hideFromCrewLink: hideFromCrewLink.optional(),
     expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
   }),
   async run(ctx, { seriesId, expectedVersion: expected, ...patch }) {
