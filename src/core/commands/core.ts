@@ -34,11 +34,11 @@ export type Actor =
    */
   | { kind: "player"; personId: string; viaUserId?: string }
   /**
-   * Someone on a shared event or series RSVP link (ADR 0013). Not a person:
+   * Someone on a shared event, series or crew RSVP link (ADR 0013, 0014). Not a person:
    * they pick a name per request, so commands take the person as input and
    * keep to the link's event or series.
    */
-  | { kind: "link"; link: { kind: "event" | "series"; id: string } }
+  | { kind: "link"; link: { kind: "event" | "series" | "crew"; id: string } }
   | { kind: "system" };
 
 /** Stable identity string, used to bind confirm tokens to whoever previewed. */

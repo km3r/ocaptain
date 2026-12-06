@@ -1,5 +1,5 @@
 /**
- * The home-screen icon of an installed player link (ADR 0014): the crew's
+ * The home-screen icon of an installed player link (ADR 0015): the crew's
  * emoji on its colour, so "My games" looks like the crew's. A link that
  * doesn't work, or too many requests, gets the plain app mark.
  */

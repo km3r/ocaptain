@@ -1,5 +1,5 @@
 /**
- * A crew's look (ADR 0014): an emoji, a decorative colour, and cover emoji for
+ * A crew's look (ADR 0015): an emoji, a decorative colour, and cover emoji for
  * series and events. Pure rules, no DB or React.
  *
  * The crew colour is decorative only. It paints header bands, emoji tiles,

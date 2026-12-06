@@ -211,6 +211,25 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
                 />
               </Field>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Photo album link" hint="Shared photos (Google Photos, iCloud), for recaps.">
+                <input
+                  name="albumUrl"
+                  type="url"
+                  defaultValue={x.album?.url ?? ""}
+                  placeholder="https://"
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Album name">
+                <input
+                  name="albumLabel"
+                  defaultValue={x.album?.label ?? ""}
+                  placeholder="Photos"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
             <Field label="Who answers RSVPs" hint="Events can override this.">
               <select name="rsvpMode" defaultValue={x.rsvpMode ?? ""} className={selectClass}>
                 <option value="">Crew default ({crew.rsvpMode === "players" ? "players" : "organizers"})</option>
@@ -230,6 +249,21 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
                 Allow a single middle (typewriter) in lineups
               </label>
             )}
+            <label className="flex min-h-11 items-start gap-2 py-2 text-sm">
+              <input type="hidden" name="hideFromCrewLinkShown" value="1" />
+              <input
+                type="checkbox"
+                name="hideFromCrewLink"
+                defaultChecked={x.hideFromCrewLink}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+              />
+              <span>
+                Keep off the crew link
+                <span className="block text-muted">
+                  Its games won’t show on the crew’s RSVP link. Its own link and player links still work.
+                </span>
+              </span>
+            </label>
             <div className="flex gap-2 *:flex-1">
               <CancelButton />
               <SubmitButton className={btn.secondary}>Save series settings</SubmitButton>

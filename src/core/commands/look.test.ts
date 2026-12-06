@@ -1,4 +1,4 @@
-/** A crew's look: emoji, decorative colour and covers (ADR 0014). */
+/** A crew's look: emoji, decorative colour and covers (ADR 0015). */
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCrew, updateCrew } from "./crew";
 import { createEvent, getEvent, listEvents, updateEvent } from "./events";

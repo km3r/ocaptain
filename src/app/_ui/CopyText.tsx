@@ -16,11 +16,14 @@ export function CopyText({
   label = "Update text",
   copyLabel = "Copy update",
   rows,
+  shareUrl = null,
 }: {
   text: string;
   chat?: { url: string; label: string } | null;
   label?: string;
   copyLabel?: string;
+  /** The link to share as a link (an RSVP link in the text), so the chat shows its preview card. */
+  shareUrl?: string | null;
   /** Visible lines; defaults to the text's own line count. */
   rows?: number;
 }) {
@@ -57,7 +60,7 @@ export function CopyText({
           {state === "copied" ? "Copied" : copyLabel}
         </button>
         {share && (
-          <button type="button" className={btn.secondary} onClick={() => void shareText(text)}>
+          <button type="button" className={btn.secondary} onClick={() => void shareText(text, { url: shareUrl })}>
             Share…
           </button>
         )}
@@ -95,5 +98,78 @@ export function CopyHandle({ handle }: { handle: string }) {
       <span>{copied ? "Copied" : handle}</span>
       {!copied && <span className="text-[11px] font-semibold text-white/80">Tap to copy</span>}
     </button>
+  );
+}
+
+/**
+ * One tap to the share sheet with a ready-made update (Home's event cards, ideation review Q2). Where there's
+ * no share sheet (most desktops) it copies the text instead.
+ */
+export function ShareButton({
+  text,
+  url = null,
+  label,
+  className,
+}: {
+  text: string;
+  url?: string | null;
+  /** Accessible name, e.g. "Share Saturday 4s". */
+  label: string;
+  className?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const share = useSyncExternalStore(noSubscribe, canShare, () => false);
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={className}
+      onClick={async () => {
+        if (share) {
+          await shareText(text, { url });
+          return;
+        }
+        if (await copyText(text)) {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        }
+      }}
+    >
+      {copied ? "Copied" : share ? "Share" : "Copy update"}
+    </button>
+  );
+}
+
+/**
+ * The event's chat update with a switch for naming who hasn't answered (ideation review Q7): some groups find
+ * it pushy. Both texts come from draft_chat_update (nudge on and off).
+ */
+export function UpdateText({
+  withNames,
+  withoutNames,
+  chat,
+  shareUrl,
+}: {
+  withNames: string;
+  withoutNames: string;
+  chat: { url: string; label: string } | null;
+  shareUrl: string | null;
+}) {
+  const [names, setNames] = useState(true);
+  return (
+    <div className="flex flex-col gap-2">
+      {withNames !== withoutNames && (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={names}
+            onChange={(e) => setNames(e.target.checked)}
+            className="h-5 w-5 accent-accent"
+          />
+          Name who hasn’t answered
+        </label>
+      )}
+      <CopyText text={names ? withNames : withoutNames} chat={chat} shareUrl={shareUrl} />
+    </div>
   );
 }

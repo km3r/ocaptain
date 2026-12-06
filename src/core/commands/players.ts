@@ -14,8 +14,9 @@
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { describeNeeds } from "@/domain/chatUpdate";
 import { crewLook, resolveCover, type CrewLook } from "@/domain/look";
-import { formatCents } from "@/domain/money";
+import { formatCents, paymentLink } from "@/domain/money";
 import {
   describeSelfRsvpBlock,
   resolveRsvpMode,
@@ -27,6 +28,7 @@ import {
 import { formatWhen } from "@/domain/time";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
+import { dropPushSubscriptions } from "../push";
 import { calendarFeedUrl, linkVersion, newLinkNonce, playerLinkSecret, playerLinkUrl } from "../player-links";
 import {
   CommandError,
@@ -41,7 +43,7 @@ import { chargeViews } from "./money";
 import { resolvePerson, type PersonRow } from "./resolve";
 import { setRsvps } from "./rsvps";
 import { eventId, optText, personRef } from "./schemas";
-import { loadEventBundles, type EventBundle } from "./views";
+import { coverageOf, loadEventBundles, type EventBundle } from "./views";
 
 // ── Links ────────────────────────────────────────────────────────────────
 
@@ -125,6 +127,9 @@ async function setLinkNonce(
     )
     .returning({ id: s.people.id });
   if (!r.length) throw new CommandError("conflict", `${p.name}'s link changed just now. Reload and try again.`);
+  // Notifications that came through the old link stop with it, like its calendar feed (ADR 0016).
+  if (from !== null) await dropPushSubscriptions(ctx.db, p.id, "link");
+  if (cut.unlinkAccount) await dropPushSubscriptions(ctx.db, p.id, "account");
 }
 
 /** What else stops (or doesn't) when an existing link goes, in words for the preview. */
@@ -218,7 +223,7 @@ export const revokePlayerLink = defineConsequential({
 export interface PlayerEvent {
   id: string;
   title: string;
-  /** Cover emoji: the event's, its series', or the crew's (ADR 0014). */
+  /** Cover emoji: the event's, its series', or the crew's (ADR 0015). */
   cover: string;
   kind: s.SeriesKind;
   series: string | null;
@@ -243,6 +248,12 @@ export interface PlayerEvent {
   myNote: string | null;
   counts: { in: number; maybe: number; waitlist: number };
   capacity: number | null;
+  /** Open spots under the capacity (0 = full, so "in" joins the waitlist); null without a capacity. */
+  spotsLeft: number | null;
+  /** What the court still needs from who's in, e.g. ["1 S", "1 MB"] (counts only). Empty when covered, over, or nobody's in yet. */
+  needs: string[];
+  /** `me`'s place on the waitlist (1 = next in), or null. */
+  waitlistPlace: number | null;
   /** Names only, never contact details or notes. */
   whoIsIn: string[];
   /** Crew-local close time for self-RSVP, if set. */
@@ -264,18 +275,24 @@ export interface PlayerMoneyLine {
   collector: { name: string; paymentHandle: string | null } | null;
   /** "Pay Maya", or when an estimate becomes final. */
   note: string;
+  /** Owed lines with a Venmo collector who shows their handle: Venmo's pay screen, amount filled in (Q8). */
+  payUrl: string | null;
+  /** The player said "I sent it" (claim_paid, M7); still owed until the organizer marks it paid. */
+  claimedAt: string | null;
   chat: { url: string; label: string } | null;
 }
 
 export interface PlayerView {
   crewName: string;
-  /** The crew's emoji and decorative colour, defaults filled in (ADR 0014). */
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
   look: CrewLook;
   /** `hasAccount`: someone signed in as this person (ADR 0011). */
   person: { id: string; name: string; greeting: string; hasAccount: boolean };
   days: number;
   events: PlayerEvent[];
   money: { owedCents: number; owed: string; lines: PlayerMoneyLine[] };
+  /** Push notification kinds the crew allows (ADR 0016); the player turns them on per device. */
+  pushKinds: s.PushKind[];
   /**
    * The person's read-only calendar subscribe link, null until they make one.
    * Only when the player is asking (a link or their account), never to organizers or agents.
@@ -386,6 +403,8 @@ async function playerView(
           amount: share.amount,
           collector,
           note: collector ? `Pay ${collector.name}` : "Pay the organizer",
+          payUrl: paymentLink(collector?.paymentHandle, share.amountCents, title, ctx.crew.currency),
+          claimedAt: share.claimedAt,
           chat: v.chat,
         },
       ];
@@ -403,6 +422,8 @@ async function playerView(
         amount: `Est. ${money(each)}`,
         collector,
         note: closes ? `Final when RSVPs close ${closes}` : "Final once the organizer locks it in",
+        payUrl: null,
+        claimedAt: null,
         chat: v.chat,
       },
     ];
@@ -421,6 +442,7 @@ async function playerView(
       hasAccount: me.userId !== null,
     },
     days: "days" in q ? q.days : 0,
+    pushKinds: s.PUSH_KINDS.filter((k) => !ctx.crew.pushOff.includes(k)),
     events,
     money: { owedCents, owed: money(owedCents), lines },
     ...(ctx.actor.kind === "player"
@@ -488,6 +510,19 @@ export function playerEvent(
     myNote: ownShares ? (mine?.note ?? null) : null,
     counts: { in: count("in"), maybe: count("maybe"), waitlist: count("waitlist") },
     capacity: ev.capacity,
+    spotsLeft: ev.capacity === null ? null : Math.max(0, ev.capacity - count("in")),
+    needs: (() => {
+      const cov = ev.status === "scheduled" && ev.startsAt.getTime() > ctx.now.getTime() ? coverageOf(b) : null;
+      // With nobody in yet, "need everyone" says nothing.
+      return cov && cov.inCount > 0 ? describeNeeds(cov) : [];
+    })(),
+    waitlistPlace:
+      mine?.status === "waitlist"
+        ? b.rsvps
+            .filter((r) => r.status === "waitlist")
+            .sort((a, z) => a.updatedAt.getTime() - z.updatedAt.getTime())
+            .findIndex((r) => r.personId === mine.personId) + 1
+        : null,
     whoIsIn: b.rsvps
       .filter((r) => r.status === "in")
       .map((r) => r.person.name)

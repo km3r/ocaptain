@@ -3,10 +3,10 @@ import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
 import { CrewLine, EmojiTile } from "@/app/_ui/look";
-import { EventCard } from "@/app/_ui/EventCard";
+import { EventCard, hasEnded } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
 import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getAttention, getCrew, listEvents, type AttentionView } from "@/core/commands";
+import { draftChatUpdate, getAttention, getCrew, listEvents, type AttentionView } from "@/core/commands";
 import { localDate } from "@/domain/time";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { read } from "@/lib/run";
@@ -30,12 +30,29 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
   const date = new Date();
   const now = date.getTime();
   const today = localDate(date, crew.timezone);
-  const [attention, events, info] = await Promise.all([
+  const [attention, events, info, lately] = await Promise.all([
     read(ctx, getAttention, {}),
     read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
     read(ctx, getCrew, {}),
+    read(ctx, listEvents, { from: toIsoDate(parseIsoDate(today) - 86_400_000), to: today }),
   ]);
+  // The day after a one-off game: offer to run it back (ideation review M4).
+  const runBack = lately.filter(
+    (e) =>
+      !e.series &&
+      e.status === "scheduled" &&
+      hasEnded(e, now) &&
+      now - Date.parse(e.endsAt ?? e.startsAt) < 36 * 3600_000,
+  );
   const shown = kind ? events.filter((e) => e.kind === kind) : events;
+  // A ready-made update per upcoming event, for one-tap Share on its card.
+  const updates = new Map(
+    await Promise.all(
+      shown
+        .filter((e) => e.status === "scheduled" && !hasEnded(e, now))
+        .map(async (e) => [e.id, await read(ctx, draftChatUpdate, { eventId: e.id })] as const),
+    ),
+  );
   // A new crew: guide the setup instead of showing filters and an empty activity log.
   const settingUp = info.people < 4 || (events.length === 0 && attention.items.length === 0);
   const urgent = attention.items.filter((a) => a.severity === "high").length;
@@ -110,6 +127,20 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           </Card>
         )}
 
+        {runBack.map((e) => (
+          <Link
+            key={e.id}
+            href={`/events/${e.id}#run-it-back`}
+            className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+          >
+            <span>
+              <strong className="font-semibold">{e.title}</strong> was {e.localDate === today ? "today" : "yesterday"}.{" "}
+              <span className="font-semibold text-accent">Run it back?</span>
+            </span>
+            <Chevron />
+          </Link>
+        ))}
+
         {settingUp ? (
           <SetUp people={info.people} organizers={info.organizers.length} />
         ) : (
@@ -137,7 +168,10 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
       </div>
       <div className="flex flex-col gap-3 px-4">
         {shown.length ? (
-          shown.map((e) => <EventCard key={e.id} e={e} now={now} />)
+          shown.map((e) => {
+            const u = updates.get(e.id);
+            return <EventCard key={e.id} e={e} now={now} share={u ? { text: u.text, url: u.rsvpUrl } : null} />;
+          })
         ) : (
           <Empty>
             {kind ? `No ${kindLabel(kind).toLowerCase()} events in the next 10 days.` : "Nothing in the next 10 days."}{" "}
@@ -155,7 +189,9 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
 function attentionHref(a: AttentionView): string {
   const base = a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`;
   if (a.kind === "no_lineup" && a.eventId) return `${base}/lineups`;
-  if (a.kind === "unpaid" || a.kind === "charge_not_finalized") return `${base}/money`;
+  if (a.kind === "unpaid" || a.kind === "charge_not_finalized" || a.kind === "payment_claimed") return `${base}/money`;
+  if (a.kind === "game_soon" || a.kind === "maybes_pending") return `${base}#update`;
+  if (a.kind === "recap_ready") return `${base}#recap`;
   return base;
 }
 

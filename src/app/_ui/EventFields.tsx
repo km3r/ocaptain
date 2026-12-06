@@ -72,6 +72,25 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
           />
         </Field>
       </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Photo album link" hint="Shared photos, for the recap. Overrides the series one.">
+          <input
+            name="albumUrl"
+            type="url"
+            defaultValue={e?.albumOverride.url ?? ""}
+            placeholder="https://"
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Album name">
+          <input
+            name="albumLabel"
+            defaultValue={e?.albumOverride.label ?? ""}
+            placeholder="Photos"
+            className={inputClass}
+          />
+        </Field>
+      </div>
       <Field label="Capacity" hint="Leave empty for no limit.">
         <input
           name="capacity"
@@ -114,6 +133,23 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
             />
           </Field>
         </div>
+        <label className="flex min-h-11 items-start gap-2 text-sm">
+          <input type="hidden" name="hideFromCrewLinkShown" value="1" />
+          <input
+            type="checkbox"
+            name="hideFromCrewLink"
+            defaultChecked={e?.hideFromCrewLink.own ?? false}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+          />
+          <span>
+            Keep off the crew link
+            <span className="block text-muted">
+              {e?.hideFromCrewLink.bySeries
+                ? "Its series is already kept off the crew’s RSVP link."
+                : "It won’t show on the crew’s RSVP link. Its own link and player links still work."}
+            </span>
+          </span>
+        </label>
       </fieldset>
       <Field label="Notes">
         <textarea name="notes" rows={3} defaultValue={e?.notes ?? ""} className={`${inputClass} py-2`} />

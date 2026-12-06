@@ -4,6 +4,7 @@ import { z } from "zod";
 import { crewLook, type CrewColor } from "@/domain/look";
 import * as s from "@/db/schema";
 import { inviteStatus } from "../invites";
+import { pushConfig } from "../push";
 import { actorUserId, CommandError, defineRead, defineWrite, type RunContext } from "./core";
 import { crewColor, emoji, rsvpMode, storedEmoji } from "./schemas";
 
@@ -17,7 +18,7 @@ export interface CrewView {
   rsvpMode: s.RsvpMode;
   /** The crew's emoji, or null for the default (🏐). `look` has it filled in. */
   emoji: string | null;
-  /** Decorative only: header bands, emoji tiles, link previews. Never a status colour (ADR 0014). */
+  /** Decorative only: header bands, emoji tiles, link previews. Never a status colour (ADR 0015). */
   color: CrewColor;
   /** `id` is what remove_co_captain takes. Emails only with admin. */
   organizers: { id: string; name: string; role: "owner" | "organizer"; email?: string; isYou: boolean }[];
@@ -30,11 +31,16 @@ export interface CrewView {
   playerLinks: number;
   /** Active people someone signed in as. */
   accounts: number;
+  /**
+   * Opt-in push notifications to players (ADR 0016): whether this server can send them, which kinds the
+   * crew allows (update_crew pushKinds), and how many people turned them on on at least one device.
+   */
+  push: { configured: boolean; kinds: Record<s.PushKind, boolean>; people: number };
 }
 
 async function crewView(ctx: RunContext): Promise<CrewView> {
   const admin = ctx.scopes.has("admin");
-  const [organizers, people, invites] = await Promise.all([
+  const [organizers, people, invites, pushPeople] = await Promise.all([
     ctx.db
       .select({ id: s.user.id, name: s.user.name, email: s.user.email, role: s.crewMembers.role })
       .from(s.crewMembers)
@@ -53,6 +59,10 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
           .where(eq(s.crewInvites.crewId, ctx.crewId))
           .orderBy(asc(s.crewInvites.expiresAt))
       : [],
+    ctx.db
+      .selectDistinct({ personId: s.pushSubscriptions.personId })
+      .from(s.pushSubscriptions)
+      .where(eq(s.pushSubscriptions.crewId, ctx.crewId)),
   ]);
   const me = actorUserId(ctx.actor);
   return {
@@ -92,6 +102,14 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
     people: people.length,
     playerLinks: people.filter((p) => p.token !== null).length,
     accounts: people.filter((p) => p.userId !== null).length,
+    push: {
+      configured: pushConfig() !== null,
+      kinds: Object.fromEntries(s.PUSH_KINDS.map((k) => [k, !ctx.crew.pushOff.includes(k)])) as Record<
+        s.PushKind,
+        boolean
+      >,
+      people: pushPeople.length,
+    },
   };
 }
 
@@ -111,6 +129,7 @@ type CrewPatch = {
   timezone?: string;
   emoji?: string | null;
   color?: string | null;
+  pushOff?: s.PushKind[];
 };
 
 const isTimeZone = (z: string) => {
@@ -134,7 +153,7 @@ export const updateCrew = defineWrite({
   name: "update_crew",
   title: "Edit crew settings",
   description:
-    'Rename the crew, set its emoji and colour, change its default RSVP mode, or fix its time zone. The emoji and colour show on player and RSVP links, link previews and the app header; the colour is decorative and never marks status. "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
+    'Rename the crew, set its emoji and colour, change its default RSVP mode, fix its time zone, or choose which opt-in push notifications players may get (pushKinds). The emoji and colour show on player and RSVP links, link previews and the app header; the colour is decorative and never marks status. "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
   scope: "admin",
   idempotent: true,
   destructive: false,
@@ -144,9 +163,23 @@ export const updateCrew = defineWrite({
     timezone: timezone.optional(),
     emoji: emoji.describe('One emoji for the crew, e.g. "🦈". Null or "" = the default volleyball'),
     color: crewColor.optional().describe("Decorative crew colour: sand (default), sky, clay or chalk"),
+    pushKinds: z
+      .array(z.enum(s.PUSH_KINDS))
+      .optional()
+      .describe(
+        "The push notifications players may get, if they turn them on on their own device: game_reminder (a day before, to people who are in), moved_up (when an organizer moves someone off the waitlist), rsvp_closing (2 hours before RSVPs close, to maybes and people who haven't answered). Kinds left out are off. ocaptain sends nothing else.",
+      ),
   }),
   async run(ctx, input) {
     const changes: CrewPatch = {};
+    if (input.pushKinds !== undefined) {
+      const off = s.PUSH_KINDS.filter((k) => !input.pushKinds?.includes(k));
+      if (
+        JSON.stringify(off) !==
+        JSON.stringify([...ctx.crew.pushOff].sort((a, z) => s.PUSH_KINDS.indexOf(a) - s.PUSH_KINDS.indexOf(z)))
+      )
+        changes.pushOff = off;
+    }
     if (input.name !== undefined && input.name !== ctx.crew.name) changes.name = input.name;
     if (input.rsvpMode !== undefined && input.rsvpMode !== ctx.crew.rsvpMode) changes.rsvpMode = input.rsvpMode;
     if (input.timezone !== undefined && input.timezone !== ctx.crew.timezone) changes.timezone = input.timezone;
@@ -159,6 +192,7 @@ export const updateCrew = defineWrite({
       ...(changes.name ? { name: ctx.crew.name } : {}),
       ...(changes.rsvpMode ? { rsvpMode: ctx.crew.rsvpMode } : {}),
       ...(changes.timezone ? { timezone: ctx.crew.timezone } : {}),
+      ...(changes.pushOff ? { pushOff: ctx.crew.pushOff } : {}),
       ...("emoji" in changes ? { emoji: ctx.crew.emoji } : {}),
       ...("color" in changes ? { color: ctx.crew.color } : {}),
     };
@@ -173,6 +207,11 @@ export const updateCrew = defineWrite({
       changes.timezone ? `time zone ${changes.timezone} (event times now show in it)` : null,
       "emoji" in changes ? (changes.emoji ? `emoji ${changes.emoji}` : "default emoji") : null,
       changes.color ? `colour ${changes.color}` : null,
+      changes.pushOff
+        ? changes.pushOff.length === s.PUSH_KINDS.length
+          ? "no push notifications"
+          : `push notifications: ${s.PUSH_KINDS.filter((k) => !changes.pushOff?.includes(k)).join(", ")}`
+        : null,
     ].filter(Boolean);
     const next = { ...ctx, crew: { ...ctx.crew, ...changes } };
     return {
@@ -188,6 +227,7 @@ export const updateCrew = defineWrite({
       timezone: z.string().optional(),
       emoji: z.string().nullable().optional(),
       color: z.string().nullable().optional(),
+      pushOff: z.array(z.enum(s.PUSH_KINDS)).optional(),
     });
     const { before, after } = z.object({ before: patch, after: patch }).parse(data);
     const moved =
@@ -195,7 +235,8 @@ export const updateCrew = defineWrite({
       (after.rsvpMode !== undefined && after.rsvpMode !== ctx.crew.rsvpMode) ||
       (after.timezone !== undefined && after.timezone !== ctx.crew.timezone) ||
       (after.emoji !== undefined && after.emoji !== ctx.crew.emoji) ||
-      (after.color !== undefined && after.color !== ctx.crew.color);
+      (after.color !== undefined && after.color !== ctx.crew.color) ||
+      (after.pushOff !== undefined && JSON.stringify(after.pushOff) !== JSON.stringify(ctx.crew.pushOff));
     if (moved) throw new CommandError("conflict", "Crew settings changed again since. Change them directly instead.");
     await ctx.db.update(s.crews).set(before).where(eq(s.crews.id, ctx.crewId));
     return { summary: "Restored the previous crew settings" };

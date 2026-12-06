@@ -4,18 +4,30 @@ import { Suspense } from "react";
 import { crewColorAttr, LinkHero } from "@/app/_ui/look";
 import { PlayerGames } from "@/app/_ui/PlayerGames";
 import { Skeleton } from "@/app/_ui/ui";
-import { getPlayerView } from "@/core/commands";
+import { execute, getPlayerView } from "@/core/commands";
 import { DEAD_LINK, playerSession } from "@/lib/player";
 import { clientIp, overLimit } from "@/lib/rate-limit";
+import { publicOrigin } from "@/lib/link-preview";
 import { read } from "@/lib/run";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
-import { playerCalendarAction, playerRsvpAction } from "../actions";
+import { PushToggle } from "@/app/_ui/PushToggle";
+import { PUSH_KIND_LABELS, pushConfig } from "@/core/push";
+import { playerCalendarAction, playerClaimAction, playerPushAction, playerRsvpAction } from "../actions";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export async function generateMetadata({ params }: PageProps<"/p/[token]">): Promise<Metadata> {
   const { token } = await params;
+  await connection();
+  // Generic on purpose (ideation review Q1): a preview of someone's personal link travels further than they think.
+  const session = await playerSession(token);
+  const v = session ? await execute(session.ctx, getPlayerView, { days: 1 }) : null;
+  const title = v?.ok && v.status === "done" ? `Your games with ${v.result.crewName}` : "Your games";
+  const origin = publicOrigin();
   return {
-    title: "Your games",
+    title: { absolute: title },
+    description: "Your games, your RSVPs and what you owe. This link is just for you.",
+    openGraph: { title, description: "Your games and RSVPs. This link is just for you.", siteName: "ocaptain" },
+    ...(origin ? { metadataBase: origin } : {}),
     referrer: "no-referrer",
     robots: { index: false, follow: false },
     // Installing from here opens this link (src/app/p/[token]/manifest.webmanifest).
@@ -45,6 +57,7 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
   const session = await playerSession(token);
   if (!session) return <Notice title="Link not working">{DEAD_LINK}</Notice>;
   const v = await read(session.ctx, getPlayerView, { days: 14 });
+  const push = pushConfig();
   return (
     <div {...crewColorAttr(v.look.color)} className="flex flex-1 flex-col">
       <LinkHero look={v.look} crewName={v.crewName} title={`Hey ${v.person.greeting}`}>
@@ -53,9 +66,23 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
         </p>
       </LinkHero>
       <div className="mx-auto flex w-full max-w-md flex-col gap-3.5 px-4 pt-4 pb-8">
-        <PlayerGames v={v} rsvp={{ action: playerRsvpAction, hidden: { token } }} />
+        <PlayerGames
+          v={v}
+          rsvp={{ action: playerRsvpAction, hidden: { token } }}
+          claim={{ action: playerClaimAction, hidden: { token } }}
+          icsHref={(id) => `/p/${token}/e/${id}/game.ics`}
+        />
 
         <CalendarSubscribe feed={v.calendarFeed ?? null} action={playerCalendarAction} hidden={{ token }} />
+
+        {push && v.pushKinds.length > 0 && (
+          <PushToggle
+            vapidPublicKey={push.publicKey}
+            kinds={v.pushKinds.map((k) => PUSH_KIND_LABELS[k])}
+            action={playerPushAction}
+            hidden={{ token }}
+          />
+        )}
 
         <div className="flex flex-col items-center">
           <a

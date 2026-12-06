@@ -13,6 +13,7 @@ import {
   coverEmoji,
   expectedVersion,
   formatId,
+  hideFromCrewLink,
   isoDate,
   localTime,
   optText,
@@ -33,11 +34,15 @@ export interface SeriesSummary {
   format: string;
   venue: { id: string; name: string } | null;
   chat: { url: string; label: string } | null;
-  /** Cover emoji its events show unless they set their own. Null = the crew emoji (ADR 0014). */
+  /** Cover emoji its events show unless they set their own. Null = the crew emoji (ADR 0015). */
   coverEmoji: string | null;
   allowTypewriter: boolean;
   coed: { category: string; minOnCourt: number } | null;
   rsvpMode: s.RsvpMode | null;
+  /** Its events stay off the crew's RSVP link (ADR 0014). */
+  hideFromCrewLink: boolean;
+  /** A shared photo album for recaps (draft_recap); events can override it. */
+  album: { url: string; label: string } | null;
   archived: boolean;
   regulars: number;
   subs: number;
@@ -73,6 +78,8 @@ async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSumm
       allowTypewriter: r.allowTypewriter,
       coed: r.coedCategory && r.coedMinOnCourt ? { category: r.coedCategory, minOnCourt: r.coedMinOnCourt } : null,
       rsvpMode: r.rsvpMode,
+      hideFromCrewLink: r.hideFromCrewLink,
+      album: r.albumUrl ? { url: r.albumUrl, label: r.albumLabel ?? "Photos" } : null,
       archived: r.archivedAt !== null,
       regulars: mine.filter((x) => x.role === "regular").length,
       subs: mine.filter((x) => x.role === "sub").length,
@@ -149,6 +156,9 @@ export const createSeries = defineWrite({
     rsvpMode: rsvpMode.optional(),
     coverEmoji,
     allowTypewriter: z.boolean().default(false).describe("House rule: allow single-middle (typewriter) lineups"),
+    hideFromCrewLink: hideFromCrewLink.default(false),
+    albumUrl: url.optional().describe("A shared photo album link, for recaps"),
+    albumLabel: optText(40),
     coed: z
       .object({ category: z.string().trim().min(1).max(20), minOnCourt: z.number().int().min(1).max(6) })
       .optional()
@@ -200,6 +210,9 @@ export const createSeries = defineWrite({
         rsvpMode: input.rsvpMode ?? null,
         coverEmoji: storedEmoji(input.coverEmoji) ?? null,
         allowTypewriter: input.allowTypewriter,
+        hideFromCrewLink: input.hideFromCrewLink,
+        albumUrl: input.albumUrl ?? null,
+        albumLabel: input.albumLabel ?? null,
         coedCategory: input.coed?.category ?? null,
         coedMinOnCourt: input.coed?.minOnCourt ?? null,
       })
@@ -402,7 +415,18 @@ export const archiveSeries = defineWrite({
 });
 
 type SeriesPatch = Partial<
-  Pick<SeriesRow, "name" | "chatUrl" | "chatLabel" | "rsvpMode" | "allowTypewriter" | "coverEmoji">
+  Pick<
+    SeriesRow,
+    | "name"
+    | "chatUrl"
+    | "chatLabel"
+    | "rsvpMode"
+    | "allowTypewriter"
+    | "coverEmoji"
+    | "hideFromCrewLink"
+    | "albumUrl"
+    | "albumLabel"
+  >
 >;
 const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
   name: "name",
@@ -411,14 +435,16 @@ const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
   rsvpMode: "RSVP mode",
   allowTypewriter: "single-middle rule",
   coverEmoji: "cover",
+  hideFromCrewLink: "crew link",
+  albumUrl: "album link",
+  albumLabel: "album label",
 };
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export const updateSeries = defineWrite({
   name: "update_series",
   title: "Edit a series",
-  description:
-    'Rename a series or change its chat link, cover emoji, RSVP mode or single-middle house rule. rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.',
+  description: `Rename a series or change its chat link, cover emoji, RSVP mode, single-middle house rule, its shared photo album link (albumUrl, for draft_recap), or whether its events show on the crew's RSVP link (hideFromCrewLink). rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.`,
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -430,6 +456,9 @@ export const updateSeries = defineWrite({
     rsvpMode: rsvpMode.nullable().optional().describe("Null = use the crew default"),
     allowTypewriter: z.boolean().optional(),
     coverEmoji,
+    hideFromCrewLink: hideFromCrewLink.optional(),
+    albumUrl: url.nullable().optional().describe("A shared photo album link, for recaps (draft_recap); null clears"),
+    albumLabel: optText(40),
     expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
   }),
   async run(ctx, { seriesId, expectedVersion: expected, coverEmoji: cover, ...rest }) {

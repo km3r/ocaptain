@@ -9,6 +9,7 @@ export * from "./lineups";
 export * from "./money";
 export * from "./people";
 export * from "./players";
+export * from "./repeat";
 export * from "./rsvp-links";
 export * from "./rsvps";
 export * from "./series";

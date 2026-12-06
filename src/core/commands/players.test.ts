@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as s from "@/db/schema";
 import { playerLinkToken, resolvePlayerLink, verifyPlayerLinkToken } from "../player-links";
 import { getCrew, updateCrew } from "./crew";
-import { getEvent } from "./events";
+import { getEvent, updateEvent } from "./events";
 import type { AnyCommand, CommandContext } from "./core";
 import { execute, type InputOf, type OutputOf } from "./execute";
 import { listActivity } from "./feed";
@@ -19,7 +19,7 @@ import {
 import { allCommands, getCommand, playerOnlyCommands } from "./registry";
 import { setRsvps } from "./rsvps";
 import { updateSeries } from "./series";
-import { LINK_SECRET, setup } from "./testing";
+import { LINK_SECRET, NOW, setup } from "./testing";
 import { undo } from "./undo";
 
 let t: Awaited<ReturnType<typeof setup>>;
@@ -73,10 +73,32 @@ describe("get_player_view", () => {
     expect(v.money.lines[0]?.note).toMatch(/^Final when RSVPs close Fri/);
   });
 
+  it("says what the court needs, how many spots are left, and a waitlisted player's place (Q6)", async () => {
+    const sat = (await t.ok(jordan, getPlayerView, {})).events.find((e) => e.id === t.seeded.pickupId);
+    expect(sat).toMatchObject({ capacity: 8, spotsLeft: 2, waitlistPlace: null });
+    expect(Array.isArray(sat?.needs)).toBe(true);
+    await t.ok(t.ctx(), updateEvent, { eventId: t.seeded.pickupId, capacity: 6 });
+    await t.ok(t.player(t.seeded.people.lena), setMyRsvp, { eventId: t.seeded.pickupId, status: "in" });
+    await t.ok(t.player(t.seeded.people.ren, { now: new Date(NOW.getTime() + 1000) }), setMyRsvp, {
+      eventId: t.seeded.pickupId,
+      status: "in",
+    });
+    const ren = (await t.ok(t.player(t.seeded.people.ren), getPlayerView, {})).events.find(
+      (e) => e.id === t.seeded.pickupId,
+    );
+    expect(ren).toMatchObject({ spotsLeft: 0, waitlistPlace: 2, myStatus: "waitlist" });
+  });
+
   it("lists finalized shares a player still owes", async () => {
     const ben = await t.ok(t.player(t.seeded.people.ben), getPlayerView, {});
     expect(ben.money.owedCents).toBeGreaterThan(0);
     expect(ben.money.lines.some((l) => l.kind === "owed" && l.title.includes("season fee"))).toBe(true);
+    // Maya shows her Venmo handle, so an owed line gets a pay link with the amount (Q8); estimates don't.
+    for (const l of ben.money.lines)
+      if (l.kind === "owed" && l.collector?.paymentHandle?.includes("Venmo"))
+        expect(l.payUrl).toContain(`amount=${(l.amountCents / 100).toFixed(2)}`);
+      else expect(l.payUrl).toBeNull();
+    expect(ben.money.lines.some((l) => l.payUrl)).toBe(true);
   });
 
   it("never leaks contact details, notes or categories", async () => {

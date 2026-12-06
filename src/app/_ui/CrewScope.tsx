@@ -8,7 +8,7 @@ import { cx } from "./ui";
  * form inside posts that crew along (CrewStamp) and the action acts there,
  * even after a switch in another tab. For a captain of several crews it
  * also says which crew this is: two crews can share a name. Its crew
- * colour (ADR 0014) paints any crew tiles and bands inside.
+ * colour (ADR 0015) paints any crew tiles and bands inside.
  */
 export function CrewScope({
   session,

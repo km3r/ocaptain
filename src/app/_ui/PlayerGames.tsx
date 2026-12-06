@@ -4,18 +4,34 @@
  */
 import { cx, KindBadge } from "@/app/_ui/ui";
 import type { PlayerEvent, PlayerMoneyLine, PlayerView } from "@/core/commands";
+import { googleCalendarFor } from "@/lib/calendar";
 import { CopyHandle } from "./CopyText";
+import { ClaimButton } from "./ClaimButton";
 import { EmojiTile } from "./look";
 import { PlayerRsvp, type RsvpBinding } from "./PlayerRsvp";
 
-export function PlayerGames({ v, rsvp }: { v: PlayerView; rsvp: RsvpBinding }) {
+/** Where one game's .ics lives for this viewer (a player link, a shared link, /me). */
+export type IcsHref = (eventId: string) => string;
+
+export function PlayerGames({
+  v,
+  rsvp,
+  claim,
+  icsHref,
+}: {
+  v: PlayerView;
+  rsvp: RsvpBinding;
+  /** "I sent it" (claim_paid): the action and who's asking, like `rsvp`. */
+  claim: RsvpBinding;
+  icsHref: IcsHref;
+}) {
   return (
     <>
       {v.money.lines.map((l) => (
-        <MoneyLine key={l.chargeId} l={l} />
+        <MoneyLine key={l.chargeId} l={l} claim={claim} />
       ))}
       {v.events.length ? (
-        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} />)
+        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} icsHref={icsHref} />)
       ) : (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
           Nothing on the calendar for you in the next two weeks.
@@ -25,7 +41,7 @@ export function PlayerGames({ v, rsvp }: { v: PlayerView; rsvp: RsvpBinding }) {
   );
 }
 
-function MoneyLine({ l }: { l: PlayerMoneyLine }) {
+function MoneyLine({ l, claim }: { l: PlayerMoneyLine; claim: RsvpBinding }) {
   return (
     <section
       aria-label={l.kind === "owed" ? "You owe" : "Estimated cost"}
@@ -36,9 +52,24 @@ function MoneyLine({ l }: { l: PlayerMoneyLine }) {
           {l.kind === "owed" ? `You owe ${l.amount}` : l.amount}
         </h2>
         <span className="text-sm font-semibold text-warn-deep">{l.title}</span>
-        <span className="text-sm text-warn-deep">{l.note}</span>
+        <span className="text-sm text-warn-deep">
+          {l.claimedAt ? `You said you sent it. ${l.collector?.name ?? "Your organizer"} will mark it paid.` : l.note}
+        </span>
+        {l.kind === "owed" && <ClaimButton claim={claim} chargeId={l.chargeId} claimed={!!l.claimedAt} />}
       </div>
-      {l.collector?.paymentHandle && <CopyHandle handle={l.collector.paymentHandle} />}
+      <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+        {l.payUrl && (
+          <a
+            href={l.payUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3.5 text-sm font-bold text-white"
+          >
+            Pay {l.amount} on Venmo
+          </a>
+        )}
+        {l.collector?.paymentHandle && <CopyHandle handle={l.collector.paymentHandle} />}
+      </div>
     </section>
   );
 }
@@ -56,7 +87,17 @@ const STATUS_TEXT: Record<string, string> = {
  * says how to answer instead. `bare` leaves out the title block, for a page
  * whose header already shows this one event.
  */
-export function EventCard({ e, rsvp, bare = false }: { e: PlayerEvent; rsvp: RsvpBinding | null; bare?: boolean }) {
+export function EventCard({
+  e,
+  rsvp,
+  icsHref,
+  bare = false,
+}: {
+  e: PlayerEvent;
+  rsvp: RsvpBinding | null;
+  icsHref: IcsHref;
+  bare?: boolean;
+}) {
   const counts = [
     e.capacity ? null : `${e.counts.in} in`,
     e.counts.maybe ? `${e.counts.maybe} maybe` : null,
@@ -88,10 +129,22 @@ export function EventCard({ e, rsvp, bare = false }: { e: PlayerEvent; rsvp: Rsv
       )}
       {bare && e.cancelled && <p className="font-display text-lg font-bold text-warn-ink">Cancelled</p>}
 
+      {/* What the court still needs (Q6); how full it is shows in the spots meter below. */}
+      {!e.cancelled && e.needs.length > 0 && (
+        <p className="text-[13px] font-semibold text-warn-ink">Need: {e.needs.join(", ")}</p>
+      )}
+
       {e.canRsvp ? (
         <>
           {rsvp ? (
-            <PlayerRsvp rsvp={rsvp} eventId={e.id} title={e.title} status={e.myStatus} note={e.myNote} />
+            <PlayerRsvp
+              rsvp={rsvp}
+              eventId={e.id}
+              title={e.title}
+              status={e.myStatus}
+              note={e.myNote}
+              waitlistPlace={e.waitlistPlace}
+            />
           ) : (
             <p className="rounded-xl bg-accent-tint px-3 py-2.5 text-[13px] font-semibold text-accent-ink">
               Pick your name above to answer.
@@ -116,6 +169,8 @@ export function EventCard({ e, rsvp, bare = false }: { e: PlayerEvent; rsvp: Rsv
       {e.capacity && !e.cancelled ? (
         <Spots taken={e.counts.in} capacity={e.capacity} waitlist={e.counts.waitlist} />
       ) : null}
+      {!e.cancelled && <AddToCalendar e={e} icsHref={icsHref} />}
+
       {e.whoIsIn.length > 0 && (
         <p className="text-[13px] text-ink-2">
           <span className="font-semibold">In:</span> {e.whoIsIn.join(", ")}
@@ -135,6 +190,43 @@ export function EventCard({ e, rsvp, bare = false }: { e: PlayerEvent; rsvp: Rsv
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * One game into the phone's calendar (ideation review Q4): an .ics file (Apple, Outlook; it reminds an hour
+ * before) or Google Calendar's own add form. Leads with "You're in" once someone has said they're coming.
+ */
+function AddToCalendar({ e, icsHref }: { e: PlayerEvent; icsHref: IcsHref }) {
+  const coming = e.myStatus === "in" || e.myStatus === "maybe" || e.myStatus === "waitlist";
+  const lead = e.myStatus === "in" ? "You’re in · " : e.myStatus === "maybe" ? "Maybe · " : "";
+  return (
+    <details className="text-[13px]" open={e.myStatus === "in"}>
+      <summary
+        className={cx(
+          "flex min-h-11 cursor-pointer items-center font-semibold",
+          coming ? "text-accent-ink" : "text-ink-2",
+        )}
+      >
+        {lead}Add to calendar
+      </summary>
+      <div className="flex flex-wrap gap-2 pb-1">
+        <a
+          href={icsHref(e.id)}
+          className="inline-flex min-h-11 items-center rounded-xl border border-line-strong px-3 font-semibold"
+        >
+          Apple / Outlook
+        </a>
+        <a
+          href={googleCalendarFor(e)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-11 items-center rounded-xl border border-line-strong px-3 font-semibold"
+        >
+          Google Calendar
+        </a>
+      </div>
+    </details>
   );
 }
 

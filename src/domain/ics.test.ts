@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildIcs, foldLine, icsText } from "./ics";
+import { buildIcs, foldLine, googleCalendarUrl, icsText } from "./ics";
 
 const now = new Date("2026-12-02T18:00:00Z");
 const game = {
@@ -47,5 +47,32 @@ describe("foldLine", () => {
     expect(parts.length).toBeGreaterThan(1);
     for (const p of parts) expect(new TextEncoder().encode(p).length).toBeLessThanOrEqual(75);
     expect(parts.map((p, i) => (i ? p.slice(1) : p)).join("")).toBe(long);
+  });
+});
+
+describe("alarms (Q5)", () => {
+  it("reminds an hour before by default", () => {
+    const ics = buildIcs("c", [game], now);
+    expect(ics).toContain("BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Saturday 4s\r\nTRIGGER:-PT60M\r\nEND:VALARM");
+    // The alarm sits inside its event.
+    expect(ics.indexOf("END:VALARM")).toBeLessThan(ics.indexOf("END:VEVENT"));
+  });
+
+  it("can leave alarms out, and never alarms for a cancelled game", () => {
+    expect(buildIcs("c", [game], now, { alarmMinutes: null })).not.toContain("VALARM");
+    expect(buildIcs("c", [{ ...game, cancelled: true }], now)).not.toContain("VALARM");
+    expect(buildIcs("c", [game], now, { alarmMinutes: 30 })).toContain("TRIGGER:-PT30M");
+  });
+});
+
+describe("googleCalendarUrl", () => {
+  it("fills Google's add-event form with title, UTC times and place only", () => {
+    const u = new URL(googleCalendarUrl(game));
+    expect(u.origin + u.pathname).toBe("https://calendar.google.com/calendar/render");
+    expect(u.searchParams.get("action")).toBe("TEMPLATE");
+    expect(u.searchParams.get("text")).toBe("Saturday 4s");
+    expect(u.searchParams.get("dates")).toBe("20261205T160000Z/20261205T180000Z");
+    expect(u.searchParams.get("location")).toBe("Westside Sand Dome, 2200 W Lake St");
+    expect(u.searchParams.has("details")).toBe(false);
   });
 });

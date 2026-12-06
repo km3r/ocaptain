@@ -6,6 +6,7 @@ import {
   createVenueAction,
   signOutAction,
   updateCrewAction,
+  updatePushKindsAction,
   updateVenueAction,
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
@@ -26,7 +27,9 @@ import {
   selectClass,
   Skeleton,
 } from "@/app/_ui/ui";
-import { getCrew, listActivity, listVenues } from "@/core/commands";
+import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
+import { getCrew, getRsvpLink, listActivity, listVenues } from "@/core/commands";
+import { PUSH_KIND_LABELS, PUSH_KINDS } from "@/core/push";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -48,10 +51,11 @@ export default function Settings() {
 async function SettingsContent() {
   const session = await requireCrew();
   const { ctx, user, crew } = session;
-  const [venues, activity, info] = await Promise.all([
+  const [venues, activity, info, crewLink] = await Promise.all([
     read(ctx, listVenues, {}),
     read(ctx, listActivity, { limit: 5 }),
     read(ctx, getCrew, {}),
+    read(ctx, getRsvpLink, { crew: true }),
   ]);
   return (
     <CrewScope session={session} tag="below">
@@ -102,6 +106,38 @@ async function SettingsContent() {
           <form action={signOutAction}>
             <button className={btn.secondary}>Sign out</button>
           </form>
+        </Card>
+
+        <RsvpLinkCard info={crewLink} />
+
+        <Card aria-labelledby="push" className="flex flex-col gap-3 text-sm">
+          <SectionTitle id="push" aside={`${info.push.people} turned on`}>
+            Notifications to players
+          </SectionTitle>
+          <p className="text-ink-2">
+            Players can turn on notifications on their own phone, from their player link or My games. Choose what your
+            crew sends; nothing else is ever sent.
+          </p>
+          {!info.push.configured && (
+            <p className="rounded-xl bg-warn-tint px-3 py-2 text-warn-ink">
+              Not set up on this server yet (VAPID keys, see DEPLOY.md), so players can’t turn them on.
+            </p>
+          )}
+          <ActionForm action={updatePushKindsAction}>
+            {PUSH_KINDS.map((k) => (
+              <label key={k} className="flex min-h-11 items-start gap-2">
+                <input
+                  type="checkbox"
+                  name="pushKinds"
+                  value={k}
+                  defaultChecked={info.push.kinds[k]}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+                />
+                {PUSH_KIND_LABELS[k]}
+              </label>
+            ))}
+            <SubmitButton className={btn.secondary}>Save notifications</SubmitButton>
+          </ActionForm>
         </Card>
 
         <Captains info={info} />

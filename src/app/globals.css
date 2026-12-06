@@ -30,7 +30,7 @@
   --color-court: #e9cf9e;
 
   /*
-   * The crew colour (ADR 0014): decorative only, for header bands, emoji
+   * The crew colour (ADR 0015): decorative only, for header bands, emoji
    * tiles and link previews. Never on buttons, chips or status. Set per
    * subtree with data-crew-color; values match CREW_PALETTE in src/domain/look.ts.
    */

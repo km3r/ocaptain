@@ -10,6 +10,7 @@ import { z } from "zod";
 import { crewLook, type CrewLook } from "@/domain/look";
 import type { Db } from "@/db/client";
 import * as s from "@/db/schema";
+import { dropPushSubscriptions } from "./push";
 import type { Queryable } from "./commands/core";
 import { inviteHash, inviteStatus, isInviteToken, type InviteStatus } from "./invites";
 import { resolvePlayerLink } from "./player-links";
@@ -46,7 +47,7 @@ export interface Membership {
   ownerName: string | null;
   /** What to call the crew in a list of this account's crews: its name, plus whose it is when names repeat. */
   label: string;
-  /** The crew's emoji and decorative colour, defaults filled in (ADR 0014). */
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
   look: CrewLook;
 }
 
@@ -350,6 +351,7 @@ export async function unlinkMyAccount(db: Db, userId: string, personId: string, 
       .returning({ crewId: s.people.crewId });
     const [p] = done;
     if (!p) return;
+    await dropPushSubscriptions(tx, personId, "account");
     await log(tx, {
       crewId: p.crewId,
       personId,
@@ -360,7 +362,7 @@ export async function unlinkMyAccount(db: Db, userId: string, personId: string, 
   });
 }
 
-/** A crew's look by id, for generated images on links (ADR 0014). Null if there's no such crew. */
+/** A crew's look by id, for generated images on links (ADR 0015). Null if there's no such crew. */
 export async function crewLookOf(db: Queryable, crewId: string): Promise<CrewLook | null> {
   const [crew] = await db
     .select({ emoji: s.crews.emoji, color: s.crews.color })

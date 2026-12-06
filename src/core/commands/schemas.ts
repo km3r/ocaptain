@@ -40,8 +40,14 @@ export const url = z.url({ protocol: /^https?$/ }).max(2000);
 /** Optional text that can be cleared with null on update. */
 export const optText = (max = 500) => z.string().trim().max(max).nullable().optional();
 
+/** ADR 0014: keep an event, or a series' events, off the crew's shared RSVP link. */
+export const hideFromCrewLink = z
+  .boolean()
+  .describe(
+    "true keeps it off the crew's shared RSVP link (crew: true on get_rsvp_link). It stays answerable on its own event or series link and on player links.",
+  );
 /**
- * One emoji (ADR 0014). Null or "" clears it. Stored as `parseEmoji` returns
+ * One emoji (ADR 0015). Null or "" clears it. Stored as `parseEmoji` returns
  * it (trimmed); commands parse again rather than transform here, so the MCP
  * input schema stays a plain string.
  */

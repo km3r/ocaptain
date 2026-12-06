@@ -12,6 +12,7 @@ import {
   eventId,
   expectedVersion,
   formatId,
+  hideFromCrewLink,
   isoDate,
   localTime,
   optText,
@@ -93,6 +94,9 @@ const eventFields = {
     .describe(
       "One-off events only (series events follow the series' rule, see update_series): allow single-middle (typewriter) lineups. 6s 5-1 and 6-2 only. Null = off",
     ),
+  hideFromCrewLink: hideFromCrewLink.optional(),
+  albumUrl: url.nullable().optional().describe("A shared photo album link for recaps; overrides the series'"),
+  albumLabel: optText(40).describe('e.g. "Photos"'),
 };
 
 /**
@@ -183,6 +187,9 @@ export const createEvent = defineWrite({
         rsvpMode: input.rsvpMode ?? null,
         coverEmoji: storedEmoji(input.coverEmoji) ?? null,
         allowTypewriter: allowTypewriter ?? null,
+        hideFromCrewLink: input.hideFromCrewLink ?? false,
+        albumUrl: input.albumUrl ?? null,
+        albumLabel: input.albumLabel ?? null,
       })
       .returning();
     if (!ev) throw new Error("insert returned no row");
@@ -232,7 +239,10 @@ type EventColumn =
   | "rsvpMode"
   | "format"
   | "allowTypewriter"
-  | "coverEmoji";
+  | "coverEmoji"
+  | "hideFromCrewLink"
+  | "albumUrl"
+  | "albumLabel";
 type EventPatch = Partial<Pick<EventRow, EventColumn>>;
 
 /** Dates don't survive JSON; the undo data stores them as ms. */
@@ -250,7 +260,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -289,7 +299,18 @@ export const updateEvent = defineWrite({
     }
     if (input.venue !== undefined)
       patch.venueId = input.venue && (await resolveVenue(ctx.db, ctx.crewId, input.venue)).id;
-    for (const k of ["court", "opponent", "notes", "chatUrl", "chatLabel", "capacity", "rsvpMode"] as const)
+    for (const k of [
+      "court",
+      "opponent",
+      "notes",
+      "chatUrl",
+      "chatLabel",
+      "capacity",
+      "rsvpMode",
+      "hideFromCrewLink",
+      "albumUrl",
+      "albumLabel",
+    ] as const)
       if (input[k] !== undefined) Object.assign(patch, { [k]: input[k] });
     if (input.coverEmoji !== undefined) patch.coverEmoji = storedEmoji(input.coverEmoji) ?? null;
     if (input.rsvpDeadline !== undefined)

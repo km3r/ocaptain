@@ -20,10 +20,17 @@ function loadWorker() {
     delete: vi.fn(async () => true),
     match: vi.fn(async (path: string) => store.get(path)),
   };
+  const focus = vi.fn(async () => {});
   const self = {
     addEventListener: (type: string, fn: Handler) => listeners.set(type, fn),
     skipWaiting: vi.fn(async () => {}),
-    clients: { claim: vi.fn(async () => {}) },
+    clients: {
+      claim: vi.fn(async () => {}),
+      matchAll: vi.fn(async () => [{ url: "https://ocaptain.test/me", focus }]),
+      openWindow: vi.fn(async () => null),
+    },
+    registration: { showNotification: vi.fn(async () => {}) },
+    location: { origin: "https://ocaptain.test" },
   };
   const fetch = vi.fn<(req: Request) => Promise<Response>>();
   const source = readFileSync("public/sw.js", "utf8");
@@ -77,5 +84,36 @@ describe("service worker", () => {
     expect(await w.fire("fetch", { request: { method: "GET", mode: "cors" } })).toBeUndefined();
     expect(await w.fire("fetch", { request: { method: "POST", mode: "navigate" } })).toBeUndefined();
     expect(w.fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows a push it was sent, and opens its page (on this origin only) when tapped", async () => {
+    const payload = {
+      title: "Saturday 4s",
+      body: "Sat 12/5 · 10:00 am. You’re in.",
+      url: "/p/abc.def",
+      tag: "game_reminder:e1",
+    };
+    await w.fire("push", { data: { json: () => payload } });
+    expect(w.self.registration.showNotification).toHaveBeenCalledWith(
+      "Saturday 4s",
+      expect.objectContaining({ body: payload.body, tag: payload.tag, data: { url: "/p/abc.def" } }),
+    );
+    const close = vi.fn();
+    await w.fire("notificationclick", { notification: { close, data: { url: "/p/abc.def" } } });
+    expect(close).toHaveBeenCalled();
+    expect(w.self.clients.openWindow).toHaveBeenCalledWith("https://ocaptain.test/p/abc.def");
+    // An open tab on that page is focused instead.
+    await w.fire("notificationclick", { notification: { close, data: { url: "/me" } } });
+    expect(w.self.clients.openWindow).toHaveBeenCalledTimes(1);
+    await w.fire("notificationclick", { notification: { close, data: { url: "https://evil.test/x" } } });
+    expect(w.self.clients.openWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("survives a push with no or broken data", async () => {
+    await w.fire("push", { data: { json: () => JSON.parse("{") } });
+    expect(w.self.registration.showNotification).toHaveBeenCalledWith(
+      "ocaptain",
+      expect.objectContaining({ body: "" }),
+    );
   });
 });

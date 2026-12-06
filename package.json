@@ -17,6 +17,7 @@
     "db:seed": "tsx scripts/db-seed.mts",
     "db:studio": "drizzle-kit studio",
     "db:prune": "tsx scripts/db-prune.mts",
+    "push:keys": "tsx scripts/vapid-keys.mts",
     "check": "npm run typecheck && npm run lint && npm run test",
     "mcp:smoke": "tsx scripts/mcp-smoke.mts",
     "e2e": "playwright test",

@@ -27,6 +27,7 @@ const samples = (): Record<string, unknown> => ({
   list_venues: {},
   list_activity: {},
   draft_chat_update: { eventId: t.seeded.thursdayId },
+  draft_recap: { eventId: t.seeded.tournamentId },
   get_money_summary: {},
   get_charge: { chargeId: "__final__" },
   list_charges: { eventId: t.seeded.tournamentId },
@@ -47,6 +48,7 @@ const samples = (): Record<string, unknown> => ({
   create_event: { title: "Pickup", kind: "pickup", format: "6s_rec", date: "2026-12-13", time: "15:00" },
   update_event: { eventId: t.seeded.thursdayId, court: "Court 4" },
   cancel_event: { eventId: t.seeded.thursdayId },
+  repeat_event: { eventId: t.seeded.pickupId },
   create_series: { kind: "pickup", name: "Sun pickup", format: "6s_rec", roster: [{ person: "Maya" }] },
   set_series_roster: { seriesId: "__league__", add: [{ person: "Jess" }] },
   create_person: { name: "Kim" },
@@ -177,6 +179,7 @@ describe("privacy and output shape", () => {
     "list_charges",
     "draft_who_owes",
     "draft_chat_update",
+    "draft_recap",
     "get_player_view",
   ])
     money.add(n);

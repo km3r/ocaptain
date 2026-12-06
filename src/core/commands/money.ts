@@ -20,6 +20,7 @@ import {
   estimateShares,
   formatCents,
   MoneyError,
+  paymentLink,
   PaidShareError,
   resplitCharge as resplitShares,
   splitCharge,
@@ -69,6 +70,8 @@ export interface ShareView {
   collector: boolean;
   /** The organizer who marked it paid (their account name), if one did. */
   markedBy: string | null;
+  /** Unpaid, but the player said "I sent it" (M7): check and mark it paid. Never counts as paid. */
+  claimedAt: string | null;
 }
 
 export interface ChargeView {
@@ -246,6 +249,7 @@ function chargeView(ctx: RunContext, c: ChargeRow, x: ChargeContext): ChargeView
       note: sh.note,
       collector: sh.personId === c.collectorPersonId,
       markedBy: sh.paidAt && sh.markedBy ? (x.markers.get(sh.markedBy)?.split(/\s+/)[0] ?? null) : null,
+      claimedAt: !sh.paidAt && sh.claimedAt ? sh.claimedAt.toISOString() : null,
     })),
     collected: money(sum.collectedCents),
     outstandingCents: sum.outstandingCents,
@@ -358,6 +362,8 @@ export interface MoneySummary {
   drafts: ChargeView[];
   /** Recently settled (all paid), newest first, up to 10. */
   settled: ChargeView[];
+  /** Unpaid shares whose player said "I sent it" (M7), oldest first: check, then mark_paid. */
+  claims: { chargeId: string; title: string; personId: string; name: string; amount: string; claimedAt: string }[];
 }
 
 /** Unpaid finalised shares per person (get_money_summary's "who owes", and get_person's "owes"). */
@@ -394,7 +400,7 @@ export const getMoneySummary = defineRead({
   name: "get_money_summary",
   title: "Money summary",
   description:
-    "What's owed across the crew: total outstanding, who owes (by person, with their charges), open charges, drafts to finalise, and recently settled charges. Only finalised shares count as owed.",
+    'What\'s owed across the crew: total outstanding, who owes (by person, with their charges), open charges, drafts to finalise, recently settled charges, and claims (players who said "I sent it" on their link: still unpaid until you check and mark_paid). Only finalised shares count as owed.',
   scope: "read",
   input: z.object({}),
   async run(ctx): Promise<MoneySummary> {
@@ -422,6 +428,24 @@ export const getMoneySummary = defineRead({
         .filter((c) => c.outstandingCents === 0)
         .sort((a, z) => (z.finalizedAt ?? "").localeCompare(a.finalizedAt ?? ""))
         .slice(0, 10),
+      claims: final
+        .flatMap((c) =>
+          c.shares.flatMap((sh) =>
+            sh.claimedAt
+              ? [
+                  {
+                    chargeId: c.id,
+                    title: `${c.owner.title} · ${c.label}`,
+                    personId: sh.personId,
+                    name: sh.name,
+                    amount: sh.amount,
+                    claimedAt: sh.claimedAt,
+                  },
+                ]
+              : [],
+          ),
+        )
+        .sort((a, z) => a.claimedAt.localeCompare(z.claimedAt)),
     };
   },
 });
@@ -430,10 +454,13 @@ export const draftWhoOwes = defineRead({
   name: "draft_who_owes",
   title: "Draft a 'who owes' message",
   description:
-    "Paste-ready text listing who still owes on a finalised charge, how to pay the collector (if they share their handle), plus the chat link. ocaptain doesn't send it: post it with your own messaging connector after the user approves.",
+    "Paste-ready text listing who still owes on a finalised charge, how to pay the collector (if they share their handle; a Venmo handle also gets a pay link, payUrl, with the amount when everyone owes the same), plus the chat link. ocaptain doesn't send it: post it with your own messaging connector after the user approves.",
   scope: "read",
   input: z.object({ chargeId }),
-  async run(ctx, input): Promise<{ chargeId: string; text: string; chat: { url: string; label: string } | null }> {
+  async run(
+    ctx,
+    input,
+  ): Promise<{ chargeId: string; text: string; chat: { url: string; label: string } | null; payUrl: string | null }> {
     const { view: c } = await loadCharge(ctx, input.chargeId);
     if (c.status !== "final")
       throw new CommandError(
@@ -443,15 +470,27 @@ export const draftWhoOwes = defineRead({
         "Call finalize_charge (preview, then confirm).",
       );
     const payTo = c.collector ? [c.collector.name, c.collector.paymentHandle].filter(Boolean).join(" · ") : null;
+    const owing = c.shares.filter((sh) => !sh.paid && sh.amountCents > 0);
+    // One amount for everyone fills it in; otherwise people type their own.
+    const amounts = new Set(owing.map((sh) => sh.amountCents));
+    const payUrl = owing.length
+      ? paymentLink(
+          c.collector?.paymentHandle,
+          amounts.size === 1 ? ([...amounts][0] ?? null) : null,
+          `${c.owner.title} ${c.label.toLowerCase()}`,
+          ctx.crew.currency,
+        )
+      : null;
     const text = buildWhoOwesText({
       title: `${c.owner.title} · ${c.label.toLowerCase()}`,
       when: c.owner.when,
-      owes: c.shares.filter((sh) => !sh.paid && sh.amountCents > 0).map((sh) => ({ name: sh.name, amount: sh.amount })),
+      owes: owing.map((sh) => ({ name: sh.name, amount: sh.amount })),
       paidCount: c.paidCount,
       shareCount: c.shareCount,
       payTo,
+      payUrl,
     });
-    return { chargeId: c.id, text, chat: c.chat };
+    return { chargeId: c.id, text, chat: c.chat, payUrl };
   },
 });
 
@@ -1142,9 +1181,10 @@ export const unmarkPaid = defineConsequential({
     const ids = plan.changes.people.map((p) => p.personId);
     const before = x.shares.filter((sh) => sh.chargeId === c.id && ids.includes(sh.personId)).map(shareSnapshot);
     const version = await bumpChargeVersion(ctx.db, c);
+    // A claim was about this payment: unmarking means it didn't arrive, so it goes too.
     await ctx.db
       .update(s.chargeShares)
-      .set({ paidAt: null, method: null, note: null, markedBy: null, markedAt: null })
+      .set({ paidAt: null, method: null, note: null, markedBy: null, markedAt: null, claimedAt: null })
       .where(and(eq(s.chargeShares.chargeId, c.id), inArray(s.chargeShares.personId, ids)));
     return {
       result: (await loadCharge(ctx, c.id)).view,
@@ -1166,5 +1206,58 @@ export const unmarkPaid = defineConsequential({
         .where(and(eq(s.chargeShares.chargeId, c.id), eq(s.chargeShares.personId, sh.personId)));
     }
     return { summary: `${title}: payments restored` };
+  },
+});
+
+// ── Player side: "I sent it" (ideation review M7) ──────────────────────────
+
+export const claimPaid = defineWrite({
+  name: "claim_paid",
+  title: "Say I paid",
+  description:
+    "A player says they sent their share of a finalised charge (or takes that back with claimed: false). It's a claim, not a payment: the share stays owed until an organizer marks it paid. Player links and accounts only; organizers and agents use mark_paid.",
+  scope: "rsvp",
+  forPlayers: true,
+  idempotent: true,
+  destructive: false,
+  input: z.object({ chargeId, claimed: z.boolean().default(true) }),
+  async run(ctx, input) {
+    const actor = ctx.actor;
+    if (actor.kind !== "player")
+      throw new CommandError("forbidden", "Only the player can say they paid.", undefined, "Use mark_paid instead.");
+    const { c, x, title } = await loadCharge(ctx, input.chargeId);
+    requireStatus(c, "final", "Nothing is owed on it yet.");
+    const share = x.shares.find((sh) => sh.chargeId === c.id && sh.personId === actor.personId);
+    if (!share) throw notFound("Charge");
+    if (share.paidAt) throw new CommandError("rejected", "That's already marked paid. Thanks!");
+    const was = share.claimedAt?.getTime() ?? null;
+    if (input.claimed === (was !== null))
+      return { result: { chargeId: c.id, claimed: input.claimed }, summary: `No change on ${title}`, noop: true };
+    await bumpChargeVersion(ctx.db, c);
+    await ctx.db
+      .update(s.chargeShares)
+      .set({ claimedAt: input.claimed ? ctx.now : null })
+      .where(and(eq(s.chargeShares.chargeId, c.id), eq(s.chargeShares.personId, actor.personId)));
+    const name = x.people.get(actor.personId)?.name ?? "Someone";
+    return {
+      result: { chargeId: c.id, claimed: input.claimed },
+      summary: input.claimed
+        ? `${name} says they paid ${formatCents(share.amountCents, ctx.crew.currency)} for ${title}`
+        : `${name} took back "I paid" for ${title}`,
+      undo: { chargeId: c.id, personId: actor.personId, claimedAt: was },
+    };
+  },
+  async undo(ctx, data) {
+    const u = z.object({ chargeId: z.string(), personId: z.string(), claimedAt: z.number().nullable() }).parse(data);
+    const { c, x, title } = await loadCharge(ctx, u.chargeId);
+    const share = x.shares.find((sh) => sh.chargeId === c.id && sh.personId === u.personId);
+    if (!share || share.paidAt)
+      throw new CommandError("conflict", `That share of ${title} has been marked paid since. Unmark it instead.`);
+    await bumpChargeVersion(ctx.db, c);
+    await ctx.db
+      .update(s.chargeShares)
+      .set({ claimedAt: u.claimedAt === null ? null : new Date(u.claimedAt) })
+      .where(and(eq(s.chargeShares.chargeId, c.id), eq(s.chargeShares.personId, u.personId)));
+    return { summary: `Restored the payment claim on ${title}` };
   },
 });

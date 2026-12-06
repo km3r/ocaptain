@@ -175,3 +175,71 @@ describe("season fees", () => {
     expect(computeAttention(now, [], { seriesCharges: [fee(20, [true, true])] })).toEqual([]);
   });
 });
+
+describe("reminder drafts (M5)", () => {
+  const full = [...thursdayRoster, a("ren", ["MB"])];
+
+  it("game_soon: within a day, only where there's a chat or link to post to", () => {
+    expect(kinds(computeAttention(now, [base({ startsAt: h(20), attendees: full })]))).toEqual([]);
+    const [item] = computeAttention(now, [base({ startsAt: h(20), attendees: full, remindable: true })]);
+    expect(item).toMatchObject({ kind: "game_soon", severity: "low", suggestedTools: ["draft_chat_update"] });
+    expect(kinds(computeAttention(now, [base({ startsAt: h(30), attendees: full, remindable: true })]))).toEqual([]);
+  });
+
+  it("maybes_pending: names maybes and the silent within 48h, instead of game_soon", () => {
+    const people = [...full, a("chloe", ["S"], "maybe"), a("lena", ["DS"], "invited")];
+    const [item] = computeAttention(now, [base({ startsAt: h(20), attendees: people, remindable: true })]);
+    expect(item).toMatchObject({
+      kind: "maybes_pending",
+      severity: "high",
+      title: "Thu vs Net Results: 2 maybe or not answered",
+    });
+    expect(item?.detail).toBe("Maybe: chloe. No answer: lena.");
+    // A closing deadline already has its own item.
+    const withDeadline = computeAttention(now, [
+      base({ startsAt: h(40), rsvpDeadline: h(10), attendees: people, remindable: true }),
+    ]);
+    expect(kinds(withDeadline)).toEqual(["rsvp_deadline"]);
+  });
+
+  it("waitlist_spot: a spot under the capacity with someone waiting", () => {
+    const people = [...full, a("ben", ["OH"], "waitlist"), a("omar", ["MB"], "waitlist")];
+    const [item] = computeAttention(now, [base({ attendees: people, capacity: 9, waitlist: ["ben", "omar"] })], {
+      names: (id) => id.toUpperCase(),
+    });
+    expect(item).toMatchObject({ kind: "waitlist_spot", title: "Thu vs Net Results: a spot opened" });
+    expect(item?.detail).toBe("BEN is next on the waitlist. Move them in and tell them.");
+    expect(kinds(computeAttention(now, [base({ attendees: people, capacity: 8, waitlist: ["ben"] })]))).toEqual([]);
+  });
+
+  it("payment_claimed: someone says they paid; nothing once it's marked", () => {
+    const charge = (claimedAt: Date | null, paidAt: Date | null) => ({
+      id: "c",
+      label: "Court rental",
+      status: "final" as const,
+      shares: [{ personId: "jordan", amountCents: 1200, paidAt, claimedAt }],
+    });
+    const claimed = computeAttention(now, [base({ attendees: full, charges: [charge(h(-1), null)] })]);
+    expect(claimed.find((i) => i.kind === "payment_claimed")).toMatchObject({
+      title: "jordan says they paid $12",
+      detail: "Thu vs Net Results court rental: check, then mark it paid.",
+      suggestedTools: ["get_charge", "mark_paid"],
+    });
+    expect(kinds(computeAttention(now, [base({ attendees: full, charges: [charge(h(-1), h(-1))] })]))).not.toContain(
+      "payment_claimed",
+    );
+  });
+
+  it("recap_ready: the day after, once costs are final (or there's an album)", () => {
+    const past = { startsAt: h(-6), endsAt: h(-4), attendees: full };
+    const final = { id: "c", label: "Court", status: "final" as const, shares: [] };
+    expect(kinds(computeAttention(now, [base({ ...past, charges: [final] })]))).toContain("recap_ready");
+    expect(kinds(computeAttention(now, [base({ ...past, hasAlbum: true })]))).toContain("recap_ready");
+    expect(kinds(computeAttention(now, [base({ ...past, charges: [{ ...final, status: "draft" }] })]))).not.toContain(
+      "recap_ready",
+    );
+    expect(kinds(computeAttention(now, [base({ ...past, startsAt: h(-60), endsAt: h(-58), hasAlbum: true })]))).toEqual(
+      [],
+    );
+  });
+});

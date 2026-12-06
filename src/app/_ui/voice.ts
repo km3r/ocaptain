@@ -1,5 +1,5 @@
 /**
- * The app's voice for players (ADR 0014): short and warm, never guilt.
+ * The app's voice for players (ADR 0015): short and warm, never guilt.
  * "Can't" is thanked, not mourned; nobody is chased for a maybe here.
  */
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";

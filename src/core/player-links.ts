@@ -28,7 +28,7 @@ export function newLinkNonce(): string {
  * What a token is for. Each purpose signs differently, so a calendar feed
  * token (read-only) can never be used as a player link (which can RSVP).
  */
-type Purpose = "player-link" | "calendar-feed" | "event-rsvp" | "series-rsvp";
+type Purpose = "player-link" | "calendar-feed" | "event-rsvp" | "series-rsvp" | "crew-rsvp" | "rsvp-picks";
 
 function signature(secret: string, nonce: string, purpose: Purpose): Buffer {
   return createHmac("sha256", secret).update(`ocaptain/${purpose}/v1:${nonce}`).digest().subarray(0, SIG_BYTES);
@@ -119,16 +119,17 @@ export async function resolveCalendarFeed(
   return p ?? null;
 }
 
-// ── Shared RSVP links (ADR 0013) ─────────────────────────────────────────
-// One link per event or series, for the group chat: whoever opens it picks
-// their name. Same scheme (`events.rsvp_link_token` / `series.rsvp_link_token`
-// hold the nonce), a signature per kind, so neither can pass as the other or
-// as a player link.
+// ── Shared RSVP links (ADR 0013, 0014) ───────────────────────────────────
+// One link per event or series, and one for the whole crew, for the group
+// chat: whoever opens it picks their name. Same scheme (`events`, `series`
+// and `crews.rsvp_link_token` hold the nonce), a signature per kind, so none
+// can pass as another or as a player link.
 
-export type RsvpLinkKind = "event" | "series";
+export type RsvpLinkKind = "event" | "series" | "crew";
 
-export const rsvpLinkToken = (secret: string, kind: RsvpLinkKind, nonce: string) =>
-  sign(secret, nonce, kind === "event" ? "event-rsvp" : "series-rsvp");
+const PURPOSE: Record<RsvpLinkKind, Purpose> = { event: "event-rsvp", series: "series-rsvp", crew: "crew-rsvp" };
+
+export const rsvpLinkToken = (secret: string, kind: RsvpLinkKind, nonce: string) => sign(secret, nonce, PURPOSE[kind]);
 export const rsvpLinkPath = (token: string) => `/r/${token}`;
 
 export function rsvpLinkUrl(secret: string, kind: RsvpLinkKind, nonce: string): string {
@@ -136,14 +137,18 @@ export function rsvpLinkUrl(secret: string, kind: RsvpLinkKind, nonce: string): 
   return `${origin}${rsvpLinkPath(rsvpLinkToken(secret, kind, nonce))}`;
 }
 
-export type RsvpLinkTarget =
-  | { kind: "event"; crewId: string; id: string; title: string }
-  | { kind: "series"; crewId: string; id: string; title: string };
+export interface RsvpLinkTarget {
+  kind: RsvpLinkKind;
+  crewId: string;
+  /** The event, series or crew id. */
+  id: string;
+  title: string;
+}
 
 /**
- * The event or series a shared link opens, or null (bad signature, replaced,
- * turned off, or an archived series). A cancelled event still resolves: its
- * page says so.
+ * The event, series or crew a shared link opens, or null (bad signature,
+ * replaced, turned off, or an archived series). A cancelled event still
+ * resolves: its page says so.
  */
 export async function resolveRsvpLink(db: Queryable, secret: string, token: string): Promise<RsvpLinkTarget | null> {
   const eventNonce = verify(secret, token, "event-rsvp");
@@ -152,10 +157,56 @@ export async function resolveRsvpLink(db: Queryable, secret: string, token: stri
     return ev ? { kind: "event", crewId: ev.crewId, id: ev.id, title: ev.title } : null;
   }
   const seriesNonce = verify(secret, token, "series-rsvp");
-  if (!seriesNonce) return null;
-  const [row] = await db
-    .select()
-    .from(s.series)
-    .where(and(eq(s.series.rsvpLinkToken, seriesNonce), isNull(s.series.archivedAt)));
-  return row ? { kind: "series", crewId: row.crewId, id: row.id, title: row.name } : null;
+  if (seriesNonce) {
+    const [row] = await db
+      .select()
+      .from(s.series)
+      .where(and(eq(s.series.rsvpLinkToken, seriesNonce), isNull(s.series.archivedAt)));
+    return row ? { kind: "series", crewId: row.crewId, id: row.id, title: row.name } : null;
+  }
+  const crewNonce = verify(secret, token, "crew-rsvp");
+  if (!crewNonce) return null;
+  const [crew] = await db.select().from(s.crews).where(eq(s.crews.rsvpLinkToken, crewNonce));
+  return crew ? { kind: "crew", crewId: crew.id, id: crew.id, title: crew.name } : null;
+}
+
+// ── Remembered picks on shared links (ADR 0014) ───────────────────────────
+// Who someone picked, per crew, in one cookie for every /r link: open any of
+// a crew's links and it says "Answering as Sam · Not Sam?". Signed, so it
+// can't be edited into another crew's or person's ids. A convenience, not a
+// credential: the links are an honor system and commands re-check the person.
+
+/** Crews remembered at most; the oldest pick goes first. */
+export const MAX_PICKS = 8;
+const PICKS_RE = /^([A-Za-z0-9_-]{1,2000})\.([A-Za-z0-9_-]{22})$/;
+
+export type Picks = Record<string, string>;
+
+export function encodePicks(secret: string, picks: Picks): string {
+  const body = Buffer.from(JSON.stringify(picks)).toString("base64url");
+  return `${body}.${signature(secret, body, "rsvp-picks").toString("base64url")}`;
+}
+
+/** The picks in a cookie value, or {} if it's missing, malformed or not signed by us. */
+export function decodePicks(secret: string, value: string | undefined): Picks {
+  const m = value ? PICKS_RE.exec(value) : null;
+  const body = m?.[1];
+  const sig = m?.[2];
+  if (!body || !sig) return {};
+  const given = Buffer.from(sig, "base64url");
+  const want = signature(secret, body, "rsvp-picks");
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return {};
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return {};
+  }
+}
+
+/** Remember `personId` for `crewId`, most recent last, keeping at most MAX_PICKS crews. */
+export function withPick(picks: Picks, crewId: string, personId: string): Picks {
+  const rest = Object.entries(picks).filter(([c]) => c !== crewId);
+  return Object.fromEntries([...rest, [crewId, personId]].slice(-MAX_PICKS));
 }

@@ -215,6 +215,12 @@ function primarySystem(b: EventBundle): LineupSystem | undefined {
   return (b.lineups.find((l) => l.isPrimary) ?? b.lineups[0])?.system;
 }
 
+/** Position coverage from who's in (system-aware), or null for formats with no court to fill. Counts only. */
+export function coverageOf(b: EventBundle): Coverage | null {
+  const format = getFormat(b.ev.format);
+  return format.onCourt > 0 ? computeCoverage(format, b.rsvps.map(attendee), primarySystem(b) ?? "standard") : null;
+}
+
 /** Domain snapshot for computeAttention. */
 export function snapshot(b: EventBundle): EventSnapshot {
   return {
@@ -236,6 +242,12 @@ export function snapshot(b: EventBundle): EventSnapshot {
       })),
     ],
     lineupCount: b.lineups.length,
+    capacity: b.ev.capacity,
+    waitlist: b.rsvps
+      .filter((r) => r.status === "waitlist")
+      .sort((a, z) => a.updatedAt.getTime() - z.updatedAt.getTime())
+      .map((r) => r.personId),
+    hasAlbum: !!(b.ev.albumUrl ?? b.series?.albumUrl),
     charges: b.charges.map((c) => ({ id: c.id, label: c.label, status: c.status, shares: c.shares })),
   };
 }
@@ -282,7 +294,7 @@ export type RsvpCounts = Record<RsvpStatus, number>;
 export interface EventSummary {
   id: string;
   title: string;
-  /** Cover emoji: the event's, else its series', else the crew's (ADR 0014). */
+  /** Cover emoji: the event's, else its series', else the crew's (ADR 0015). */
   cover: string;
   kind: s.SeriesKind;
   format: FormatId;
@@ -314,8 +326,8 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
   const counts = Object.fromEntries(RSVP_STATUSES.map((st) => [st, 0])) as RsvpCounts;
   for (const r of b.rsvps) counts[r.status]++;
   counts.invited += b.rosterWithoutRsvp.length;
-  const format = getFormat(ev.format);
   const system = primarySystem(b) ?? "standard";
+  const coverage = coverageOf(b);
   const chatUrl = ev.chatUrl ?? b.series?.chatUrl ?? null;
   return {
     id: ev.id,
@@ -336,14 +348,9 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
     chat: chatUrl ? { url: chatUrl, label: ev.chatLabel ?? b.series?.chatLabel ?? "Chat" } : null,
     counts,
     capacity: ev.capacity,
-    coverage:
-      format.onCourt > 0
-        ? coverageView(
-            computeCoverage(format, b.rsvps.map(attendee), system),
-            system,
-            new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])),
-          )
-        : null,
+    coverage: coverage
+      ? coverageView(coverage, system, new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])))
+      : null,
     lineupCount: b.lineups.length,
     unpaidCount: b.charges
       .filter((c) => c.status === "final")
@@ -384,6 +391,12 @@ export interface EventDetail extends EventSummary {
   rsvpMode: s.RsvpMode;
   /** The event's own setting (null = inherits), for edit forms. */
   rsvpModeOverride: s.RsvpMode | null;
+  /** Kept off the crew's RSVP link (ADR 0014): `own` is the event's setting, `bySeries` its series'. */
+  hideFromCrewLink: { own: boolean; bySeries: boolean };
+  /** The shared photo album (the event's, else its series'), for recaps (M9). */
+  album: { url: string; label: string } | null;
+  /** The event's own album link, for edit forms. */
+  albumOverride: { url: string | null; label: string | null };
   venueAddress: string | null;
   mapUrl: string | null;
   /** Grouped in status order; "invited" includes roster regulars not yet asked (`setBy` organizer). */
@@ -430,6 +443,13 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
     rsvpMode: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode),
     rsvpModeOverride: ev.rsvpMode,
+    hideFromCrewLink: { own: ev.hideFromCrewLink, bySeries: series?.hideFromCrewLink ?? false },
+    album: ev.albumUrl
+      ? { url: ev.albumUrl, label: ev.albumLabel ?? "Photos" }
+      : series?.albumUrl
+        ? { url: series.albumUrl, label: series.albumLabel ?? "Photos" }
+        : null,
+    albumOverride: { url: ev.albumUrl, label: ev.albumLabel },
     venueAddress: b.venue?.address ?? null,
     mapUrl: b.venue?.mapUrl ?? null,
     rsvps,

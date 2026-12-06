@@ -35,7 +35,7 @@ export function Mark({ size, padding = 0 }: { size: number; padding?: number }) 
 
 /**
  * A crew's emoji on its colour tile, for generated images (installed icons,
- * link preview cards). ImageResponse draws the emoji from Twemoji (ADR 0014).
+ * link preview cards). ImageResponse draws the emoji from Twemoji (ADR 0015).
  */
 export function CoverMark({
   emoji,

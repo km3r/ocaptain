@@ -23,6 +23,10 @@ const createdAt = () =>
     .notNull()
     .$defaultFn(() => new Date());
 
+/** Push notifications players can opt in to (ADR 0016). */
+export const PUSH_KINDS = ["game_reminder", "moved_up", "rsvp_closing"] as const;
+export type PushKind = (typeof PUSH_KINDS)[number];
+
 export const SERIES_KINDS = ["league", "tournament", "pickup", "open_gym"] as const;
 export type SeriesKind = (typeof SERIES_KINDS)[number];
 export const RSVP_MODES = ["organizer", "players"] as const;
@@ -36,7 +40,17 @@ export const crews = sqliteTable("crews", {
   currency: text("currency").notNull().default("USD"),
   /** Default for new series; player self-RSVP is optional. */
   rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }).notNull().default("organizer"),
-  /** One emoji (ADR 0014). Null = the default volleyball. */
+  /**
+   * Nonce for the crew's shared RSVP link, "our games" (ADR 0014): every upcoming players-mode event not
+   * hidden from it. Null = no link.
+   */
+  rsvpLinkToken: text("rsvp_link_token").unique(),
+  /** Push notification kinds the organizers turned off (ADR 0016). Empty = all on. */
+  pushOff: text("push_off", { mode: "json" })
+    .$type<PushKind[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  /** One emoji (ADR 0015). Null = the default volleyball. */
   emoji: text("emoji"),
   /** Decorative crew colour, one of CREW_COLORS (src/domain/look.ts). Null = the default. Never a status colour. */
   color: text("color"),
@@ -473,10 +487,15 @@ export const series = sqliteTable(
     coedMinOnCourt: integer("coed_min_on_court"),
     /** House rule: lineups may use a single front-row-locked middle (typewriter). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
-    /** Cover emoji its events show unless they set their own (ADR 0014). Null = the crew emoji. */
+    /** Cover emoji its events show unless they set their own (ADR 0015). Null = the crew emoji. */
     coverEmoji: text("cover_emoji"),
     /** Nonce for the series' shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
+    /** Its events stay off the crew's link (ADR 0014); their own links and player links still work. */
+    hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
+    /** A shared photo album (Google Photos, iCloud…) for recaps (ideation review M9). ocaptain hosts no photos. */
+    albumUrl: text("album_url"),
+    albumLabel: text("album_label"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     /** Bumped by edits to the series settings (update_series). */
     version: version(),
@@ -529,13 +548,18 @@ export const events = sqliteTable(
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     /** Single-middle house rule for a one-off event. Null = follow the series (off without one). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }),
-    /** Cover emoji (ADR 0014). Null = the series' cover, then the crew emoji. */
+    /** Cover emoji (ADR 0015). Null = the series' cover, then the crew emoji. */
     coverEmoji: text("cover_emoji"),
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
     /** Nonce for the event's shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
+    /** Off the crew's link (ADR 0014); its own link and player links still work. Its series can hide it too. */
+    hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
+    /** Overrides the series' album link when set (M9). */
+    albumUrl: text("album_url"),
+    albumLabel: text("album_label"),
     version: version(),
     createdAt: createdAt(),
   },
@@ -645,6 +669,11 @@ export const chargeShares = sqliteTable(
     /** Audit for "mark paid" (supports undo and "who marked this"). */
     markedBy: text("marked_by"),
     markedAt: integer("marked_at", { mode: "timestamp_ms" }),
+    /**
+     * The player said "I sent it" (ideation review M7). A claim, not a payment: the share stays owed until an
+     * organizer marks it paid.
+     */
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     primaryKey({ columns: [t.chargeId, t.personId] }),
@@ -694,4 +723,61 @@ export const activity = sqliteTable(
     index("activity_crew_time_idx").on(t.crewId, t.createdAt),
     uniqueIndex("activity_idempotency_idx").on(t.crewId, t.idempotencyKey),
   ],
+);
+
+// ── Web push (ADR 0016) ──
+
+/**
+ * A browser that asked for notifications for one person: on their player link or at /me. The endpoint is
+ * a capability URL at the browser's push service (only known services are accepted); keys encrypt each
+ * message for that browser alone. Deleted when the player turns it off, the push service says it's gone,
+ * or the person is unlinked (cascade).
+ */
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** Where tapping a notification opens: their player link, or My games. */
+    via: text("via", { enum: ["link", "account"] }).notNull(),
+    createdAt: createdAt(),
+    lastSentAt: integer("last_sent_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("push_subscriptions_person_idx").on(t.personId)],
+);
+
+/**
+ * Notifications to send, and sent (ADR 0016). `dedupeKey` makes each one go out once
+ * ("game_reminder:<event>:<person>"). Queued by set_rsvps ("you moved up") and by the scheduled run.
+ */
+export const pushDeliveries = sqliteTable(
+  "push_deliveries",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    eventId: text("event_id").references(() => events.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: PUSH_KINDS }).notNull(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+    sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+    attempts: integer("attempts").notNull().default(0),
+    /** Set by the run sending it (a short lease), so a scheduled run and an after() never both send it. */
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("push_deliveries_pending_idx").on(t.sentAt, t.createdAt)],
 );

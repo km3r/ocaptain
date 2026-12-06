@@ -265,3 +265,24 @@ Each idea lists the friction it removes, the behaviour, where it lives, the effo
 4. **Park** B2 (push) until M5 has been used for a season.
 
 Every item keeps parity: each new read or write is a command with an MCP tool and a UI. Q1, Q2, Q4 and Q9 are presentation over existing reads, so they need no new tool.
+
+## Resolutions (same day)
+
+The owner picked Q1–Q9, M1, M2, M4, M5, M7, M9 and B2. M3, M6, M8, B1 and B3 weren't picked; B4 runs in a separate session. Each feature has its command, UI and MCP tool (DESIGN §11), unit tests in `src/domain` and `src/core`, and the crew link has an e2e flow.
+
+- **Q1** `/r/<token>` sets its title and description from the link, and `opengraph-image.tsx` draws a card: crew, game, when, counts (`src/lib/link-preview.ts`). Never names. A dead link gets a neutral card. `/p` gets a generic "Your games with <crew>". Not yet tried in real chat apps (TECH_DEBT).
+- **Q2** Already offered the share sheet; now the RSVP link goes as the share `url` (and out of the text), Home's event cards have a one-tap Share (copy on desktop), and Who owes shares the Venmo link.
+- **Q3** Already done before this pass ("Let players answer, and make the link").
+- **Q4** "Add to calendar" on every player and shared-link card: one game's `.ics` (`/p`, `/r`, `/me` routes) or Google Calendar's add form. Per game only on `/r`.
+- **Q5** `VALARM` one hour before (owner's change from two) in every `.ics` and feed; `CalendarSubscribe` says so, with the caveat about subscribed calendars.
+- **Q6** `PlayerEvent.needs`, `spotsLeft`, `waitlistPlace`; cards say "Need: 1 S", "2 spots left" or "Full, waitlist open", and "You're #2 on the waitlist". No needs while nobody's in.
+- **Q7** `buildUpdateText` names who hasn't answered and says when RSVPs close; `draft_chat_update` takes `nudge` (default on, also in MCP); the event page has a switch.
+- **Q8** `paymentLink()` in `src/domain/money.ts`: owed lines get "Pay $12 on Venmo", `draft_who_owes` returns `payUrl`. The plain handle stays.
+- **Q9** People who answered in the last 30 days come first, under "Answered lately"; the filter from 16 names stays.
+- **M1** The crew link ([ADR 0014](../decisions/0014-crew-rsvp-link.md)), plus the owner's addition: `hideFromCrewLink` on events and series (command, "Keep off the crew link" on the edit forms, MCP input, migration). Hidden games stay answerable on their own links and player links.
+- **M2** One signed cookie on `/r` remembers the picked name per crew (ADR 0014).
+- **M4** `repeat_event`: copy, invite who was in (or everyone who answered, or nobody), drafts of its charges, optional RSVP link; undo deletes an untouched copy. Event page card; Home offers it the day after.
+- **M5** `game_soon`, `maybes_pending`, `waitlist_spot` (plus `payment_claimed` from M7 and `recap_ready` from M9) in `get_attention` and Home, only where there's somewhere to post.
+- **M7** `claim_paid` (player-only): "I sent it" is a claim, still owed until marked paid; organizers see it on the charge, in `get_money_summary.claims` and in Needs attention.
+- **M9** `draft_recap` and album links on events and series; the event page shows the recap once the game has started and points to finalizing drafts first.
+- **B2** Opt-in web push ([ADR 0016](../decisions/0016-web-push.md)), overriding DESIGN §8 for this only. Owner's calls: a GitHub Actions schedule every 15 minutes, "you moved up" sent right after the change, every kind on by default.

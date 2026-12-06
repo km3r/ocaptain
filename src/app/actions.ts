@@ -15,10 +15,12 @@ import {
   archivePerson,
   archiveSeries,
   cancelEvent,
+  repeatEvent,
   createEvent,
   createPerson,
   createSeries,
   addCharge,
+  claimPaid,
   createVenue,
   updateVenue,
   deleteCharge,
@@ -55,12 +57,14 @@ import {
   updatePerson,
 } from "@/core/commands";
 import { playerLinkSecret } from "@/core/player-links";
+import { PushError, removePushSubscription, savePushSubscription } from "@/core/push";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { isCrewColor, type CrewColor } from "@/domain/look";
 import { parseCents } from "@/domain/money";
 import type { RsvpMode } from "@/domain/selfRsvp";
 import type { RsvpStatus } from "@/domain/types";
+import type { PushKind } from "@/db/schema";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
 import { all, bool, int, intOrNull, safeNext, str, strOrNull, type FormState } from "@/lib/forms";
@@ -310,8 +314,11 @@ function eventFields(fd: FormData, clearable: boolean) {
     notes: t("notes"),
     chatUrl: t("chatUrl"),
     chatLabel: t("chatLabel"),
+    albumUrl: t("albumUrl"),
+    albumLabel: t("albumLabel"),
     coverEmoji: t("coverEmoji"),
     capacity: clearable ? intOrNull(fd, "capacity") : int(fd, "capacity"),
+    ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     rsvpDeadline:
       deadlineDate && deadlineTime
         ? { date: deadlineDate, time: deadlineTime }
@@ -352,6 +359,19 @@ export async function updateEventAction(_prev: FormState, fd: FormData): Promise
   });
   if (!r.ok) return { error: failMessage(r) };
   redirect(`/events/${eventId}`);
+}
+
+/** "Run it back" (repeat_event): the copy opens next, with its RSVP link ready to share if one was made. */
+export async function repeatEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const invite = str(fd, "invite");
+  const r = await write(fd, repeatEvent, {
+    eventId: str(fd, "eventId") ?? "",
+    date: str(fd, "date"),
+    invite: invite === "answered" || invite === "none" ? invite : "in",
+    rsvpLink: bool(fd, "rsvpLink"),
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  redirect(r.status === "done" ? `/events/${r.result.event.id}` : "/events");
 }
 
 /** Two steps: the first submit previews (and returns a token); the second, with the token, cancels. */
@@ -725,6 +745,7 @@ async function playerLinkStep(fd: FormData, cmd: typeof issuePlayerLink | typeof
 const linkTarget = (fd: FormData) => {
   const eventId = str(fd, "eventId");
   const seriesId = str(fd, "seriesId");
+  if (str(fd, "crew") === "1") return { crew: true };
   return eventId ? { eventId } : { seriesId: seriesId ?? "" };
 };
 
@@ -735,7 +756,7 @@ const linkTarget = (fd: FormData) => {
  */
 export async function issueRsvpLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const target = linkTarget(fd);
-  if (str(fd, "letPlayers") === "1") {
+  if (str(fd, "letPlayers") === "1" && str(fd, "crew") !== "1") {
     const eventId = str(fd, "eventId");
     const m = eventId
       ? await write(fd, updateEvent, { eventId, rsvpMode: "players" })
@@ -784,6 +805,12 @@ export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
+/** Settings → Notifications to players: which kinds the crew sends (update_crew pushKinds, ADR 0016). */
+export async function updatePushKindsAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = await write(fd, updateCrew, { pushKinds: all(fd, "pushKinds") as PushKind[] });
+  return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
 export async function updateSeriesAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateSeries, {
     seriesId: str(fd, "seriesId") ?? "",
@@ -791,8 +818,10 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     chatUrl: strOrNull(fd, "chatUrl"),
     chatLabel: strOrNull(fd, "chatLabel"),
     coverEmoji: strOrNull(fd, "coverEmoji"),
+    ...(fd.has("albumUrl") ? { albumUrl: strOrNull(fd, "albumUrl"), albumLabel: strOrNull(fd, "albumLabel") } : {}),
     rsvpMode: modeOf(fd),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
+    ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     expectedVersion: int(fd, "version"),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
@@ -912,6 +941,41 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   revalidatePath("/me");
   if (r.status !== "done") return null;
   return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
+}
+
+/** /me: "I sent it" for a share this account's person owes (claim_paid, M7), or take it back. */
+export async function myClaimAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { ctx, player } = await requirePlayer(str(fd, "personId") ?? "");
+  const limited = await overLimit(["playerWrite", player.personId]);
+  if (limited) return { error: limited };
+  const claimed = str(fd, "claimed") !== "false";
+  const r = await execute(ctx, claimPaid, { chargeId: str(fd, "chargeId") ?? "", claimed });
+  if (!r.ok) return { error: failMessage(r) };
+  revalidatePath("/me");
+  return { ok: claimed ? "Thanks! Your organizer will check and mark it paid." : "Okay, taken back." };
+}
+
+/** /me: notifications on this device for one of this account's people (ADR 0016). */
+export async function myPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { player } = await requirePlayer(str(fd, "personId") ?? "");
+  const limited = await overLimit(["playerWrite", player.personId]);
+  if (limited) return { error: limited };
+  const endpoint = str(fd, "endpoint") ?? "";
+  if (str(fd, "op") === "off") {
+    await removePushSubscription(db(), player.personId, endpoint);
+    return { ok: "Notifications off on this device." };
+  }
+  try {
+    await savePushSubscription(
+      db(),
+      { crewId: player.crewId, personId: player.personId, via: "account" },
+      { endpoint, p256dh: str(fd, "p256dh") ?? "", auth: str(fd, "auth") ?? "" },
+    );
+  } catch (e) {
+    if (e instanceof PushError) return { error: e.message };
+    throw e;
+  }
+  return { ok: "Notifications on." };
 }
 
 /** /me: make or reset the read-only calendar link for one of this account's people. */

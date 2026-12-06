@@ -6,6 +6,7 @@
  */
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { dropPushSubscriptions } from "../push";
 import * as s from "@/db/schema";
 import { INVITE_TTL_MS, inviteHash, inviteStatus, inviteUrl, MAX_OPEN_INVITES, newInviteToken } from "../invites";
 import {
@@ -139,6 +140,7 @@ export const unlinkAccount = defineWrite({
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
     if (!p.userId) return { result: personView(p, ctx), summary: `${p.name} has no account to unlink`, noop: true };
     const [updated] = await ctx.db.update(s.people).set({ userId: null }).where(eq(s.people.id, p.id)).returning();
+    await dropPushSubscriptions(ctx.db, p.id, "account");
     if (!updated) throw new Error("update returned no row");
     return {
       result: personView(updated, ctx),

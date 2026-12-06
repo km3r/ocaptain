@@ -1,6 +1,7 @@
 /**
- * Shared RSVP links (ADR 0013): one link per event or per series, made for
- * the group chat. Whoever opens it picks their name (or adds it) and answers
+ * Shared RSVP links (ADR 0013): one link per event or per series, and one for
+ * the whole crew (ADR 0014: every upcoming players-mode game not hidden from
+ * it), made for the group chat. Whoever opens it picks their name (or adds it) and answers
  * for the events on it, where the RSVP mode is "players". It's an honor
  * system on purpose: anyone holding the link can answer for anyone listed.
  * Personal player links (ADR 0008) stay the private option.
@@ -12,7 +13,7 @@
  * Privacy: the page shows names and counts, like a player link, and never
  * anyone's contact details, notes, lineup category or what they personally owe.
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, max, ne } from "drizzle-orm";
 import { z } from "zod";
 import { crewLook, type CrewLook } from "@/domain/look";
 import {
@@ -43,11 +44,25 @@ import { loadEventBundles, type EventBundle } from "./views";
 /** How far ahead a series link lists events, and how many at most. */
 export const SERIES_LINK_DAYS = 120;
 const SERIES_LINK_MAX_EVENTS = 20;
+/** How far ahead the crew link lists games (ADR 0014), and how many at most. */
+export const CREW_LINK_DAYS = 30;
+const CREW_LINK_MAX_EVENTS = 30;
 
 const target = {
-  eventId: z.string().min(1).optional().describe("Event id (from list_events). Pass this or seriesId."),
-  seriesId: z.string().min(1).optional().describe("Series id (from list_series). Pass this or eventId."),
+  eventId: z.string().min(1).optional().describe("Event id (from list_events). Pass one of eventId, seriesId or crew."),
+  seriesId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Series id (from list_series). Pass one of eventId, seriesId or crew."),
+  crew: z
+    .boolean()
+    .optional()
+    .describe(
+      "true: the crew's own link, which lists every upcoming game (next 30 days) where players answer, except events and series hidden from it (hideFromCrewLink on update_event / update_series).",
+    ),
 };
+type TargetInput = { eventId?: string | undefined; seriesId?: string | undefined; crew?: boolean | undefined };
 
 interface Target {
   kind: RsvpLinkKind;
@@ -55,24 +70,42 @@ interface Target {
   /** The event's title or the series' name. */
   title: string;
   nonce: string | null;
-  /** Whether people can answer for themselves here (event → series → crew; a series' events may still override). */
+  /**
+   * Whether people can answer for themselves here (event → series → crew; a series' events may still
+   * override). For the crew link: the crew's default (the link lists only games where players answer).
+   */
   playersAnswer: boolean;
   archived: boolean;
 }
 
-/** The link's own event or series for a link actor; the one named in the input for organizers and agents. */
-async function loadTarget(ctx: RunContext, input: { eventId?: string | undefined; seriesId?: string | undefined }) {
+/** The link's own event, series or crew for a link actor; the one named in the input for organizers and agents. */
+async function loadTarget(ctx: RunContext, input: TargetInput): Promise<Target> {
   let ref: { kind: RsvpLinkKind; id: string };
   if (ctx.actor.kind === "link") {
     ref = ctx.actor.link;
     const named = input.eventId ?? input.seriesId;
-    if (named !== undefined && named !== ref.id)
-      throw new CommandError("forbidden", "This link only shows its own event or series.");
+    if ((named !== undefined && named !== ref.id) || (input.crew && ref.kind !== "crew"))
+      throw new CommandError("forbidden", "This link only shows its own games.");
   } else {
-    if ((input.eventId === undefined) === (input.seriesId === undefined))
-      throw new CommandError("invalid_input", "Pass eventId or seriesId (one of them).");
+    const given = [input.eventId !== undefined, input.seriesId !== undefined, !!input.crew].filter(Boolean).length;
+    if (given !== 1) throw new CommandError("invalid_input", "Pass one of eventId, seriesId or crew: true.");
     ref =
-      input.eventId !== undefined ? { kind: "event", id: input.eventId } : { kind: "series", id: input.seriesId ?? "" };
+      input.eventId !== undefined
+        ? { kind: "event", id: input.eventId }
+        : input.seriesId !== undefined
+          ? { kind: "series", id: input.seriesId }
+          : { kind: "crew", id: ctx.crewId };
+  }
+  if (ref.kind === "crew") {
+    if (ref.id !== ctx.crewId) throw notFound("Crew");
+    return {
+      kind: "crew",
+      id: ctx.crewId,
+      title: ctx.crew.name,
+      nonce: ctx.crew.rsvpLinkToken,
+      playersAnswer: ctx.crew.rsvpMode === "players",
+      archived: false,
+    };
   }
   if (ref.kind === "event") {
     const ev = await loadEvent(ctx.db, ctx.crewId, ref.id);
@@ -115,7 +148,7 @@ export const getRsvpLink = defineRead({
   name: "get_rsvp_link",
   title: "Get a shared RSVP link",
   description:
-    "The shared RSVP link for one event or one series (url is null if there's none; make one with issue_rsvp_link). Meant for the group chat: whoever opens it picks their name, or adds it, and answers. Unlike player links it isn't private to anyone. Needs the admin scope.",
+    "The shared RSVP link for one event, one series, or the whole crew (crew: true; it lists every upcoming game where players answer, except ones hidden from it). url is null if there's none; make one with issue_rsvp_link. Meant for the group chat: whoever opens it picks their name, or adds it, and answers. Unlike player links it isn't private to anyone. Needs the admin scope.",
   scope: "read",
   input: z.object(target),
   async run(ctx, input): Promise<RsvpLinkInfo> {
@@ -138,6 +171,20 @@ async function setNonce(
   from: string | null,
   to: string | null,
 ) {
+  if (t.kind === "crew") {
+    const r = await ctx.db
+      .update(s.crews)
+      .set({ rsvpLinkToken: to })
+      .where(
+        and(
+          eq(s.crews.id, ctx.crewId),
+          from === null ? isNull(s.crews.rsvpLinkToken) : eq(s.crews.rsvpLinkToken, from),
+        ),
+      )
+      .returning({ id: s.crews.id });
+    if (!r.length) throw new CommandError("conflict", "The crew's link changed just now. Reload and try again.");
+    return;
+  }
   const table = t.kind === "event" ? s.events : s.series;
   const r = await ctx.db
     .update(table)
@@ -153,13 +200,18 @@ async function setNonce(
   if (!r.length) throw new CommandError("conflict", `The link for ${t.title} changed just now. Reload and try again.`);
 }
 
-const whereLinks = (t: Target) => (t.kind === "event" ? t.title : `every upcoming ${t.title} event`);
+const whereLinks = (t: Target) =>
+  t.kind === "event"
+    ? t.title
+    : t.kind === "series"
+      ? `every upcoming ${t.title} event`
+      : `${t.title}: every game in the next ${CREW_LINK_DAYS} days where players answer, except ones hidden from it`;
 
 export const issueRsvpLink = defineConsequential({
   name: "issue_rsvp_link",
   title: "Create or replace a shared RSVP link",
   description:
-    "Make a shared RSVP link for an event or a whole series, or replace it (the old URL stops working at once). Whoever opens it picks their name, or adds it to the crew, and answers in / maybe / can't where the RSVP mode is players. Preview first, then confirm. Afterwards get the URL with get_rsvp_link. Can't be undone; replace or turn off the link instead. Needs the admin scope.",
+    "Make a shared RSVP link for an event, a whole series, or the crew (crew: true: every upcoming game where players answer, except ones hidden from it), or replace it (the old URL stops working at once). Whoever opens it picks their name, or adds it to the crew, and answers in / maybe / can't where the RSVP mode is players. Preview first, then confirm. Afterwards get the URL with get_rsvp_link. Can't be undone; replace or turn off the link instead. Needs the admin scope.",
   scope: "admin",
   destructive: false,
   input: z.object(target),
@@ -169,7 +221,9 @@ export const issueRsvpLink = defineConsequential({
     const replaces = t.nonce !== null;
     const mode = t.playersAnswer
       ? ""
-      : ` Organizers record RSVPs for ${t.title}, so people can only see who's in until you set its RSVP mode to players.`;
+      : t.kind === "crew"
+        ? ` The crew's default is that organizers record RSVPs, so it lists only events and series set to players answer.`
+        : ` Organizers record RSVPs for ${t.title}, so people can only see who's in until you set its RSVP mode to players.`;
     return {
       targetVersion: `${t.kind}:${linkVersion(t.nonce)}`,
       changes: { kind: t.kind, id: t.id, title: t.title, replaces, playersAnswer: t.playersAnswer },
@@ -195,7 +249,7 @@ export const revokeRsvpLink = defineConsequential({
   name: "revoke_rsvp_link",
   title: "Turn off a shared RSVP link",
   description:
-    "Turn off the shared RSVP link of an event or series: the URL stops working at once. Answers already given stay. Preview first, then confirm. Can't be undone; make a new link instead. Needs the admin scope.",
+    "Turn off the shared RSVP link of an event, a series or the crew (crew: true): the URL stops working at once. Answers already given stay. Preview first, then confirm. Can't be undone; make a new link instead. Needs the admin scope.",
   scope: "admin",
   destructive: true,
   input: z.object(target),
@@ -222,21 +276,59 @@ export const revokeRsvpLink = defineConsequential({
 
 export interface RsvpLinkView {
   crewName: string;
-  /** The crew's emoji and decorative colour, defaults filled in (ADR 0014). */
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
   look: CrewLook;
   link: { kind: RsvpLinkKind; id: string; title: string };
-  /** The event, or the series' events in the next SERIES_LINK_DAYS days. `my*` fields are for `me`. */
+  /**
+   * The event; the series' events in the next SERIES_LINK_DAYS days; or, on the crew link, its games in the
+   * next CREW_LINK_DAYS days (once a name is picked, the ones that person can answer: like their player link).
+   * `my*` fields are for `me`.
+   */
   events: PlayerEvent[];
-  /** Names to pick from: the roster and anyone who answered, or the whole crew when there's no roster. */
-  people: { id: string; name: string }[];
+  /**
+   * Names to pick from: the roster and anyone who answered, or the whole crew when there's no roster.
+   * People who answered anything in this crew lately come first (`recent`, most recent first), then the rest
+   * by name (ideation review Q9).
+   */
+  people: { id: string; name: string; recent: boolean }[];
   /** Who's answering, once they've picked a name. */
   me: { id: string; name: string; greeting: string } | null;
   /** Someone can answer at least one event here right now (so a name can be added). */
   open: boolean;
 }
 
+/**
+ * On the crew's link (ADR 0014): a players-mode game, not hidden from it (itself or through its series), not in
+ * an archived series. The time window is the caller's.
+ */
+export function onCrewList(ctx: Pick<RunContext, "crew">, b: EventBundle): boolean {
+  if (b.ev.hideFromCrewLink || b.series?.hideFromCrewLink || b.series?.archivedAt) return false;
+  return resolveRsvpMode(b.ev.rsvpMode, b.series?.rsvpMode, ctx.crew.rsvpMode) === "players";
+}
+
+/** A person's games among the crew link's: like a player link, they answered, are on the roster, or there's none. */
+function crewLinkFor(
+  b: EventBundle,
+  me: PersonRow,
+  roster: readonly { seriesId: string; personId: string }[],
+): boolean {
+  if (b.rsvps.some((r) => r.personId === me.id)) return true;
+  const seriesRoster = roster.filter((r) => r.seriesId === b.ev.seriesId);
+  return seriesRoster.length === 0 || seriesRoster.some((r) => r.personId === me.id);
+}
+
 async function linkBundles(ctx: RunContext, t: Target): Promise<EventBundle[]> {
   if (t.kind === "event") return loadEventBundles(ctx.db, ctx.crewId, { ids: [t.id], includeCancelled: true });
+  if (t.kind === "crew")
+    return (
+      await loadEventBundles(ctx.db, ctx.crewId, {
+        from: new Date(ctx.now.getTime() - RECENT_MS),
+        to: new Date(ctx.now.getTime() + CREW_LINK_DAYS * 86_400_000),
+        includeCancelled: true,
+      })
+    )
+      .filter((b) => onCrewList(ctx, b))
+      .slice(0, CREW_LINK_MAX_EVENTS);
   if (t.archived) return [];
   return loadEventBundles(ctx.db, ctx.crewId, {
     seriesId: t.id,
@@ -248,12 +340,9 @@ async function linkBundles(ctx: RunContext, t: Target): Promise<EventBundle[]> {
 }
 
 async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Promise<RsvpLinkView> {
-  const bundles = await linkBundles(ctx, t);
+  const all = await linkBundles(ctx, t);
   const seriesIds = [
-    ...new Set([
-      ...(t.kind === "series" ? [t.id] : []),
-      ...bundles.flatMap((b) => (b.ev.seriesId ? [b.ev.seriesId] : [])),
-    ]),
+    ...new Set([...(t.kind === "series" ? [t.id] : []), ...all.flatMap((b) => (b.ev.seriesId ? [b.ev.seriesId] : []))]),
   ];
   const [roster, crewPeople] = await Promise.all([
     seriesIds.length ? ctx.db.select().from(s.seriesRoster).where(inArray(s.seriesRoster.seriesId, seriesIds)) : [],
@@ -263,6 +352,8 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
       .where(and(eq(s.people.crewId, ctx.crewId), isNull(s.people.archivedAt))),
   ]);
 
+  // The crew link shows a picked person their own games, as their player link would.
+  const bundles = t.kind === "crew" && me ? all.filter((b) => crewLinkFor(b, me, roster)) : all;
   const events = bundles.map((b) => {
     const mode = resolveRsvpMode(b.ev.rsvpMode, b.series?.rsvpMode, ctx.crew.rsvpMode);
     const mine = me ? b.rsvps.find((r) => r.personId === me.id) : undefined;
@@ -270,11 +361,12 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
     return playerEvent(ctx, b, me, mode, mine, role, { ownShares: false });
   });
 
-  // The roster and anyone who answered; with no roster, everyone (pickup, open gym).
-  const listed = new Set([...roster.map((r) => r.personId), ...bundles.flatMap((b) => b.rsvps.map((r) => r.personId))]);
-  const people = (roster.length ? crewPeople.filter((p) => listed.has(p.id)) : crewPeople)
-    .map((p) => ({ id: p.id, name: p.name }))
-    .sort((a, z) => a.name.localeCompare(z.name));
+  // The roster and anyone who answered; with no roster, or on the crew link, everyone.
+  const listed = new Set([...roster.map((r) => r.personId), ...all.flatMap((b) => b.rsvps.map((r) => r.personId))]);
+  const lastAnswered = await recentAnswers(ctx);
+  const people = (roster.length && t.kind !== "crew" ? crewPeople.filter((p) => listed.has(p.id)) : crewPeople)
+    .map((p) => ({ id: p.id, name: p.name, recent: lastAnswered.has(p.id) }))
+    .sort((a, z) => (lastAnswered.get(z.id) ?? 0) - (lastAnswered.get(a.id) ?? 0) || a.name.localeCompare(z.name));
 
   return {
     crewName: ctx.crew.name,
@@ -285,6 +377,26 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
     me: me ? { id: me.id, name: me.name, greeting: me.nickname ?? me.name.split(/\s+/)[0] ?? me.name } : null,
     open: events.some((e) => e.canRsvp),
   };
+}
+
+/** How far back "answered lately" looks for the name picker. */
+const RECENT_ANSWER_DAYS = 30;
+
+/** When each person of the crew last answered anything (in, maybe, out, waitlist), within the last 30 days. */
+async function recentAnswers(ctx: RunContext): Promise<Map<string, number>> {
+  const rows = await ctx.db
+    .select({ personId: s.rsvps.personId, at: max(s.rsvps.updatedAt) })
+    .from(s.rsvps)
+    .innerJoin(s.events, eq(s.events.id, s.rsvps.eventId))
+    .where(
+      and(
+        eq(s.events.crewId, ctx.crewId),
+        ne(s.rsvps.status, "invited"),
+        gte(s.rsvps.updatedAt, new Date(ctx.now.getTime() - RECENT_ANSWER_DAYS * 86_400_000)),
+      ),
+    )
+    .groupBy(s.rsvps.personId);
+  return new Map(rows.flatMap((r) => (r.at ? [[r.personId, r.at.getTime()] as const] : [])));
 }
 
 /** An active person of this crew by id, or null. A link only picks by id (from its own list or a join). */
@@ -300,7 +412,7 @@ export const getRsvpLinkView = defineRead({
   name: "get_rsvp_link_view",
   title: "See a shared RSVP link",
   description:
-    "Exactly what a shared RSVP link shows for an event or series: its events (whether people can answer there), who's in by name, and the names to pick from. Pass person to see it as that person after they pick their name.",
+    "Exactly what a shared RSVP link shows for an event, a series or the crew (crew: true): its events (whether people can answer there), who's in by name, and the names to pick from. Pass person to see it as that person after they pick their name.",
   scope: "read",
   forLinks: true,
   input: z.object({
@@ -345,8 +457,7 @@ export const answerByLink = defineWrite({
     const me = await activePerson(ctx, input.person);
     if (!me) throw new CommandError("rejected", "That name isn't in the crew anymore. Pick your name again.");
     const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [input.eventId], includeCancelled: true });
-    const onLink = b && (link.kind === "event" ? b.ev.id === link.id : b.ev.seriesId === link.id);
-    if (!b || !onLink) throw notFound("Event");
+    if (!b || !(await isOnLink(ctx, link, b, me))) throw notFound("Event");
     const mode = resolveRsvpMode(b.ev.rsvpMode, b.series?.rsvpMode, ctx.crew.rsvpMode);
     const block = selfRsvpBlock(
       { mode, status: b.ev.status, startsAt: b.ev.startsAt, rsvpDeadline: b.ev.rsvpDeadline },
@@ -375,6 +486,30 @@ export const answerByLink = defineWrite({
     return setRsvps.undo(ctx, data);
   },
 });
+
+/** Whether a link may answer this event for `me`: its own event, its series' event, or one of `me`'s crew-link games. */
+async function isOnLink(
+  ctx: RunContext,
+  link: { kind: RsvpLinkKind; id: string },
+  b: EventBundle,
+  me: PersonRow,
+): Promise<boolean> {
+  if (link.kind === "event") return b.ev.id === link.id;
+  if (link.kind === "series") return b.ev.seriesId === link.id;
+  const t = ctx.now.getTime();
+  const start = b.ev.startsAt.getTime();
+  if (
+    link.id !== ctx.crewId ||
+    !onCrewList(ctx, b) ||
+    start < t - RECENT_MS ||
+    start >= t + CREW_LINK_DAYS * 86_400_000
+  )
+    return false;
+  const roster = b.ev.seriesId
+    ? await ctx.db.select().from(s.seriesRoster).where(eq(s.seriesRoster.seriesId, b.ev.seriesId))
+    : [];
+  return crewLinkFor(b, me, roster);
+}
 
 /** Names that look like links or handles are spam, not people. */
 const SPAMMY = /:\/\/|www\.|@|<|>/i;
@@ -415,7 +550,10 @@ export const joinByLink = defineWrite({
     if (!p) throw new Error("insert returned no row");
     return {
       result: { person: { id: p.id, name: p.name }, created: true },
-      summary: `${p.name} added their name on the ${link.kind === "event" ? "" : "series "}link for ${t.title}`,
+      summary:
+        link.kind === "crew"
+          ? `${p.name} added their name on the crew's RSVP link`
+          : `${p.name} added their name on the ${link.kind === "event" ? "" : "series "}link for ${t.title}`,
       undo: { personId: p.id },
     };
   },

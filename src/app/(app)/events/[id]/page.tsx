@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { addRsvpsAction, newLineupAction } from "@/app/actions";
+import { addRsvpsAction, newLineupAction, repeatEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { CopyText } from "@/app/_ui/CopyText";
+import { CopyText, UpdateText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
@@ -25,6 +25,7 @@ import {
 } from "@/app/_ui/ui";
 import {
   draftChatUpdate,
+  draftRecap,
   getEvent,
   getRsvpLink,
   listPeople,
@@ -32,7 +33,8 @@ import {
   type EventDetail,
 } from "@/core/commands";
 import { FORMATS, POSITION_LABELS } from "@/domain/formats";
-import { formatWhen } from "@/domain/time";
+import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
+import { formatWhen, localDate } from "@/domain/time";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
 
@@ -50,12 +52,19 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
   const { id } = await params;
   const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
-  const [e, update, people, rsvpLink] = await Promise.all([
+  const [e, update, quietUpdate, people, rsvpLink] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, draftChatUpdate, { eventId: id }),
+    read(ctx, draftChatUpdate, { eventId: id, nudge: false }),
     read(ctx, listPeople, {}),
     read(ctx, getRsvpLink, { eventId: id }),
   ]);
+  const now = new Date();
+  // After the game: the recap for the chat (M9).
+  const recap =
+    e.status === "scheduled" && Date.parse(e.startsAt) < now.getTime()
+      ? await read(ctx, draftRecap, { eventId: id })
+      : null;
   const endTime = e.endsAt ? formatWhen(new Date(e.endsAt), crew.timezone).split(" · ")[1] : null;
   const listed = new Set(e.rsvps.map((r) => r.personId));
   const addable = people.filter((p) => !listed.has(p.id));
@@ -272,12 +281,41 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           </Link>
         </Card>
 
+        {recap && (
+          <Card aria-labelledby="recap" className="flex flex-col gap-3">
+            <SectionTitle id="recap">Recap for {e.chat?.label ?? "the chat"}</SectionTitle>
+            {recap.unfinalized.length > 0 && (
+              <p className="rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn-ink">
+                {recap.unfinalized.map((c) => c.label).join(", ")} {recap.unfinalized.length === 1 ? "is" : "are"} still
+                a draft, so the amounts are estimates.{" "}
+                <Link href={`/events/${e.id}/money`} className="font-semibold underline underline-offset-4">
+                  Finalize first
+                </Link>
+              </p>
+            )}
+            <CopyText
+              text={recap.text}
+              chat={recap.chat}
+              label="Recap text"
+              copyLabel="Copy recap"
+              shareUrl={recap.payUrl}
+            />
+          </Card>
+        )}
+
         <Card aria-labelledby="update" className="flex flex-col gap-3">
           <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
-          <CopyText text={update.text} chat={update.chat} />
+          <UpdateText
+            withNames={update.text}
+            withoutNames={quietUpdate.text}
+            chat={update.chat}
+            shareUrl={update.rsvpUrl}
+          />
         </Card>
 
         {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
+
+        {!e.series && <RunItBack e={e} hasLink={!!rsvpLink.url} now={now} timeZone={crew.timezone} />}
       </div>
     </CrewScope>
   );
@@ -339,6 +377,61 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
           Need {coverage.needs.join(", ")}. Counts each player&apos;s first-choice position.
         </p>
       )}
+    </Card>
+  );
+}
+
+/**
+ * "Run it back" (ideation review M4): the same one-off game a week later, with the same people asked.
+ * Open by default once the game is over.
+ */
+function RunItBack({ e, hasLink, now, timeZone }: { e: EventDetail; hasLink: boolean; now: Date; timeZone: string }) {
+  const nextWeek = toIsoDate(parseIsoDate(e.localDate) + 7 * 86_400_000);
+  const today = localDate(now, timeZone);
+  const over = Date.parse(e.endsAt ?? e.startsAt) < now.getTime();
+  return (
+    <Card id="run-it-back" aria-labelledby="run-it-back-title" className="py-1">
+      <details open={over}>
+        <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2">
+          <h2 id="run-it-back-title" className="font-display text-lg font-bold">
+            Run it back
+          </h2>
+          <span className="text-sm text-ink-2">Same game, same people</span>
+        </summary>
+        <ActionForm action={repeatEventAction} className="pb-4">
+          <input type="hidden" name="eventId" value={e.id} />
+          <p className="text-sm text-ink-2">
+            A copy with the same time, place, format, capacity and chat link. Costs come along as drafts.
+          </p>
+          <Field label="Date">
+            <input
+              name="date"
+              type="date"
+              required
+              min={today}
+              defaultValue={nextWeek < today ? today : nextWeek}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Ask again">
+            <select name="invite" defaultValue="in" className={selectClass}>
+              <option value="in">Who was in ({e.counts.in})</option>
+              <option value="answered">Everyone who answered</option>
+              <option value="none">Nobody yet</option>
+            </select>
+          </Field>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="rsvpLink"
+              defaultChecked={hasLink || e.rsvpMode === "players"}
+              className="h-5 w-5 accent-accent"
+            />
+            Make an RSVP link for the chat
+          </label>
+          <SubmitButton>Run it back</SubmitButton>
+        </ActionForm>
+      </details>
     </Card>
   );
 }

@@ -13,9 +13,10 @@ import {
 import type { AnyCommand } from "./core";
 import { getCrew, updateCrew } from "./crew";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
-import { draftChatUpdate, getAttention, listActivity } from "./feed";
+import { draftChatUpdate, draftRecap, getAttention, listActivity } from "./feed";
 import {
   addCharge,
+  claimPaid,
   deleteCharge,
   draftWhoOwes,
   finalizeCharge,
@@ -37,6 +38,7 @@ import {
   setMyCalendarFeed,
   setMyRsvp,
 } from "./players";
+import { repeatEvent } from "./repeat";
 import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
 import { setRsvps } from "./rsvps";
 import { archiveSeries, createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
@@ -58,6 +60,7 @@ const list = (): readonly AnyCommand[] => [
   listVenues,
   listActivity,
   draftChatUpdate,
+  draftRecap,
   getLineup,
   suggestLineupCommand,
   getMoneySummary,
@@ -74,6 +77,7 @@ const list = (): readonly AnyCommand[] => [
   createEvent,
   updateEvent,
   cancelEvent,
+  repeatEvent,
   createSeries,
   setSeriesRoster,
   createPerson,
@@ -114,7 +118,7 @@ const list = (): readonly AnyCommand[] => [
  * Commands only a player link runs. Not MCP tools: agents act for an
  * organizer and use set_rsvps. Still looked up by name (for undo).
  */
-const playerOnly = (): readonly AnyCommand[] => [setMyRsvp, setMyCalendarFeed];
+const playerOnly = (): readonly AnyCommand[] => [setMyRsvp, setMyCalendarFeed, claimPaid];
 
 /** Commands only a shared RSVP link runs (ADR 0013). Not MCP tools either, for the same reason. */
 const linkOnly = (): readonly AnyCommand[] => [answerByLink, joinByLink];

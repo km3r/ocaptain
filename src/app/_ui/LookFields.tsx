@@ -1,6 +1,6 @@
 "use client";
 /**
- * Form fields for a crew's look (ADR 0014): an emoji (type one, or tap a
+ * Form fields for a crew's look (ADR 0015): an emoji (type one, or tap a
  * suggestion) and the decorative crew colour. Plain named inputs, so they
  * work without JS and the form's draft keeps them.
  */

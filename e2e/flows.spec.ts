@@ -182,7 +182,7 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   await openGym.getByRole("button", { name: "In" }).click();
   await expect(page.getByText("See you there.")).toBeVisible();
   await expect(openGym.getByRole("button", { name: "In" })).toHaveAttribute("aria-pressed", "true");
-  // Installed, the link has the crew's own icon (ADR 0014).
+  // Installed, the link has the crew's own icon (ADR 0015).
   const manifest = await (await page.request.get(`${link}/manifest.webmanifest`)).json();
   const icon = await page.request.get(new URL(manifest.icons[0].src, link).href);
   expect(icon.headers()["content-type"]).toBe("image/png");
@@ -420,4 +420,61 @@ test("archiving a series hides it from Events, keeps its weeks, and Restore brin
   await maya.goto("/events");
   await expect(maya.locator('a[href^="/series/"]', { hasText: "Coed 6s Winter" }).first()).toBeVisible();
   await expect(maya.getByText(/^Archived \(/)).toHaveCount(0);
+});
+
+test("the crew link: pick a name once for every link of the crew, answer, add to calendar; hidden games stay off it", async ({
+  browser,
+}) => {
+  const maya = await captain(browser);
+  await maya.goto("/settings");
+  const card = maya.getByRole("region", { name: "Crew RSVP link: “our games”" });
+  await card.getByRole("button", { name: "Make the crew link" }).click();
+  const crewLink = await maya.getByLabel("RSVP link for Thursday Crew").inputValue();
+
+  // An open gym night's own link, made from its event page.
+  await maya.goto("/events");
+  const night = maya.locator('a[href^="/events/"]', { hasText: "Lincoln HS open gym" }).first();
+  await maya.goto((await night.getAttribute("href")) ?? "/events");
+  await maya
+    .getByRole("region", { name: "RSVP link for the chat" })
+    .getByRole("button", { name: "Make an RSVP link" })
+    .click();
+  const nightLink = await maya.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
+
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(crewLink);
+  await expect(page.getByRole("heading", { name: "Our games" })).toBeVisible();
+  await page.getByRole("button", { name: "Ren", exact: true }).click();
+  await expect(page.getByText("Answering as Ren")).toBeVisible();
+  const first = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first();
+  await first.getByRole("button", { name: "In" }).click();
+  await expect(page.getByText("See you there.")).toBeVisible();
+  await expect(page.getByText("You’re in · Add to calendar").first()).toBeVisible();
+  const ics = await page.getByRole("link", { name: "Apple / Outlook" }).first().getAttribute("href");
+  const file = await page.request.get(ics ?? "");
+  expect(file.headers()["content-type"]).toContain("text/calendar");
+  expect(await file.text()).toContain("TRIGGER:-PT60M");
+
+  // The event's own link already knows who this is (ADR 0014).
+  await page.goto(nightLink);
+  await expect(page.getByText("Answering as Ren")).toBeVisible();
+
+  // Keep the open gym series off the crew link: gone there, still on its own link.
+  await maya.goto("/events");
+  const series = maya.locator('a[href^="/series/"]', { hasText: "Lincoln HS open gym" }).first();
+  await maya.goto((await series.getAttribute("href")) ?? "/events");
+  await maya.getByText("Series settings", { exact: true }).click();
+  await maya.getByLabel(/Keep off the crew link/).check();
+  await maya.getByRole("button", { name: "Save series settings" }).click();
+  await expect(maya.getByText(/Updated Lincoln HS open gym \(crew link\)/)).toBeVisible();
+  await page.goto(crewLink);
+  await expect(page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" })).toHaveCount(0);
+  await page.goto(nightLink);
+  await expect(page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" })).toHaveCount(1);
+
+  await maya.reload();
+  await maya.getByText("Series settings", { exact: true }).click();
+  await maya.getByLabel(/Keep off the crew link/).uncheck();
+  await maya.getByRole("button", { name: "Save series settings" }).click();
+  await expect(maya.getByText(/Updated Lincoln HS open gym \(crew link\)/)).toBeVisible();
 });

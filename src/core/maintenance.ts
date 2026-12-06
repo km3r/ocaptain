@@ -5,11 +5,13 @@
  * - OAuth clients that registered themselves (open dynamic registration,
  *   ADR 0007) but were never approved by anyone, after 7 days.
  * - Expired organizer sessions and verification rows (reset links).
+ * - Push notifications sent or dropped more than a week ago (ADR 0016).
  * Rate-limit rows prune themselves.
  */
 import { and, inArray, lt, notInArray } from "drizzle-orm";
 import * as s from "@/db/schema";
 import type { Queryable } from "./commands/core";
+import { prunePushDeliveries } from "./push";
 
 export const STALE_CLIENT_MS = 7 * 24 * 3600_000;
 
@@ -17,6 +19,8 @@ export interface PruneReport {
   oauthClients: number;
   sessions: number;
   verifications: number;
+  /** Push notifications older than a week (ADR 0016). */
+  pushDeliveries: number;
 }
 
 export async function pruneStale(db: Queryable, now = new Date()): Promise<PruneReport> {
@@ -39,5 +43,6 @@ export async function pruneStale(db: Queryable, now = new Date()): Promise<Prune
     .delete(s.verification)
     .where(lt(s.verification.expiresAt, now))
     .returning({ id: s.verification.id });
-  return { oauthClients: ids.length, sessions: sessions.length, verifications: verifications.length };
+  const pushDeliveries = await prunePushDeliveries(db, now);
+  return { oauthClients: ids.length, sessions: sessions.length, verifications: verifications.length, pushDeliveries };
 }
