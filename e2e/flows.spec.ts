@@ -182,6 +182,10 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   await openGym.getByRole("button", { name: "In" }).click();
   await expect(page.getByText("See you there.")).toBeVisible();
   await expect(openGym.getByRole("button", { name: "In" })).toHaveAttribute("aria-pressed", "true");
+  // Installed, the link has the crew's own icon (ADR 0014).
+  const manifest = await (await page.request.get(`${link}/manifest.webmanifest`)).json();
+  const icon = await page.request.get(new URL(manifest.icons[0].src, link).href);
+  expect(icon.headers()["content-type"]).toBe("image/png");
 
   await page.getByRole("link", { name: "Keep this on an account (optional)" }).click();
   await page.getByRole("link", { name: "Create an account" }).click();

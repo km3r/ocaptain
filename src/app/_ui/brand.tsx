@@ -2,6 +2,8 @@
  * The app mark: a volleyball on the ink tile, for generated icons
  * (ImageResponse renders this, so plain inline styles and SVG only).
  */
+import { CREW_PALETTE, type CrewColor } from "@/domain/look";
+
 export const INK = "#15171C";
 export const ACCENT = "#1D4ED8";
 
@@ -27,6 +29,42 @@ export function Mark({ size, padding = 0 }: { size: number; padding?: number }) 
         </g>
         <circle cx="50" cy="50" r="44" stroke={INK} strokeWidth="4" />
       </svg>
+    </div>
+  );
+}
+
+/**
+ * A crew's emoji on its colour tile, for generated images (installed icons,
+ * link preview cards). ImageResponse draws the emoji from Twemoji (ADR 0014).
+ */
+export function CoverMark({
+  emoji,
+  color,
+  size,
+  padding = 0,
+  radius = 0,
+}: {
+  emoji: string;
+  color: CrewColor;
+  size: number;
+  /** Space kept clear around the emoji (maskable icons get cropped). */
+  padding?: number;
+  radius?: number;
+}) {
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: CREW_PALETTE[color].tile,
+        borderRadius: radius,
+        fontSize: (size - padding * 2) * 0.62,
+      }}
+    >
+      {emoji}
     </div>
   );
 }

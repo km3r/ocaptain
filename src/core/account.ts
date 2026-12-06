@@ -359,3 +359,12 @@ export async function unlinkMyAccount(db: Db, userId: string, personId: string, 
     });
   });
 }
+
+/** A crew's look by id, for generated images on links (ADR 0014). Null if there's no such crew. */
+export async function crewLookOf(db: Queryable, crewId: string): Promise<CrewLook | null> {
+  const [crew] = await db
+    .select({ emoji: s.crews.emoji, color: s.crews.color })
+    .from(s.crews)
+    .where(eq(s.crews.id, crewId));
+  return crew ? crewLook(crew) : null;
+}

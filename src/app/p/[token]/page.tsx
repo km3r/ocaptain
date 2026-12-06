@@ -21,6 +21,8 @@ export async function generateMetadata({ params }: PageProps<"/p/[token]">): Pro
     // Installing from here opens this link (src/app/p/[token]/manifest.webmanifest).
     manifest: `/p/${encodeURIComponent(token)}/manifest.webmanifest`,
     appleWebApp: { capable: true, title: "My games" },
+    // iOS ignores the manifest's icons: the crew's own for "Add to Home Screen".
+    icons: { apple: `/p/${encodeURIComponent(token)}/icon/apple` },
   };
 }
 
