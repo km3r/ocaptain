@@ -1,6 +1,6 @@
 # 0013: Shared RSVP links for an event or a series: pick your name, honor system
 
-- Status: accepted (2026-12-04)
+- Status: accepted (2026-12-04); extended by [ADR 0014](0014-crew-rsvp-link.md) (a crew link, hiding games from it, and one remembered name per crew instead of the per-link cookie below)
 - Decided by: the owner (pick your name; people not on the list can add themselves) and Claude (the rest)
 
 ## Context
