@@ -5,11 +5,12 @@
  * link to its own event or series. Who's answering is the picked person,
  * sent with each answer.
  */
+import { answered as answeredOne, answeredAll } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { answerByLink, execute, getRsvpLinkView, joinByLink } from "@/core/commands";
 import { rsvpLinkPath } from "@/core/player-links";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
-import { str, strOrNull, type FormState } from "@/lib/forms";
+import { str, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
 import { failMessage } from "@/lib/run";
@@ -49,6 +50,33 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
   };
 }
 
+/** Series links: one answer for every game the person can still answer. Each is its own answer_by_link. */
+export async function answerAllAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const token = str(fd, "token") ?? "";
+  const ip = await clientIp();
+  const ipLimited = await overLimit(["linkIp", ip], ["linkWrite", ip]);
+  if (ipLimited) return { error: ipLimited };
+  const session = await linkSession(token);
+  if (!session) return { error: DEAD_RSVP_LINK };
+  const person = str(fd, "personId") ?? "";
+  const status = (str(fd, "status") ?? "") as SelfRsvpChoice;
+  const view = await execute(session.ctx, getRsvpLinkView, { person });
+  if (!view.ok) return { error: failMessage(view) };
+  if (view.status !== "done" || !view.result.me) return { error: "Pick your name first." };
+  let waitlisted = 0;
+  let answered = 0;
+  for (const e of view.result.events.filter((x) => x.canRsvp)) {
+    const r = await execute(session.ctx, answerByLink, { person, eventId: e.id, status });
+    if (!r.ok) return { error: failMessage(r) };
+    answered++;
+    if (r.status === "done" && r.result.waitlisted) waitlisted++;
+  }
+  revalidatePath(rsvpLinkPath(token));
+  return {
+    ok: answeredAll(status, answered, waitlisted),
+  };
+}
+
 export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const token = str(fd, "token") ?? "";
   const ip = await clientIp();
@@ -56,14 +84,16 @@ export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<Fo
   if (ipLimited) return { error: ipLimited };
   const session = await linkSession(token);
   if (!session) return { error: DEAD_RSVP_LINK };
+  const note = str(fd, "note");
   const r = await execute(session.ctx, answerByLink, {
     person: str(fd, "personId") ?? "",
     eventId: str(fd, "eventId") ?? "",
     status: (str(fd, "status") ?? "") as SelfRsvpChoice,
-    note: strOrNull(fd, "note"),
+    // The page never shows the saved note (ADR 0013), so an empty box means "no change", not "clear it".
+    ...(note ? { note } : {}),
   });
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath(rsvpLinkPath(token));
   if (r.status !== "done") return null;
-  return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+  return { ok: answeredOne((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }

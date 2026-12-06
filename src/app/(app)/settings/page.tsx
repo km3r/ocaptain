@@ -10,6 +10,8 @@ import {
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
+import { CrewColorField, EmojiField } from "@/app/_ui/LookFields";
+import { TimezoneField } from "@/app/_ui/TimezoneField";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
 import {
@@ -48,7 +50,7 @@ async function SettingsContent() {
   const { ctx, user, crew } = session;
   const [venues, activity, info] = await Promise.all([
     read(ctx, listVenues, {}),
-    read(ctx, listActivity, { limit: 40 }),
+    read(ctx, listActivity, { limit: 5 }),
     read(ctx, getCrew, {}),
   ]);
   return (
@@ -60,23 +62,35 @@ async function SettingsContent() {
             <Field label="Name">
               <input name="name" required defaultValue={info.name} className={inputClass} />
             </Field>
+            <EmojiField
+              name="emoji"
+              label="Crew emoji"
+              hint="One emoji. It shows next to the crew name, on links and in link previews. Empty = 🏐."
+              defaultValue={info.emoji}
+              placeholder="🏐"
+            />
+            <CrewColorField defaultValue={info.color} />
             <Field
               label="Who answers RSVPs by default"
               hint="Series and events can override this. Organizers can always set anyone's RSVP."
             >
               <select name="rsvpMode" defaultValue={info.rsvpMode} className={selectClass}>
                 <option value="organizer">Organizers record RSVPs</option>
-                <option value="players">Players answer on their links</option>
+                <option value="players">Players answer (own link or shared link)</option>
               </select>
             </Field>
+            <TimezoneField
+              defaultValue={info.timezone}
+              hint="Changing it keeps each event at the same moment, so local times shift. Check upcoming events after."
+            />
             <div className="flex gap-2 *:flex-1">
               <CancelButton />
               <SubmitButton className={btn.secondary}>Save crew settings</SubmitButton>
             </div>
           </ActionForm>
           <p className="text-ink-2">
-            Times in {info.timezone.replaceAll("_", " ")} · {info.currency} · {info.playerLinks} of {info.people} people
-            have a player link, {info.accounts} an account (manage on each{" "}
+            {info.currency} · {info.playerLinks} of {info.people} people have a player link, {info.accounts} an account
+            (manage on each{" "}
             <Link href="/people" className="underline underline-offset-4">
               person
             </Link>
@@ -133,12 +147,19 @@ async function SettingsContent() {
         </Link>
 
         <Card aria-labelledby="activity" className="flex flex-col gap-2">
-          <SectionTitle id="activity" aside="People and agents">
-            Activity
+          <SectionTitle
+            id="activity"
+            aside={
+              <Link href="/activity" className="underline underline-offset-4">
+                See all
+              </Link>
+            }
+          >
+            Recent activity
           </SectionTitle>
           {activity.entries.length ? (
             <ul className="flex flex-col divide-y divide-line">
-              {activity.entries.map((a) => (
+              {activity.entries.slice(0, 5).map((a) => (
                 <li key={a.id} className="py-1.5">
                   <ActivityLine a={a} ago={timeAgo(a.at, activity.asOf)} />
                 </li>

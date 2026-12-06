@@ -19,6 +19,7 @@ import {
   type Position,
 } from "@/domain/formats";
 import { checkLineup, describeWarning, type Assignments } from "@/domain/lineup";
+import { resolveCover } from "@/domain/look";
 import { summarizeShares, formatCents } from "@/domain/money";
 import { resolveRsvpMode } from "@/domain/selfRsvp";
 import { formatWhen, localDate, localTime } from "@/domain/time";
@@ -245,14 +246,19 @@ export interface CoverageView {
   short: boolean;
   /** e.g. ["1 MB", "2 more players"]; empty when covered. */
   needs: string[];
-  positions: { position: Position; need: number; have: number; short: boolean; optional: boolean }[];
+  /** `flex`: names of "in" players who list this position as a later choice (information only, DESIGN §5). */
+  positions: { position: Position; need: number; have: number; short: boolean; optional: boolean; flex: string[] }[];
   /** Slots anyone can fill (4s hitters, rec, beach): players beyond the positional slots. */
   anySlots: { need: number; have: number; short: boolean } | null;
   /** The system coverage was computed for (from the primary lineup). */
   system: LineupSystem;
 }
 
-export function coverageView(c: Coverage, system: LineupSystem): CoverageView {
+export function coverageView(
+  c: Coverage,
+  system: LineupSystem,
+  names: ReadonlyMap<string, string> = new Map(),
+): CoverageView {
   return {
     inCount: c.inCount,
     onCourt: c.onCourt,
@@ -264,6 +270,7 @@ export function coverageView(c: Coverage, system: LineupSystem): CoverageView {
       have: p.have,
       short: p.short,
       optional: p.optional,
+      flex: p.flex.map((id) => names.get(id) ?? "someone"),
     })),
     anySlots: c.anySlots,
     system,
@@ -275,6 +282,8 @@ export type RsvpCounts = Record<RsvpStatus, number>;
 export interface EventSummary {
   id: string;
   title: string;
+  /** Cover emoji: the event's, else its series', else the crew's (ADR 0014). */
+  cover: string;
   kind: s.SeriesKind;
   format: FormatId;
   status: "scheduled" | "cancelled";
@@ -311,6 +320,7 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
   return {
     id: ev.id,
     title: ev.title,
+    cover: resolveCover(ev.coverEmoji, b.series?.coverEmoji, crew.emoji),
     kind: ev.kind,
     format: ev.format,
     status: ev.status,
@@ -326,7 +336,14 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
     chat: chatUrl ? { url: chatUrl, label: ev.chatLabel ?? b.series?.chatLabel ?? "Chat" } : null,
     counts,
     capacity: ev.capacity,
-    coverage: format.onCourt > 0 ? coverageView(computeCoverage(format, b.rsvps.map(attendee), system), system) : null,
+    coverage:
+      format.onCourt > 0
+        ? coverageView(
+            computeCoverage(format, b.rsvps.map(attendee), system),
+            system,
+            new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])),
+          )
+        : null,
     lineupCount: b.lineups.length,
     unpaidCount: b.charges
       .filter((c) => c.status === "final")
@@ -359,6 +376,8 @@ export interface ChargeLine {
 export interface EventDetail extends EventSummary {
   /** The event's own chat link, if it overrides the series (for edit forms). */
   chatOverride: { url: string | null; label: string | null };
+  /** The event's own cover emoji (null = inherits), for edit forms. */
+  coverOverride: string | null;
   notes: string | null;
   rsvpDeadline: string | null;
   /** Resolved: event, then series, then crew. */
@@ -406,6 +425,7 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
   return {
     ...eventSummary(b, crew),
     chatOverride: { url: ev.chatUrl, label: ev.chatLabel },
+    coverOverride: ev.coverEmoji,
     notes: ev.notes,
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
     rsvpMode: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode),

@@ -268,7 +268,7 @@ async function recordActivity(
       id: ctx.activityId,
       crewId: ctx.crewId,
       actorKind: a.kind,
-      actorUserId: actorUserId(a),
+      actorUserId: a.kind === "player" ? (a.viaUserId ?? null) : actorUserId(a),
       actorPersonId: a.kind === "player" ? a.personId : null,
       clientName: a.kind === "agent" ? a.clientName : null,
       command,

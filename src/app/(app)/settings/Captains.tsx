@@ -14,6 +14,7 @@ const ROLE = { owner: "Captain (owner)", organizer: "Co-captain" } as const;
 /** Captains and co-captains (ADR 0011): who runs the crew, invites, and leaving. */
 export function Captains({ info }: { info: CrewView }) {
   const owner = info.you.role === "owner";
+  const invitesBy = (id: string) => info.openInvites?.filter((i) => i.invitedById === id).length ?? 0;
   const day = (iso: string) =>
     new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: info.timezone });
   return (
@@ -50,7 +51,9 @@ export function Captains({ info }: { info: CrewView }) {
                     startLabel="Remove…"
                     confirmLabel={`Remove ${o.name}`}
                     tone="warn"
-                  />
+                  >
+                    <InvitesChoice count={invitesBy(o.id)} who={o.name} />
+                  </ConfirmForm>
                 </div>
               </details>
             )}
@@ -65,7 +68,9 @@ export function Captains({ info }: { info: CrewView }) {
                   startLabel="Leave…"
                   confirmLabel="Leave the crew"
                   tone="warn"
-                />
+                >
+                  <InvitesChoice count={invitesBy(o.id)} who="you" />
+                </ConfirmForm>
               </details>
             )}
             {o.role === "owner" && o.isYou && info.organizers.length === 1 && (
@@ -126,5 +131,23 @@ export function Captains({ info }: { info: CrewView }) {
         )}
       </p>
     </Card>
+  );
+}
+
+/** Removing or leaving: ask whether the invites that person made should keep working. */
+function InvitesChoice({ count, who }: { count: number; who: string }) {
+  if (count === 0) return null;
+  const links = count === 1 ? "an unused invite link" : `${count} unused invite links`;
+  return (
+    <label className="flex min-h-11 items-start gap-2 text-sm">
+      <input type="hidden" name="invitesChoice" value="1" />
+      <input type="checkbox" name="cancelInvites" defaultChecked className="mt-0.5 h-5 w-5 shrink-0 accent-accent" />
+      <span>
+        Also turn off the {links} {who === "you" ? "you" : who} made.
+        <span className="block text-[13px] text-muted">
+          If they keep working, whoever opens one can join as a co-captain.
+        </span>
+      </span>
+    </label>
   );
 }

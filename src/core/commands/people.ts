@@ -1,8 +1,12 @@
 /** People: the crew's player pool (DESIGN §3). */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { z } from "zod";
+import { formatCents } from "@/domain/money";
+import { formatWhen } from "@/domain/time";
+import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
 import { CommandError, defineRead, defineWrite, requireScope, type RunContext } from "./core";
+import { moneyOwedBy } from "./money";
 import { personView, type PersonView } from "./views";
 import { bumpRowVersion, crewPeople, resolvePerson, type PersonRow } from "./resolve";
 import { expectedVersion, optText, personRef, positions } from "./schemas";
@@ -51,14 +55,67 @@ export const listPeople = defineRead({
   },
 });
 
+/** A person's recent games, newest first: what they answered (DESIGN §6 "history"). */
+export interface PersonGame {
+  eventId: string;
+  title: string;
+  /** Crew-local, e.g. "Sat 12/5 · 10:00 am". */
+  when: string;
+  status: RsvpStatus;
+  cancelled: boolean;
+  upcoming: boolean;
+}
+
+export type PersonDetail = PersonView & {
+  /** Up to 8 games from the last 60 days and the next 14, newest first. */
+  recentGames: PersonGame[];
+  /** Finalised shares they haven't paid, from get_money_summary. */
+  owes: {
+    totalCents: number;
+    total: string;
+    charges: { chargeId: string; title: string; amount: string; owner: { kind: "event" | "series"; id: string } }[];
+  };
+};
+
+const DAY = 86_400_000;
+
 export const getPerson = defineRead({
   name: "get_person",
   title: "Get a person",
-  description: "One person by id or name, with ranked positions. Contact details only with the admin scope.",
+  description:
+    "One person by id or name, with ranked positions, their recent and upcoming games (what they answered) and what they owe. Contact details only with the admin scope.",
   scope: "read",
   input: z.object({ person: personRef }),
-  async run(ctx, input): Promise<PersonView> {
-    return personView(await resolvePerson(ctx.db, ctx.crewId, input.person), ctx);
+  async run(ctx, input): Promise<PersonDetail> {
+    const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
+    const rows = await ctx.db
+      .select({ e: s.events, status: s.rsvps.status })
+      .from(s.rsvps)
+      .innerJoin(s.events, eq(s.events.id, s.rsvps.eventId))
+      .where(
+        and(
+          eq(s.rsvps.personId, p.id),
+          eq(s.events.crewId, ctx.crewId),
+          gte(s.events.startsAt, new Date(ctx.now.getTime() - 60 * DAY)),
+          lte(s.events.startsAt, new Date(ctx.now.getTime() + 14 * DAY)),
+        ),
+      )
+      .orderBy(desc(s.events.startsAt))
+      .limit(8);
+    const recentGames = rows.map(({ e, status }) => ({
+      eventId: e.id,
+      title: e.title,
+      when: formatWhen(e.startsAt, ctx.crew.timezone),
+      status,
+      cancelled: e.status === "cancelled",
+      upcoming: e.startsAt.getTime() > ctx.now.getTime(),
+    }));
+    const mine = (await moneyOwedBy(ctx)).get(p.id);
+    return {
+      ...personView(p, ctx),
+      recentGames,
+      owes: mine ?? { totalCents: 0, total: formatCents(0, ctx.crew.currency), charges: [] },
+    };
   },
 });
 

@@ -21,7 +21,7 @@ export default function Money() {
   );
 }
 
-const hrefOf = (c: Pick<ChargeView, "owner">) =>
+const hrefOf = (c: { owner: { kind: "event" | "series"; id: string } }) =>
   c.owner.kind === "event" ? `/events/${c.owner.id}/money` : `/series/${c.owner.id}/money`;
 
 function ChargeRow({ c, aside }: { c: ChargeView; aside: React.ReactNode }) {
@@ -47,18 +47,17 @@ async function Content() {
   const session = await requireCrew();
   const { ctx } = session;
   const m = await read(ctx, getMoneySummary, {});
-  const chargeById = new Map([...m.open, ...m.settled, ...m.drafts].map((c) => [c.id, c]));
 
   return (
     <CrewScope session={session} tag="below">
       <div className="flex flex-col gap-4 px-4">
         <section aria-labelledby="owed" className="flex flex-col gap-1 rounded-2xl bg-ink p-4 text-white">
-          <h2 id="owed" className="text-[13px] font-bold tracking-wide text-[#c9ccd3] uppercase">
+          <h2 id="owed" className="text-[13px] font-bold tracking-wide text-on-dark-muted uppercase">
             Outstanding
           </h2>
           <p className="flex items-baseline gap-2">
             <span className="font-display text-[40px] leading-none font-bold">{m.outstanding}</span>
-            <span className="text-[15px] text-[#c9ccd3]">
+            <span className="text-[15px] text-on-dark-muted">
               {m.byPerson.length
                 ? `owed by ${m.byPerson.length} ${m.byPerson.length === 1 ? "person" : "people"}`
                 : m.drafts.length
@@ -66,7 +65,7 @@ async function Content() {
                   : "all settled"}
             </span>
           </p>
-          <p className="text-[13px] text-[#c9ccd3]">
+          <p className="text-[13px] text-on-dark-muted">
             Only finalized shares count. ocaptain records payments; it never moves money.
           </p>
         </section>
@@ -76,30 +75,27 @@ async function Content() {
           {m.byPerson.length ? (
             <ul className="flex flex-col divide-y divide-line">
               {m.byPerson.map((p) => (
-                <li key={p.personId} className="flex flex-col gap-1 py-2">
-                  <span className="flex items-baseline justify-between gap-2">
-                    <Link href={`/people/${p.personId}`} className="font-semibold hover:text-accent">
-                      {p.name}
-                    </Link>
-                    <span className="font-semibold text-warn-ink">{p.owes}</span>
-                  </span>
-                  <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px]">
-                    {p.charges.map((ch) => {
-                      const c = chargeById.get(ch.chargeId);
-                      return c ? (
-                        <Link
-                          key={ch.chargeId}
-                          href={hrefOf(c)}
-                          className="text-ink-2 underline-offset-4 hover:underline"
-                        >
-                          {ch.title} {ch.amount}
-                        </Link>
-                      ) : (
-                        <span key={ch.chargeId} className="text-ink-2">
-                          {ch.title} {ch.amount}
-                        </span>
-                      );
-                    })}
+                <li key={p.personId} className="flex flex-col py-1">
+                  <Link
+                    href={`/people/${p.personId}`}
+                    className="-mx-2 flex min-h-11 items-center justify-between gap-2 rounded-xl px-2 hover:bg-ground"
+                  >
+                    <span className="font-semibold">{p.name}</span>
+                    <span className="flex items-center gap-1 font-semibold text-warn-ink">
+                      {p.owes}
+                      <Chevron />
+                    </span>
+                  </Link>
+                  <span className="flex flex-wrap gap-x-3 text-[13px]">
+                    {p.charges.map((ch) => (
+                      <Link
+                        key={ch.chargeId}
+                        href={hrefOf(ch)}
+                        className="inline-flex min-h-11 items-center text-ink-2 underline underline-offset-4 decoration-line-strong hover:text-accent"
+                      >
+                        {ch.title} {ch.amount}
+                      </Link>
+                    ))}
                   </span>
                 </li>
               ))}

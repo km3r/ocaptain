@@ -38,7 +38,7 @@ const onLink = (kind: "event" | "series", id: string) =>
 const tokenFromUrl = (url: string | null) => url?.split("/r/")[1] ?? "";
 
 describe("issuing and turning off", () => {
-  it("makes, replaces and turns off an event link, and each can be undone", async () => {
+  it("makes, replaces and turns off an event link; none of it can be undone", async () => {
     // The demo pickup starts with a link; turn it off to start from none.
     await confirm(t.ctx(), revokeRsvpLink, { eventId: t.seeded.pickupId });
     const before = await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId });
@@ -61,11 +61,11 @@ describe("issuing and turning off", () => {
     await confirm(t.ctx(), revokeRsvpLink, { eventId: t.seeded.pickupId });
     expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).toBeNull();
 
-    // Undo the turn-off: the second link works again.
+    // Undo would bring back a link turned off because it leaked; making a new one is one tap.
     const [off] = (await t.ok(t.ctx(), listActivity, {})).entries;
     expect(off?.summary).toBe("Turned off the RSVP link for Saturday 4s");
-    await t.ok(t.ctx(), undo, { activityId: off?.id ?? "" });
-    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).not.toBeNull();
+    expect((await t.err(t.ctx(), undo, { activityId: off?.id ?? "" })).code).toBe("rejected");
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).toBeNull();
   });
 
   it("makes a series link, and warns when organizers record RSVPs there", async () => {

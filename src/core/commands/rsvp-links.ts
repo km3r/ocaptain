@@ -14,6 +14,7 @@
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { crewLook, type CrewLook } from "@/domain/look";
 import {
   describeSelfRsvpBlock,
   resolveRsvpMode,
@@ -130,13 +131,6 @@ export const getRsvpLink = defineRead({
   },
 });
 
-const linkUndo = z.object({
-  kind: z.enum(["event", "series"]),
-  id: z.string(),
-  before: z.string().nullable(),
-  after: z.string().nullable(),
-});
-
 /** Compare-and-set the link nonce, so two organizers replacing at once can't both win. */
 async function setNonce(
   ctx: RunContext,
@@ -159,24 +153,13 @@ async function setNonce(
   if (!r.length) throw new CommandError("conflict", `The link for ${t.title} changed just now. Reload and try again.`);
 }
 
-async function undoLink(ctx: RunContext, data: unknown) {
-  const { kind, id, before, after } = linkUndo.parse(data);
-  const t = await loadTarget(ctx, kind === "event" ? { eventId: id } : { seriesId: id });
-  if (t.nonce !== after)
-    throw new CommandError("conflict", `The link for ${t.title} changed again since. Change it directly instead.`);
-  await setNonce(ctx, t, after, before);
-  return {
-    summary: before ? `Restored the previous RSVP link for ${t.title}` : `Removed the RSVP link for ${t.title}`,
-  };
-}
-
 const whereLinks = (t: Target) => (t.kind === "event" ? t.title : `every upcoming ${t.title} event`);
 
 export const issueRsvpLink = defineConsequential({
   name: "issue_rsvp_link",
   title: "Create or replace a shared RSVP link",
   description:
-    "Make a shared RSVP link for an event or a whole series, or replace it (the old URL stops working at once). Whoever opens it picks their name, or adds it to the crew, and answers in / maybe / can't where the RSVP mode is players. Preview first, then confirm. Afterwards get the URL with get_rsvp_link. Needs the admin scope.",
+    "Make a shared RSVP link for an event or a whole series, or replace it (the old URL stops working at once). Whoever opens it picks their name, or adds it to the crew, and answers in / maybe / can't where the RSVP mode is players. Preview first, then confirm. Afterwards get the URL with get_rsvp_link. Can't be undone; replace or turn off the link instead. Needs the admin scope.",
   scope: "admin",
   destructive: false,
   input: z.object(target),
@@ -204,17 +187,15 @@ export const issueRsvpLink = defineConsequential({
     return {
       result: { kind: t.kind, id: t.id, title: t.title, hasRsvpLink: true, replaced: plan.changes.replaces },
       summary: plan.changes.replaces ? `Replaced the RSVP link for ${t.title}` : `Made an RSVP link for ${t.title}`,
-      undo: { kind: t.kind, id: t.id, before: t.nonce, after: nonce },
     };
   },
-  undo: undoLink,
 });
 
 export const revokeRsvpLink = defineConsequential({
   name: "revoke_rsvp_link",
   title: "Turn off a shared RSVP link",
   description:
-    "Turn off the shared RSVP link of an event or series: the URL stops working at once. Answers already given stay. Preview first, then confirm. Needs the admin scope.",
+    "Turn off the shared RSVP link of an event or series: the URL stops working at once. Answers already given stay. Preview first, then confirm. Can't be undone; make a new link instead. Needs the admin scope.",
   scope: "admin",
   destructive: true,
   input: z.object(target),
@@ -233,16 +214,16 @@ export const revokeRsvpLink = defineConsequential({
     return {
       result: { kind: t.kind, id: t.id, title: t.title, hasRsvpLink: false },
       summary: `Turned off the RSVP link for ${t.title}`,
-      undo: { kind: t.kind, id: t.id, before: t.nonce, after: null },
     };
   },
-  undo: undoLink,
 });
 
 // ── What the link shows ──────────────────────────────────────────────────
 
 export interface RsvpLinkView {
   crewName: string;
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0014). */
+  look: CrewLook;
   link: { kind: RsvpLinkKind; id: string; title: string };
   /** The event, or the series' events in the next SERIES_LINK_DAYS days. `my*` fields are for `me`. */
   events: PlayerEvent[];
@@ -297,6 +278,7 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
 
   return {
     crewName: ctx.crew.name,
+    look: crewLook(ctx.crew),
     link: { kind: t.kind, id: t.id, title: t.title },
     events,
     people,

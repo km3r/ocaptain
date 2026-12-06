@@ -67,6 +67,8 @@ export interface ShareView {
   note: string | null;
   /** The collector: their share settled when the charge was finalised. */
   collector: boolean;
+  /** The organizer who marked it paid (their account name), if one did. */
+  markedBy: string | null;
 }
 
 export interface ChargeView {
@@ -102,6 +104,8 @@ interface ChargeContext {
   series: Map<string, typeof s.series.$inferSelect>;
   rsvps: (typeof s.rsvps.$inferSelect)[];
   roster: (typeof s.seriesRoster.$inferSelect)[];
+  /** Account names of whoever marked shares paid. */
+  markers: Map<string, string>;
 }
 
 async function chargeContext(db: Queryable, crewId: string, rows: readonly ChargeRow[]): Promise<ChargeContext> {
@@ -121,7 +125,12 @@ async function chargeContext(db: Queryable, crewId: string, rows: readonly Charg
     eventIds.length ? db.select().from(s.rsvps).where(inArray(s.rsvps.eventId, eventIds)) : [],
     seriesIds.length ? db.select().from(s.seriesRoster).where(inArray(s.seriesRoster.seriesId, seriesIds)) : [],
   ]);
+  const markerIds = [...new Set(shares.flatMap((sh) => (sh.markedBy ? [sh.markedBy] : [])))];
+  const markers = markerIds.length
+    ? await db.select({ id: s.user.id, name: s.user.name }).from(s.user).where(inArray(s.user.id, markerIds))
+    : [];
   return {
+    markers: new Map(markers.map((m) => [m.id, m.name])),
     people: new Map(people.map((p) => [p.id, p])),
     shares,
     events: new Map(events.map((e) => [e.id, e])),
@@ -189,9 +198,10 @@ function chargeView(ctx: RunContext, c: ChargeRow, x: ChargeContext): ChargeView
   const name = (id: string) => x.people.get(id)?.name ?? "someone";
   const collectorRow = c.collectorPersonId ? x.people.get(c.collectorPersonId) : undefined;
   const showHandle = !!collectorRow && (collectorRow.showPaymentHandle || ctx.scopes.has("admin"));
+  // By name only, so a row doesn't move when it's marked paid (a second tap would land on the next person).
   const shares = x.shares
     .filter((sh) => sh.chargeId === c.id)
-    .sort((a, z) => Number(!!a.paidAt) - Number(!!z.paidAt) || name(a.personId).localeCompare(name(z.personId)));
+    .sort((a, z) => name(a.personId).localeCompare(name(z.personId)));
   const sum = summarizeShares(shares);
   const owner = ownerOf(c, x, ctx.crew);
 
@@ -235,6 +245,7 @@ function chargeView(ctx: RunContext, c: ChargeRow, x: ChargeContext): ChargeView
       method: sh.method,
       note: sh.note,
       collector: sh.personId === c.collectorPersonId,
+      markedBy: sh.paidAt && sh.markedBy ? (x.markers.get(sh.markedBy)?.split(/\s+/)[0] ?? null) : null,
     })),
     collected: money(sum.collectedCents),
     outstandingCents: sum.outstandingCents,
@@ -339,7 +350,7 @@ export interface MoneySummary {
     name: string;
     owesCents: number;
     owes: string;
-    charges: { chargeId: string; title: string; amount: string }[];
+    charges: { chargeId: string; title: string; amount: string; owner: { kind: "event" | "series"; id: string } }[];
   }[];
   /** Finalised charges with something unpaid. */
   open: ChargeView[];
@@ -347,6 +358,36 @@ export interface MoneySummary {
   drafts: ChargeView[];
   /** Recently settled (all paid), newest first, up to 10. */
   settled: ChargeView[];
+}
+
+/** Unpaid finalised shares per person (get_money_summary's "who owes", and get_person's "owes"). */
+export async function moneyOwedBy(ctx: RunContext, views?: readonly ChargeView[]) {
+  const money = (n: number) => formatCents(n, ctx.crew.currency);
+  const out = new Map<
+    string,
+    {
+      name: string;
+      totalCents: number;
+      total: string;
+      charges: { chargeId: string; title: string; amount: string; owner: { kind: "event" | "series"; id: string } }[];
+    }
+  >();
+  for (const c of views ?? (await chargeViews(ctx))) {
+    if (c.status !== "final") continue;
+    for (const sh of c.shares.filter((x) => !x.paid && x.amountCents > 0)) {
+      const cur = out.get(sh.personId) ?? { name: sh.name, totalCents: 0, total: "", charges: [] };
+      cur.totalCents += sh.amountCents;
+      cur.total = money(cur.totalCents);
+      cur.charges.push({
+        chargeId: c.id,
+        title: `${c.owner.title} · ${c.label}`,
+        amount: sh.amount,
+        owner: { kind: c.owner.kind, id: c.owner.id },
+      });
+      out.set(sh.personId, cur);
+    }
+  }
+  return out;
 }
 
 export const getMoneySummary = defineRead({
@@ -360,22 +401,14 @@ export const getMoneySummary = defineRead({
     const all = await chargeViews(ctx);
     const money = (n: number) => formatCents(n, ctx.crew.currency);
     const final = all.filter((c) => c.status === "final");
-    const byPerson = new Map<string, MoneySummary["byPerson"][number]>();
-    for (const c of final)
-      for (const sh of c.shares.filter((x) => !x.paid && x.amountCents > 0)) {
-        const cur = byPerson.get(sh.personId) ?? {
-          personId: sh.personId,
-          name: sh.name,
-          owesCents: 0,
-          owes: "",
-          charges: [],
-        };
-        cur.owesCents += sh.amountCents;
-        cur.charges.push({ chargeId: c.id, title: `${c.owner.title} · ${c.label}`, amount: sh.amount });
-        byPerson.set(sh.personId, cur);
-      }
-    const people = [...byPerson.values()]
-      .map((p) => ({ ...p, owes: money(p.owesCents) }))
+    const people = [...(await moneyOwedBy(ctx, all)).entries()]
+      .map(([personId, p]) => ({
+        personId,
+        name: p.name,
+        owesCents: p.totalCents,
+        owes: p.total,
+        charges: p.charges,
+      }))
       .sort((a, z) => z.owesCents - a.owesCents || a.name.localeCompare(z.name));
     const outstandingCents = people.reduce((n, p) => n + p.owesCents, 0);
     return {

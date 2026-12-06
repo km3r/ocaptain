@@ -75,7 +75,7 @@ export async function seedDemo(db: Db, now = new Date()) {
   const crew = row(
     await db
       .insert(s.crews)
-      .values({ name: "Thursday Crew", timezone: TZ, currency: "USD", rsvpMode: "organizer" })
+      .values({ name: "Thursday Crew", timezone: TZ, currency: "USD", rsvpMode: "organizer", emoji: "🦈" })
       .returning(),
   );
 
@@ -261,6 +261,7 @@ export async function seedDemo(db: Db, now = new Date()) {
         crewId: crew.id,
         kind: "pickup",
         title: "Saturday 4s",
+        coverEmoji: "☀️",
         format: "4s",
         venueId: dome.id,
         startsAt: at(sat, "10:00"),
@@ -307,6 +308,7 @@ export async function seedDemo(db: Db, now = new Date()) {
         crewId: crew.id,
         kind: "tournament",
         name: "Snowball Classic",
+        coverEmoji: "❄️",
         format: "4s",
         defaultVenueId: harbor.id,
         chatUrl: "https://groupme.com/join_group/example2",

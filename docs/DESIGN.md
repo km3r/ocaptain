@@ -1,6 +1,6 @@
 # ocaptain — Design
 
-> Status: **v1.1** (2026-12-02), after the [design review](reviews/2026-12-02-design-review.md). Mockups: [ocaptain mockups canvas](https://claude.ai/artifact/VugtXAKYr87uHTCv1jfTSL). Living doc: update it when behaviour changes. Decisions with trade-offs go in `docs/decisions/`.
+> Status: **v1.1** (2026-12-02), after the [design review](reviews/2026-12-02-design-review.md). Mockups: [ocaptain mockups canvas](https://claude.ai/artifact/VugtXAKYr87uHTCv1jfTSL); the crew look (§6.1) supersedes its link headers ([personality directions](https://claude.ai/artifact/5dQk7nfUoaxUVH6JjSbRU4), "B · Warm"). Living doc: update it when behaviour changes. Decisions with trade-offs go in `docs/decisions/`.
 
 ## 1. Problem
 
@@ -50,7 +50,7 @@ Crew ──< Person ──< PersonPosition
   └── Person.user? (the account that is this person, optional)
 ```
 
-- **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews.
+- **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews. Has an optional emoji and a decorative colour (§6.1).
 - **Person**: a player in the pool. Name, nickname, **positions ranked by preference**, optional contact (phone), payment handle (Venmo/CashApp/Zelle, free text), optional _lineup category_ for coed rules (see §5), notes, active/archived.
 - **Venue**: name, address, map link, court notes ("court 3 is the bad one", parking).
 - **Series**: a group of events that share settings. Kind (`league | tournament | pickup | open_gym`), **format** (see §5), default venue, **chat link** (+ label like "GroupMe"), season roster (subset of people), RSVP mode, fee, **house rules** (coed minimum; whether single-middle typewriter lineups are allowed, §5.1). A finished season can be **archived**: hidden from the series list, its shared RSVP link off, history and money kept, events left as they are.
@@ -134,7 +134,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /events/[id]            Event: header · RSVPs · Lineups · Money
 /events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
 /series/[id]            Series: schedule, roster, settings, season charges
-/people                 Roster pool: positions, attendance %, balance
+/people                 Roster pool: positions, balance (attendance % later)
 /people/[id]            Person detail, history, owed
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
 /events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
@@ -152,6 +152,18 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
+
+### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
+
+"Courtside": Space Grotesk headings, Inter body, a warm off-white ground, white cards with 16px corners, ink primary buttons. Touch targets ≥ 44px. **Status = text + colour, blue/orange, never red/green**: blue is in/covered, orange is short/owes, and they differ in lightness too.
+
+A little personality, warm but never in the way:
+
+- **Crew emoji and crew colour.** One emoji (default 🏐) and one of four light shades: Sand (default), Sky, Clay, Chalk. The colour is **decorative only**: header bands, emoji tiles, link preview cards, installed icons. Never buttons, chips, links or anything that shows status.
+- **Covers.** An event shows a cover emoji: its own, else its series', else the crew's.
+- **Links are where it shows** (`/p`, `/r`): a header band in the crew colour with the crew's emoji and name, the event's cover big on an event link, a cover tile on each game, a spots meter when there's a cap (blue = taken, with the count in words). An installed player link has the crew's emoji as its icon.
+- **The app stays light**: only Home's header takes the crew colour, with the emoji by the crew name. Captain cards and pages show no covers.
+- **Voice**: short and warm, never guilt. After answering: "See you there.", "Noted. Change it once you know.", "Thanks for saying." No "sorry you can't make it", no sad faces, no streaks or attendance shaming.
 
 Forms that edit or create a record keep **unsaved edits** for the browser tab (sessionStorage): switch tabs, reload, or have the phone drop the page, and they're back when the form opens again, with a note. **Cancel** drops them on purpose; saving clears them. Only the changed fields are kept, each with what it held before, so a field someone else saved in the meantime keeps their value and the form says so. Home's crew picker switches on selection (no button).
 
@@ -244,6 +256,16 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 
 **Added after M6**: `update_venue` (`schedule`: rename, address, map link, court notes; undoable; `expectedVersion` from `list_venues`, which now returns each venue's `version`). Every event at the venue shows the change. Venues are edited under Settings → Venues.
 Then `archive_series` (`schedule`: `archived` defaults to true, false restores; idempotent, undoable, `expectedVersion` from `get_series`). An archived series leaves `list_series` (unless `includeArchived`) and its shared RSVP link stops resolving; its events, RSVPs, lineups and charges stay, and its upcoming events are not cancelled (cancel those with `cancel_event`). The series page has Archive series / Restore series at the bottom; Events lists archived series under "Archived". Undo of `create_series` refuses once the series has been used, and suggests archiving.
+
+**Changed after the 2026-12-05 security and UX reviews** ([security](reviews/2026-12-05-security-review.md), [UX](reviews/2026-12-05-ux-ui-review.md)):
+
+- `remove_co_captain` takes `cancelInvites` (default true): the preview says how many unused invites the person made, and the UI asks. Removal always drops their OAuth agent connections for the crew, as well as their tokens.
+- `issue_player_link` and `revoke_player_link` take `unlinkAccount`. Replacing or turning off a link also stops the calendar feed made from it. Player and RSVP link changes can't be undone: making a link again is one tap. The UI makes a first link in one tap; replacing and turning off keep the preview.
+- `update_crew` takes `timezone`. Events keep their moment in time, so local times shift.
+- `get_person` adds `recentGames` (the last 60 days and the next 14, with the answer) and `owes`. Coverage positions list `flex` names. Charge shares are ordered by name, so a row doesn't move when it's marked paid, and carry `markedBy`.
+- Activity has its own page, `/activity` (Home's "Recent changes and undo"); Settings shows the last five. On desktop the tab bar becomes a left rail.
+
+**Crew look** ([ADR 0015](decisions/0015-crew-look.md)): `update_crew` takes `emoji` and `color` (sand, sky, clay, chalk); `create_series`, `update_series`, `create_event` and `update_event` take `coverEmoji` (one emoji; null or "" inherits). Events carry a resolved `cover`, and player and RSVP link views a `look`.
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 

@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
-import { EventCard } from "@/app/_ui/PlayerGames";
+import { crewColorAttr, LinkHero } from "@/app/_ui/look";
+import { EventCard, EventWhere } from "@/app/_ui/PlayerGames";
 import { btn, Field, inputClass, Skeleton } from "@/app/_ui/ui";
 import { getRsvpLinkView } from "@/core/commands";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, picked } from "@/lib/rsvp-link";
 import { read } from "@/lib/run";
-import { joinAction, linkRsvpAction, pickNameAction } from "../actions";
+import { answerAllAction, joinAction, linkRsvpAction, pickNameAction } from "../actions";
+import { NameButtons } from "./NameButtons";
 
 /** The token is the credential: no indexing, no Referer (also set as headers in next.config). */
 export const metadata: Metadata = {
@@ -23,7 +25,7 @@ export const metadata: Metadata = {
  */
 export default function SharedRsvpPage({ params }: PageProps<"/r/[token]">) {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3.5 px-4 pt-5 pb-8">
+    <main className="flex flex-1 flex-col">
       <Suspense fallback={<Skeleton rows={3} />}>
         <SharedRsvpContent params={params} />
       </Suspense>
@@ -33,7 +35,7 @@ export default function SharedRsvpPage({ params }: PageProps<"/r/[token]">) {
 
 function Notice({ title, children }: { title: string; children: string }) {
   return (
-    <section className="flex flex-col gap-2 py-10 text-center">
+    <section className="mx-auto flex max-w-md flex-col gap-2 px-4 py-10 text-center">
       <h1 className="font-display text-2xl font-bold">{title}</h1>
       <p className="text-ink-2">{children}</p>
     </section>
@@ -50,74 +52,100 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
   const personId = await picked();
   const v = await read(session.ctx, getRsvpLinkView, personId ? { person: personId } : {});
   const series = v.link.kind === "series";
+  // An event link's header shows the event itself; its card then only needs the answer and who's in.
+  const only = series ? undefined : v.events[0];
 
   const rsvp = v.me ? { action: linkRsvpAction, hidden: { token, personId: v.me.id } } : null;
 
   return (
-    <>
-      <header className="flex flex-col gap-1">
-        <span className="text-[13px] font-semibold text-ink-2">{v.crewName}</span>
-        <h1 className="font-display text-[30px] leading-tight font-bold tracking-tight">{v.link.title}</h1>
+    <div {...crewColorAttr(v.look.color)} className="flex flex-1 flex-col">
+      <LinkHero look={v.look} crewName={v.crewName} cover={v.events[0]?.cover ?? v.look.emoji} title={v.link.title}>
+        {only && (
+          <div className="flex flex-col">
+            <p className="text-[15px] font-semibold">{only.when}</p>
+            <EventWhere e={only} className="text-ink-2" />
+          </div>
+        )}
         <p className="text-sm text-ink-2">
           {series ? "Every upcoming game in this series. " : ""}
           {!v.open
             ? "Here’s who’s in."
             : v.me
-              ? `Hey ${v.me.greeting}, tap In, Maybe or Can’t.`
+              ? `Hi ${v.me.greeting}. Tap In, Maybe or Can’t.`
               : "Pick your name, or add it, then tap In, Maybe or Can’t."}
         </p>
-      </header>
+      </LinkHero>
+      <div className="mx-auto flex w-full max-w-md flex-col gap-3.5 px-4 pt-4 pb-8">
+        {!v.open ? (
+          // An event link's card already says why; a series link sums up its events here.
+          v.events.length > 0 &&
+          !only && (
+            <p className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink-2">
+              {closedReason(v.events)}
+            </p>
+          )
+        ) : v.me ? (
+          <section
+            aria-label="Who’s answering"
+            className="flex flex-col rounded-2xl border border-line bg-surface px-4 py-1.5 text-sm"
+          >
+            <p className="flex min-h-11 items-center">
+              <span>
+                Answering as <strong>{v.me.name}</strong>
+              </span>
+            </p>
+            <details className="border-t border-line">
+              <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-accent">
+                Not {v.me.greeting}? Switch or add your name
+              </summary>
+              <div className="pb-3">
+                <NameChooser token={token} people={v.people} />
+              </div>
+            </details>
+          </section>
+        ) : (
+          <section
+            aria-labelledby="who"
+            className="flex flex-col gap-3 rounded-2xl border border-line bg-surface px-4 py-3.5"
+          >
+            <h2 id="who" className="font-display text-lg font-bold">
+              Who are you?
+            </h2>
+            <NameChooser token={token} people={v.people} />
+          </section>
+        )}
 
-      {!v.open ? (
-        v.events.length > 0 && (
-          <p className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink-2">
-            Nobody can answer on this link right now: your organizer records RSVPs here, or they’ve closed. Say so in
-            the chat if your plans change.
-          </p>
-        )
-      ) : v.me ? (
-        <section
-          aria-label="Who’s answering"
-          className="flex flex-col rounded-2xl border border-line bg-surface px-4 py-1.5 text-sm"
-        >
-          <p className="flex min-h-11 items-center">
-            <span>
-              Answering as <strong>{v.me.name}</strong>
-            </span>
-          </p>
-          <details className="border-t border-line">
-            <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-accent">
-              Not {v.me.greeting}? Switch or add your name
-            </summary>
-            <div className="pb-3">
-              <NameChooser token={token} people={v.people} />
+        {v.me && series && v.events.filter((e) => e.canRsvp).length > 1 && (
+          <ActionForm action={answerAllAction} className="rounded-2xl border border-line bg-surface px-4 py-3">
+            <input type="hidden" name="token" value={token} />
+            <input type="hidden" name="personId" value={v.me.id} />
+            <p className="text-sm text-ink-2">Same answer for every game below?</p>
+            <div className="flex gap-2">
+              <SubmitButton name="status" value="in" className={btn.primary}>
+                In for all
+              </SubmitButton>
+              <SubmitButton name="status" value="out" className={btn.secondary}>
+                Can’t make any
+              </SubmitButton>
             </div>
-          </details>
-        </section>
-      ) : (
-        <section
-          aria-labelledby="who"
-          className="flex flex-col gap-3 rounded-2xl border border-line bg-surface px-4 py-3.5"
-        >
-          <h2 id="who" className="font-display text-lg font-bold">
-            Who are you?
-          </h2>
-          <NameChooser token={token} people={v.people} />
-        </section>
-      )}
+          </ActionForm>
+        )}
 
-      {v.events.length ? (
-        v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} />)
-      ) : (
-        <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
-          No upcoming games here yet. Check back later.
-        </p>
-      )}
+        {v.events.length ? (
+          v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} bare={e === only} />)
+        ) : (
+          <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
+            No upcoming games here yet. Check back later.
+          </p>
+        )}
 
-      <p className="text-center text-xs text-muted">
-        Anyone with this link can answer. Your organizer sees who answered and can change it.
-      </p>
-    </>
+        {v.open && (
+          <p className="text-center text-xs text-muted">
+            Anyone with this link can answer. Your organizer sees who answered and can change it.
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -128,19 +156,7 @@ function NameChooser({ token, people }: { token: string; people: { id: string; n
       {people.length > 0 && (
         <ActionForm action={pickNameAction}>
           <input type="hidden" name="token" value={token} />
-          <div className="flex flex-wrap gap-2">
-            {people.map((p) => (
-              <SubmitButton
-                key={p.id}
-                name="personId"
-                value={p.id}
-                pendingLabel={p.name}
-                className="min-h-11 rounded-xl border-2 border-line-strong bg-surface px-3.5 text-[15px] font-semibold hover:border-ink disabled:opacity-60"
-              >
-                {p.name}
-              </SubmitButton>
-            ))}
-          </div>
+          <NameButtons people={people} />
         </ActionForm>
       )}
       <ActionForm action={joinAction} resetOnOk className="border-t border-line pt-3">
@@ -155,4 +171,15 @@ function NameChooser({ token, people }: { token: string; people: { id: string; n
       </ActionForm>
     </div>
   );
+}
+
+/** Why nobody can answer here: the events' own reason when they agree, else a general one. */
+function closedReason(events: readonly { blocked: string | null }[]): string {
+  const reasons = [...new Set(events.map((e) => e.blocked).filter((b): b is string => !!b))];
+  const [only] = reasons;
+  const why =
+    reasons.length === 1 && only
+      ? `Nobody can answer here right now. ${only}`
+      : "Nobody can answer here right now: your organizer records RSVPs for these games, or RSVPs have closed.";
+  return why.includes("chat") ? why : `${why} Say so in the chat if your plans change.`;
 }

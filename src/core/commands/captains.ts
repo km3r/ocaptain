@@ -4,11 +4,19 @@
  * player link are account-level (core/account.ts): whoever does them isn't
  * acting in the crew yet.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/db/schema";
 import { INVITE_TTL_MS, inviteHash, inviteStatus, inviteUrl, MAX_OPEN_INVITES, newInviteToken } from "../invites";
-import { actorUserId, CommandError, defineConsequential, defineWrite, type Queryable, type RunContext } from "./core";
+import {
+  actorUserId,
+  CommandError,
+  defineConsequential,
+  defineWrite,
+  requireScope,
+  type Queryable,
+  type RunContext,
+} from "./core";
 import { resolvePerson } from "./resolve";
 import { personRef, positions } from "./schemas";
 import { personView } from "./views";
@@ -50,7 +58,7 @@ export const addMe = defineWrite({
   name: "add_me",
   title: "Add me to the people list",
   description:
-    "Put the organizer you act for on the crew's people list, so they can be RSVP'd, put in lineups and split costs like anyone, and see their games at /me. With `person`, marks an existing person as them instead of adding a new one. Fails if they're already on the list.",
+    "Put the organizer you act for on the crew's people list, so they can be RSVP'd, put in lineups and split costs like anyone, and see their games at /me. With `person` (needs the admin scope), marks an existing person as them instead of adding a new one: they then see that person's games and money at /me, and their answers there show in activity as '<person> (signed in as <them>)'. Fails if they're already on the list.",
   scope: "schedule",
   idempotent: false,
   destructive: false,
@@ -69,6 +77,7 @@ export const addMe = defineWrite({
         `See get_person "${mine.id}".`,
       );
     if (input.person) {
+      requireScope(ctx, "admin", "Marking an existing person as you");
       const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
       if (p.userId)
         throw new CommandError("conflict", `${p.name} is already linked to someone's account.`, { personId: p.id });
@@ -242,10 +251,10 @@ export const removeCoCaptain = defineConsequential({
   name: "remove_co_captain",
   title: "Remove a co-captain",
   description:
-    "Take a co-captain off the crew: they lose access and their agent tokens for it are revoked. Only the owner removes others; any co-captain can remove themselves (leave). The owner can't be removed. `organizer` is an organizer's id or exact name from get_crew. Preview first, then confirm.",
+    "Take a co-captain off the crew: they lose access, and their agent tokens and agent connections for it stop working. Only the owner removes others; any co-captain can remove themselves (leave). The owner can't be removed. `organizer` is an organizer's id or exact name from get_crew. `cancelInvites` (default true) also turns off the unused co-captain invites they made; the preview says how many there are, so ask the user before keeping them. Preview first, then confirm.",
   scope: "admin",
   destructive: true,
-  input: z.object({ organizer: z.string().trim().min(1) }),
+  input: z.object({ organizer: z.string().trim().min(1), cancelInvites: z.boolean().default(true) }),
   async plan(ctx, input) {
     const me = requireAccount(ctx, "Removing a co-captain");
     const target = await resolveOrganizer(ctx, input.organizer);
@@ -261,19 +270,67 @@ export const removeCoCaptain = defineConsequential({
       );
     if (!self && (await roleOf(ctx.db, ctx.crewId, me)) !== "owner")
       throw new CommandError("forbidden", "Only the crew's owner can remove other co-captains.");
+    const invites = (
+      await ctx.db
+        .select()
+        .from(s.crewInvites)
+        .where(and(eq(s.crewInvites.crewId, ctx.crewId), eq(s.crewInvites.createdBy, target.userId)))
+    ).filter((i) => inviteStatus(i, ctx.now) === "open");
+    const inviteIds = invites.map((i) => i.id).sort();
+    const n = inviteIds.length;
+    const links = n === 1 ? "1 unused invite link" : `${n} unused invite links`;
+    const whose = self ? "you made" : "they made";
     return {
-      targetVersion: `${target.userId}:${target.role}`,
-      changes: { organizer: { id: target.userId, name: target.name }, leaving: self },
-      summary: self
-        ? `Leave ${ctx.crew.name}: you lose access to it, and your agent tokens for it stop working.`
-        : `Remove ${target.name} as co-captain of ${ctx.crew.name}: they lose access, and their agent tokens for it stop working.`,
+      targetVersion: `${target.userId}:${target.role}:${inviteIds.join(",")}`,
+      changes: {
+        organizer: { id: target.userId, name: target.name },
+        leaving: self,
+        cancelInvites: input.cancelInvites ? inviteIds : [],
+        keptInvites: input.cancelInvites ? 0 : n,
+      },
+      summary:
+        (self
+          ? `Leave ${ctx.crew.name}: you lose access to it, and your agent tokens and connections for it stop working.`
+          : `Remove ${target.name} as co-captain of ${ctx.crew.name}: they lose access, and their agent tokens and connections for it stop working.`) +
+        (n === 0
+          ? ""
+          : input.cancelInvites
+            ? ` The ${links} ${whose} will stop working too.`
+            : ` The ${links} ${whose} will keep working: whoever opens one can join as a co-captain.`),
     };
   },
   async apply(ctx, _input, plan) {
-    const { organizer, leaving } = plan.changes;
+    const { organizer, leaving, cancelInvites } = plan.changes;
     await ctx.db
       .delete(s.crewMembers)
       .where(and(eq(s.crewMembers.crewId, ctx.crewId), eq(s.crewMembers.userId, organizer.id)));
+    if (cancelInvites.length > 0)
+      await ctx.db
+        .update(s.crewInvites)
+        .set({ revokedAt: ctx.now })
+        .where(
+          and(
+            eq(s.crewInvites.crewId, ctx.crewId),
+            inArray(s.crewInvites.id, cancelInvites),
+            isNull(s.crewInvites.usedAt),
+            isNull(s.crewInvites.revokedAt),
+          ),
+        );
+    // Agents they connected with OAuth: no consent, no refresh, so they stop at the next call even if
+    // the person comes back later (they'd have to connect again).
+    await ctx.db
+      .delete(s.oauthConsent)
+      .where(and(eq(s.oauthConsent.userId, organizer.id), eq(s.oauthConsent.referenceId, ctx.crewId)));
+    await ctx.db
+      .update(s.oauthRefreshToken)
+      .set({ revoked: ctx.now })
+      .where(
+        and(
+          eq(s.oauthRefreshToken.userId, organizer.id),
+          eq(s.oauthRefreshToken.referenceId, ctx.crewId),
+          isNull(s.oauthRefreshToken.revoked),
+        ),
+      );
     await ctx.db
       .update(s.agentTokens)
       .set({ revokedAt: ctx.now })
@@ -285,7 +342,7 @@ export const removeCoCaptain = defineConsequential({
         ),
       );
     return {
-      result: { removed: organizer },
+      result: { removed: organizer, invitesCancelled: cancelInvites.length, invitesKept: plan.changes.keptInvites },
       summary: leaving ? "Left the crew" : `Removed ${organizer.name} as co-captain`,
     };
   },

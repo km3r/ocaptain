@@ -26,6 +26,7 @@ One finding shaped the hardening. Better Auth's rate limiter runs in its HTTP ro
 **Rate limits in two layers**, both stored in the database so they hold across serverless instances:
 
 - Better Auth's own limiter (`storage: "database"`, `rate_limit` table) for `/api/auth/*`, with the OAuth plugin's per-endpoint rules (registration 5/min, token 20/min…). On in production.
+- Better Auth's account endpoints (sign-in, sign-up, password reset and change, user updates) are switched off over HTTP with `disabledPaths` (`CLOSED_AUTH_PATHS` in `auth.ts`), so a script can't post to them and skip our per-email limits. The server actions still reach them through `auth.api`. Added after the 2026-12-05 security review.
 - Ours (`src/core/rate-limit.ts`, `app_rate_limits` table) for what Better Auth can't see. Each is a fixed window and one atomic upsert per hit. Keys are SHA-256 hashes, so no email or IP is stored.
 
 | Path                   | Limit                             |

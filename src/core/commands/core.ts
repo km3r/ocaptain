@@ -28,7 +28,11 @@ export const DEFAULT_AGENT_SCOPES: readonly Scope[] = ["read", "rsvp", "lineup",
 export type Actor =
   | { kind: "user"; userId: string }
   | { kind: "agent"; userId: string; clientName: string }
-  | { kind: "player"; personId: string }
+  /**
+   * A person answering for themselves: on their player link, or (`viaUserId`) signed in to the
+   * account linked to them, at /me. Activity names the account, so nobody passes as someone else.
+   */
+  | { kind: "player"; personId: string; viaUserId?: string }
   /**
    * Someone on a shared event or series RSVP link (ADR 0013). Not a person:
    * they pick a name per request, so commands take the person as input and

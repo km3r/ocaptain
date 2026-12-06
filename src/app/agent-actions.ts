@@ -59,6 +59,15 @@ export async function pickAgentCrewAction(_prev: FormState, fd: FormData): Promi
 export async function consentAction(_prev: FormState, fd: FormData): Promise<FormState> {
   await requireUser();
   const accept = str(fd, "decision") === "allow";
+  if (accept) {
+    // The grant goes to the crew the session holds (consentReferenceId in auth.ts). Picking a crew
+    // in another tab since this screen loaded would grant that one instead of the one shown here.
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session || session.session.agentCrewId !== str(fd, "crewId"))
+      return {
+        error: "You picked another crew in another tab since this opened. Start connecting again from your agent.",
+      };
+  }
   const ticked = SCOPES.filter((sc) => all(fd, "scopes").includes(sc));
   if (accept && !ticked.includes("read")) ticked.unshift("read");
   const requested = (str(fd, "requested") ?? "").split(" ");

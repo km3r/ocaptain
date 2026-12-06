@@ -39,12 +39,12 @@ export function CollectedCard({
   const pct = total ? Math.round((collected / total) * 100) : 100;
   return (
     <section aria-labelledby="collected" className="flex flex-col gap-2.5 rounded-2xl bg-ink p-4 text-white">
-      <h2 id="collected" className="text-[13px] font-bold tracking-wide text-[#c9ccd3] uppercase">
+      <h2 id="collected" className="text-[13px] font-bold tracking-wide text-on-dark-muted uppercase">
         Collected
       </h2>
       <p className="flex items-baseline gap-2">
         <span className="font-display text-[40px] leading-none font-bold">{currencyTotal(collected)}</span>
-        <span className="text-[15px] text-[#c9ccd3]">
+        <span className="text-[15px] text-on-dark-muted">
           of {currencyTotal(total)} · {paid} of {shares} paid
         </span>
       </p>
@@ -59,7 +59,7 @@ export function CollectedCard({
         <div className="h-full bg-[#7ea2f5]" style={{ width: `${pct}%` }} />
       </div>
       {collector && (
-        <p className="text-[13px] text-[#c9ccd3]">
+        <p className="text-[13px] text-on-dark-muted">
           Collector: {collector.name}
           {collector.paymentHandle ? ` · ${collector.paymentHandle}` : ""}
         </p>
@@ -132,7 +132,12 @@ export function ChargeCard({
                   <span className="text-xs text-ink-2">
                     {sh.collector
                       ? "Collector · paid the venue"
-                      : ["Paid " + sh.amount, sh.method, sh.paidAt ? shortDate(sh.paidAt, timeZone) : null]
+                      : [
+                          "Paid " + sh.amount,
+                          sh.method,
+                          sh.paidAt ? shortDate(sh.paidAt, timeZone) : null,
+                          sh.markedBy ? `marked by ${sh.markedBy}` : null,
+                        ]
                           .filter(Boolean)
                           .join(" · ")}
                     {sh.note ? ` · “${sh.note}”` : ""}
@@ -168,7 +173,7 @@ export function ChargeCard({
                     name="method"
                     aria-label={`How ${sh.name} paid`}
                     defaultValue=""
-                    className="h-10 rounded-full border border-line-strong bg-surface px-2 text-xs"
+                    className="h-11 rounded-full border border-line-strong bg-surface px-2 text-xs"
                   >
                     <option value="">How?</option>
                     <option>Venmo</option>
@@ -178,7 +183,7 @@ export function ChargeCard({
                     <option>Other</option>
                   </select>
                   <SubmitButton
-                    className="h-10 rounded-full border-2 border-accent bg-surface px-3.5 text-[13px] font-bold text-accent-ink"
+                    className="h-11 rounded-full border-2 border-accent bg-surface px-3.5 text-[13px] font-bold text-accent-ink"
                     pendingLabel="…"
                   >
                     Mark paid
@@ -248,7 +253,7 @@ export function ChargeCard({
           )}
           <details className="text-sm">
             <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-2">Re-split…</summary>
-            <div className="flex flex-col gap-2 rounded-xl border border-[#fbd5b5] bg-warn-tint p-3">
+            <div className="flex flex-col gap-2 rounded-xl border border-warn-line bg-warn-tint p-3">
               <p className="text-warn-ink">
                 <strong>Shares are locked.</strong> Re-splitting uses who&apos;s{" "}
                 {c.over === "roster" ? "on the roster" : "in"} now. Anyone who has paid keeps their share; the rest is
@@ -327,8 +332,8 @@ export function AddChargeForm({
         <div className="grid grid-cols-2 gap-3">
           <Field label="Amount is">
             <select name="split" defaultValue="even" className={selectClass}>
-              <option value="even">the total, split evenly</option>
-              <option value="per_head">per person</option>
+              <option value="even">Total (split)</option>
+              <option value="per_head">Per person</option>
             </select>
           </Field>
           {owner.eventId ? (

@@ -12,6 +12,8 @@ export type FormState = {
   };
   /** A value shown once and never again (a new agent token). */
   secret?: string;
+  /** Event · Add people: names that aren't in the crew yet, offered as one "add them" tap. */
+  unknown?: { names: string[]; status: string };
 } | null;
 
 /**
@@ -28,10 +30,19 @@ export function crewStamp(fd: FormData): string | undefined {
 
 /**
  * Only same-site paths, so a crafted ?next= can't bounce people elsewhere.
- * Browsers read "/\host" like "//host", so a backslash after the slash is out too.
+ * Parsed the way a browser will, not pattern-matched: browsers drop tabs and
+ * newlines and read "/\host" like "//host", so "/<tab>/evil.example" is off-site.
+ * Control characters and backslashes are refused outright.
  */
 export function safeNext(next: string | null | undefined): string {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+  if (!next || !next.startsWith("/") || /[\x00-\x1f\x7f\\]/.test(next)) return "/";
+  const base = "https://same.invalid";
+  try {
+    const u = new URL(next, base);
+    return u.origin === base ? u.pathname + u.search + u.hash : "/";
+  } catch {
+    return "/";
+  }
 }
 
 export function str(fd: FormData, key: string): string | undefined {

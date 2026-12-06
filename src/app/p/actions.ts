@@ -3,6 +3,7 @@
  * Player-link actions. No session: the token in the form is the credential,
  * re-checked on every call, and the command layer limits what it can do.
  */
+import { answered } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { execute, setMyCalendarFeed, setMyRsvp } from "@/core/commands";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
@@ -28,7 +29,7 @@ export async function playerRsvpAction(_prev: FormState, fd: FormData): Promise<
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath(`/p/${token}`);
   if (r.status !== "done") return null;
-  return { ok: r.result.waitlisted ? "It's full, so you're on the waitlist." : "Got it." };
+  return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 
 /** Make or reset the read-only calendar link; the URL comes back as `secret`. */

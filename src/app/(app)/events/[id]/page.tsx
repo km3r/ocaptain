@@ -8,6 +8,7 @@ import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
+import { STATUS_LABEL } from "@/app/_ui/status";
 import {
   btn,
   Card,
@@ -84,7 +85,10 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
         <div className="flex flex-col gap-1 px-1 text-[15px]">
           {e.status === "cancelled" && (
             <p role="status" className="mb-1 rounded-xl bg-warn-tint px-3 py-2 font-semibold text-warn-ink">
-              Cancelled. Undo it from Settings → Activity.
+              Cancelled.{" "}
+              <Link href="/activity" className="underline underline-offset-4">
+                Undo it in Activity
+              </Link>
             </p>
           )}
           <span className="font-semibold">
@@ -123,7 +127,10 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                     {r.name.slice(0, 2).toUpperCase()}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <Link href={`/people/${r.personId}`} className="truncate font-semibold hover:text-accent">
+                    <Link
+                      href={`/people/${r.personId}`}
+                      className="-my-2.5 inline-flex min-h-11 items-center truncate font-semibold hover:text-accent"
+                    >
                       {r.name}
                     </Link>
                     <span className="truncate text-[13px] text-muted">
@@ -133,62 +140,58 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                     </span>
                   </span>
                   {e.status === "scheduled" ? (
-                    <RsvpChoice eventId={e.id} personId={r.personId} name={r.name} status={r.status} />
+                    <RsvpChoice eventId={e.id} personId={r.personId} name={r.name} status={r.status} note={r.note} />
                   ) : (
-                    <span className="text-sm text-ink-2">{r.status}</span>
+                    <span className="text-sm text-ink-2">{STATUS_LABEL[r.status]}</span>
                   )}
                 </li>
               ))}
             </ul>
           ) : (
             <div className="px-2">
-              <Empty>No one yet. Add people below.</Empty>
+              <Empty>No one yet. Add people below, or share the RSVP link.</Empty>
             </div>
           )}
-        </Card>
-
-        {e.status === "scheduled" && (
-          <Card aria-labelledby="add" className="flex flex-col gap-3">
-            <SectionTitle id="add">Add people</SectionTitle>
-            <ActionForm action={addRsvpsAction} resetOnOk>
-              <input type="hidden" name="eventId" value={e.id} />
-              {addable.length > 0 && (
-                <Field label="Pick someone">
-                  <select name="personId" defaultValue="" className={selectClass}>
-                    <option value="">Choose…</option>
-                    {addable.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                        {p.positions.length ? ` (${p.positions.join("/")})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              )}
-              <Field label="Or paste names" hint="Comma or line separated, e.g. from the group chat.">
-                <textarea name="names" rows={2} placeholder="Ren, Chloe" className={`${inputClass} py-2`} />
-              </Field>
-              <div className="flex items-end gap-2">
-                <Field label="As">
-                  <select name="status" defaultValue="in" className={selectClass}>
-                    <option value="in">In</option>
-                    <option value="maybe">Maybe</option>
-                    <option value="out">Out</option>
-                    <option value="invited">Invited</option>
-                  </select>
-                </Field>
-                <SubmitButton>Add</SubmitButton>
+          {e.status === "scheduled" && (
+            <details className="group mx-2 mt-1 border-t border-line pt-1" open={e.rsvps.length === 0}>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-accent [&::-webkit-details-marker]:hidden">
+                <span aria-hidden="true">+</span> Add people
+              </summary>
+              <div className="pt-2 pb-1">
+                <ActionForm action={addRsvpsAction} resetOnOk>
+                  <input type="hidden" name="eventId" value={e.id} />
+                  {addable.length > 0 && (
+                    <Field label="Pick someone">
+                      <select name="personId" defaultValue="" className={selectClass}>
+                        <option value="">Choose…</option>
+                        {addable.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                            {p.positions.length ? ` (${p.positions.join("/")})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  )}
+                  <Field label="Or paste names" hint="Comma or line separated, e.g. from the group chat.">
+                    <textarea name="names" rows={2} placeholder="Ren, Chloe" className={`${inputClass} py-2`} />
+                  </Field>
+                  <div className="flex items-end gap-2">
+                    <Field label="As">
+                      <select name="status" defaultValue="in" className={selectClass}>
+                        <option value="in">In</option>
+                        <option value="maybe">Maybe</option>
+                        <option value="out">Out</option>
+                        <option value="invited">Invited</option>
+                      </select>
+                    </Field>
+                    <SubmitButton>Add</SubmitButton>
+                  </div>
+                </ActionForm>
               </div>
-            </ActionForm>
-          </Card>
-        )}
-
-        <Card aria-labelledby="update" className="flex flex-col gap-3">
-          <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
-          <CopyText text={update.text} chat={update.chat} />
+            </details>
+          )}
         </Card>
-
-        {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
 
         {e.coverage && (
           <Card aria-labelledby="lineups" className="flex flex-col gap-2">
@@ -268,6 +271,13 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
             {e.charges.length ? "Open money" : "Add a cost"}
           </Link>
         </Card>
+
+        <Card aria-labelledby="update" className="flex flex-col gap-3">
+          <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
+          <CopyText text={update.text} chat={update.chat} />
+        </Card>
+
+        {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
       </div>
     </CrewScope>
   );
@@ -293,7 +303,7 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
       {coverage.positions.length > 0 ? (
         <ul className="flex flex-col gap-1.5">
           {coverage.positions.map((p) => (
-            <li key={p.position} className="flex min-h-9 items-center gap-3 text-sm">
+            <li key={p.position} className="flex min-h-9 flex-wrap items-center gap-x-3 text-sm">
               <span className="w-28 flex-none font-semibold">{POSITION_LABELS[p.position]}</span>
               <span aria-hidden="true" className="flex flex-1 gap-1">
                 {Array.from({ length: Math.max(p.need, p.have) }, (_, i) => (
@@ -310,6 +320,11 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
                   {p.have}/{p.need}
                   {p.short ? " short" : ""}
                 </Chip>
+              )}
+              {p.short && p.flex.length > 0 && (
+                <span className="basis-full pl-31 text-[13px] text-ink-2">
+                  {p.flex.join(", ")} can play {p.position}
+                </span>
               )}
             </li>
           ))}
