@@ -253,7 +253,7 @@ Each idea lists the friction it removes, the behaviour, where it lives, the effo
 - **Public discovery, guest approval, ticketing and in-app payment collection.** These are for parties and events. A crew is a known pool, and real payments are a §8 non-goal.
 - **Comment walls, DMs and text blasts.** The group chat is the comment wall. Every attempt to move the conversation into ocaptain would fight the chat everyone already uses.
 - **Hosted photo albums.** They bring storage, moderation and privacy work for little gain. Link an album instead (M9).
-- **A "mutuals" graph across crews.** Suggesting people from other crews would leak who plays where (ADR 0012 keeps crews apart). Re-invite within a crew only (M4).
+- **A "mutuals" graph across crews.** Suggesting people from other crews would leak who plays where (ADR 0012 keeps crews apart). Re-invite within a crew only (M4). _Revisited 2026-12-06 in a consent-only form: [community review](2026-12-06-community-review.md), ADR 0017 (proposed)._
 - **Removing "Maybe".** In volleyball a maybe is real information ("depends on work"). Chase it (Q7, M5) instead of deleting it.
 - **Year-in-review stats and streaks.** Stats are a §8 non-goal, and attendance shaming is a bad look for rec sports.
 
