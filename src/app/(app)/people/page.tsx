@@ -4,12 +4,15 @@ import { Suspense } from "react";
 import { addMeAction, createPersonAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { TabHeader } from "@/app/_ui/TabHeader";
+import { Dismissible } from "@/app/_ui/Dismissible";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
-import { btn, Card, Chevron, Empty, Field, inputClass, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
-import { listPeople, type PersonView } from "@/core/commands";
+import { btn, Card, Empty, Field, inputClass, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
+import { getMoneySummary, listPeople, suggestPeople, type PersonView } from "@/core/commands";
+import { FromYourCrewsList, PlayedWithList } from "@/app/_ui/Suggestions";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
+import { PeopleList } from "./PeopleList";
 
 export const metadata: Metadata = { title: "People" };
 
@@ -27,36 +30,34 @@ export default function People() {
 async function PeopleContent() {
   const session = await requireCrew();
   const { ctx, user } = session;
-  const people = await read(ctx, listPeople, { includeArchived: true });
+  const [people, money] = await Promise.all([
+    read(ctx, listPeople, { includeArchived: true }),
+    read(ctx, getMoneySummary, {}),
+  ]);
+  const owed = new Map(money.byPerson.map((p) => [p.personId, p.owes]));
   const active = people.filter((p) => !p.archived);
   const archived = people.filter((p) => p.archived);
   const me = people.find((p) => p.isYou);
   return (
     <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-4 px-4">
-        {!me && <AddMe name={user.name} people={active} />}
+        {!me && (
+          <Dismissible id={`add-me:${session.crew.crewId}`} label="I don’t play: hide this">
+            <AddMe name={user.name} people={active} />
+          </Dismissible>
+        )}
         <Card className="p-2">
           {active.length ? (
-            <ul>
-              {active.map((p) => (
-                <li key={p.id}>
-                  <Link
-                    href={`/people/${p.id}`}
-                    className="flex min-h-12 items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-ground"
-                  >
-                    <span className="flex-1">
-                      <span className="font-semibold">{p.name}</span>
-                      {p.nickname && <span className="text-muted"> “{p.nickname}”</span>}
-                      {p.isYou && <span className="text-muted"> (you)</span>}
-                      <span className="block text-[13px] text-muted">{p.positions.join(" / ") || "Any position"}</span>
-                    </span>
-                    <span className="text-muted">
-                      <Chevron />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <PeopleList
+              people={active.map((p) => ({
+                id: p.id,
+                name: p.name,
+                nickname: p.nickname,
+                positions: p.positions,
+                isYou: p.isYou,
+                owes: owed.get(p.id) ?? null,
+              }))}
+            />
           ) : (
             <Empty>No players yet. Add your first below.</Empty>
           )}
@@ -77,6 +78,10 @@ async function PeopleContent() {
             <SubmitButton>Add player</SubmitButton>
           </ActionForm>
         </Card>
+
+        <Suspense fallback={null}>
+          <Suggested session={session} />
+        </Suspense>
 
         {archived.length > 0 && (
           <details className="px-1 text-sm">
@@ -99,6 +104,42 @@ async function PeopleContent() {
         )}
       </div>
     </CrewScope>
+  );
+}
+
+/**
+ * People the captain has played with in their other crews, and people from crews they also run (ADR 0017).
+ * Only shows what there is: nothing for a captain of one crew who hasn't played elsewhere.
+ */
+async function Suggested({ session }: { session: Awaited<ReturnType<typeof requireCrew>> }) {
+  const s = await read(session.ctx, suggestPeople, {});
+  const tz = session.crew.timezone;
+  return (
+    <>
+      {s.playedWith.length > 0 && (
+        <Card aria-labelledby="played-with" className="flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <SectionTitle id="played-with">People you’ve played with</SectionTitle>
+            <p className="text-xs text-muted">
+              Only you see this: people from games you were in, in your other crews, who let themselves be found.
+            </p>
+          </div>
+          <PlayedWithList people={s.playedWith} timeZone={tz} inviteLabel="Invite" />
+          <p className="text-xs text-muted">
+            An invite shows at their My games. If they join, they’re added here, linked to their account.
+          </p>
+        </Card>
+      )}
+      {s.fromYourCrews.length > 0 && (
+        <Card aria-labelledby="your-crews" className="flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <SectionTitle id="your-crews">From your other crews</SectionTitle>
+            <p className="text-xs text-muted">Add copies the name and positions only.</p>
+          </div>
+          <FromYourCrewsList people={s.fromYourCrews} timeZone={tz} />
+        </Card>
+      )}
+    </>
   );
 }
 

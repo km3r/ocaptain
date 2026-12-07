@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { EventSummary } from "@/core/commands";
+import { ShareButton } from "./CopyText";
 import { btn, CoverageChips, KindBadge } from "./ui";
 
 export function whereLine(e: Pick<EventSummary, "venue" | "court" | "opponent">) {
@@ -15,7 +16,24 @@ export function countLabel(e: EventSummary) {
   return parts.join(" · ");
 }
 
-export function EventCard({ e }: { e: EventSummary }) {
+const DEFAULT_LENGTH_MS = 2 * 3600_000;
+
+/** Over: past its end (or two hours after the start when it has none). */
+export const hasEnded = (e: Pick<EventSummary, "startsAt" | "endsAt">, now: number) =>
+  (e.endsAt ? Date.parse(e.endsAt) : Date.parse(e.startsAt) + DEFAULT_LENGTH_MS) < now;
+
+/** `now` marks events that already ended today ("Ended") on lists that start at today. */
+/** `share`: a ready-made chat update (draft_chat_update) for a one-tap Share (ideation review Q2). */
+export function EventCard({
+  e,
+  now,
+  share,
+}: {
+  e: EventSummary;
+  now?: number;
+  share?: { text: string; url: string | null } | null;
+}) {
+  const ended = now !== undefined && e.status !== "cancelled" && hasEnded(e, now);
   return (
     <article className="overflow-hidden rounded-2xl border border-line bg-surface">
       <Link href={`/events/${e.id}`} className="flex flex-col gap-2.5 px-4 pt-3.5 pb-3 hover:bg-ground/50">
@@ -26,7 +44,18 @@ export function EventCard({ e }: { e: EventSummary }) {
         <div className="flex flex-col gap-0.5">
           <h3 className="font-display text-lg leading-tight font-semibold">
             {e.title}
-            {e.status === "cancelled" && <span className="ml-2 text-sm font-bold text-warn-ink">Cancelled</span>}
+            {e.status === "cancelled" && (
+              <>
+                {" "}
+                <span className="ml-1 text-sm font-bold text-warn-ink">Cancelled</span>
+              </>
+            )}
+            {ended && (
+              <>
+                {" "}
+                <span className="ml-1 text-sm font-bold text-muted">Ended</span>
+              </>
+            )}
           </h3>
           {whereLine(e) && <p className="text-sm text-muted">{whereLine(e)}</p>}
         </div>
@@ -41,18 +70,26 @@ export function EventCard({ e }: { e: EventSummary }) {
             <CoverageChips coverage={e.coverage} />
           ))}
       </Link>
-      {e.chat && (
-        <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
+      {(e.chat || share || e.unpaidCount > 0 || e.lineupCount > 0) && (
+        <div className="flex min-h-11 items-center justify-between gap-2 border-t border-line px-4 py-1">
           <span className="text-[13px] text-ink-2">
-            {e.unpaidCount > 0
-              ? `${e.unpaidCount} unpaid`
-              : e.lineupCount > 0
-                ? `${e.lineupCount} lineup${e.lineupCount === 1 ? "" : "s"}`
-                : ""}
+            {[
+              e.unpaidCount > 0 && `${e.unpaidCount} unpaid`,
+              e.lineupCount > 0 && `${e.lineupCount} lineup${e.lineupCount === 1 ? "" : "s"}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
-          <a href={e.chat.url} target="_blank" rel="noreferrer" className={btn.quiet}>
-            {e.chat.label}
-          </a>
+          <span className="flex items-center gap-1">
+            {share && (
+              <ShareButton text={share.text} url={share.url} label={`Share ${e.title}`} className={btn.quiet} />
+            )}
+            {e.chat && (
+              <a href={e.chat.url} target="_blank" rel="noreferrer" className={btn.quiet}>
+                {e.chat.label}
+              </a>
+            )}
+          </span>
         </div>
       )}
     </article>

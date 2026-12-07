@@ -7,8 +7,11 @@
  */
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { crewLook, type CrewLook } from "@/domain/look";
 import type { Db } from "@/db/client";
 import * as s from "@/db/schema";
+import { applyProfileTo } from "./community";
+import { dropPushSubscriptions } from "./push";
 import type { Queryable } from "./commands/core";
 import { inviteHash, inviteStatus, isInviteToken, type InviteStatus } from "./invites";
 import { resolvePlayerLink } from "./player-links";
@@ -45,6 +48,8 @@ export interface Membership {
   ownerName: string | null;
   /** What to call the crew in a list of this account's crews: its name, plus whose it is when names repeat. */
   label: string;
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
+  look: CrewLook;
 }
 
 export interface NamedCrew {
@@ -132,6 +137,7 @@ export async function createCrew(db: Db, userId: string, input: z.input<typeof n
       role: "owner",
       ownerName: u?.name ?? null,
       label: crew.name,
+      look: crewLook(crew),
     };
   });
 }
@@ -148,6 +154,8 @@ export async function listMemberships(db: Queryable, userId: string): Promise<Me
       name: s.crews.name,
       timezone: s.crews.timezone,
       currency: s.crews.currency,
+      emoji: s.crews.emoji,
+      color: s.crews.color,
       role: s.crewMembers.role,
     })
     .from(s.crewMembers)
@@ -160,7 +168,11 @@ export async function listMemberships(db: Queryable, userId: string): Promise<Me
   );
   const named = rows.map((r) => ({ ...r, ownerName: owners.get(r.crewId) ?? null }));
   const labels = crewLabels(named.map((r) => ({ ...r, mine: r.role === "owner" })));
-  return named.map((r) => ({ ...r, label: labels.get(r.crewId) ?? r.name }));
+  return named.map(({ emoji, color, ...r }) => ({
+    ...r,
+    label: labels.get(r.crewId) ?? r.name,
+    look: crewLook({ emoji, color }),
+  }));
 }
 
 /**
@@ -319,6 +331,8 @@ export async function claimPlayerLink(
     if (other)
       throw new AccountError(`Your account is already ${other.name} in ${mine.crewName}. One person per account.`);
     await tx.update(s.people).set({ userId }).where(eq(s.people.id, p.id));
+    // Their profile's name and payment handle, where the crew allows (ADR 0017).
+    await applyProfileTo(tx, userId, p.id);
     await log(tx, {
       crewId: p.crewId,
       personId: p.id,
@@ -340,6 +354,7 @@ export async function unlinkMyAccount(db: Db, userId: string, personId: string, 
       .returning({ crewId: s.people.crewId });
     const [p] = done;
     if (!p) return;
+    await dropPushSubscriptions(tx, personId, "account");
     await log(tx, {
       crewId: p.crewId,
       personId,
@@ -348,4 +363,13 @@ export async function unlinkMyAccount(db: Db, userId: string, personId: string, 
       now,
     });
   });
+}
+
+/** A crew's look by id, for generated images on links (ADR 0015). Null if there's no such crew. */
+export async function crewLookOf(db: Queryable, crewId: string): Promise<CrewLook | null> {
+  const [crew] = await db
+    .select({ emoji: s.crews.emoji, color: s.crews.color })
+    .from(s.crews)
+    .where(eq(s.crews.id, crewId));
+  return crew ? crewLook(crew) : null;
 }

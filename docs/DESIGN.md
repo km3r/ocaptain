@@ -1,6 +1,6 @@
 # ocaptain — Design
 
-> Status: **v1.1** (2026-12-02), after the [design review](reviews/2026-12-02-design-review.md). Mockups: [ocaptain mockups canvas](https://claude.ai/artifact/VugtXAKYr87uHTCv1jfTSL). Living doc: update it when behaviour changes. Decisions with trade-offs go in `docs/decisions/`.
+> Status: **v1.1** (2026-12-02), after the [design review](reviews/2026-12-02-design-review.md). Mockups: [ocaptain mockups canvas](https://claude.ai/artifact/VugtXAKYr87uHTCv1jfTSL); the crew look (§6.1) supersedes its link headers ([personality directions](https://claude.ai/artifact/5dQk7nfUoaxUVH6JjSbRU4), "B · Warm"). Living doc: update it when behaviour changes. Decisions with trade-offs go in `docs/decisions/`.
 
 ## 1. Problem
 
@@ -30,11 +30,13 @@ Today this lives across group chats, notes apps and Venmo requests. Recurring pa
 | **Agent** (e.g. Claude Duet)    | Everything its organizer can, through MCP tools (§11)   | OAuth grant from an organizer, scoped and revocable                                                         |
 
 - A captain who plays is also a person on the list, linked to their account (`add_me`, or "I play too" at crew setup). Players can keep their link on an account ("Keep this on an account"); the account then shows exactly what the link shows, at `/me`. Organizers see only that a person has an account, never which one.
+- **Across crews** ([ADR 0017](decisions/0017-player-profiles-and-played-with.md)): `/me` is one timeline of every crew the account plays in, with crew chips, a quiet note where two games overlap ("Also 6:30 pm: Tuesday coed · Make-up game"), one calendar feed and one notification switch for all of them. An account may save a **profile** (`/me/profile`): name, emoji, ranked positions, a payment handle, "happy to sub" with a note, and whether people it played with can find it (**on by default**, owner's call). The name and a payment handle the crew hasn't typed carry to its people in every crew (a crew nickname still shows where nicknames do); positions and "happy to sub" are hints on the person page and in `get_person`. Captains see **people they've played with** (both `in` for the same past game, in a crew they're both in, last 2 years) who are findable and not hidden, on People → Add and as "Subs you've played with" on a short game, and invite them; the player answers at `/me` (Join, or Not now). Captains only ever see "Invited" or a lapsed invite, never a no. Crews can turn their games off for this in Settings. People without accounts are never suggested across crews; there's no directory or search.
 - Player self-RSVP is **optional**, set per crew and overridable per series. When it's off, organizers record RSVPs themselves (usually copying from the group chat). **Every screen must work with player links off.**
 - Player links are bearer tokens: long, random, revocable and rotatable. They never expose other players' contact info, only names and positions. They're signed (`nonce.HMAC`; the DB stores only the nonce), so organizers can copy a link again without rotating it ([ADR 0008](decisions/0008-player-links.md)).
-- On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days.
+- On a link, a player sees: events they answered, events in series they're rostered on, and players-mode events with no roster (open to the crew). They can answer in / maybe / can't, with an optional note, where the mode resolves (event → series → crew) to "players", until the event starts or its `rsvpDeadline` passes. "In" on a full event joins the waitlist. Elsewhere the page shows what the organizer recorded. "Add all to my calendar" serves an .ics of the next 60 days. Each game card also has "Add to calendar" (one game's .ics, or Google Calendar's add form), and every calendar file and feed reminds an hour before (`VALARM`). Cards show what the court still needs ("Need: 1 S"), spots left, and a waitlisted player's place. Owed shares with a Venmo collector get "Pay $12 on Venmo" (a prefilled Venmo link), and "I sent it" tells the collector to check (a claim, not a payment). Players can turn on push notifications for their device (§8, [ADR 0016](decisions/0016-web-push.md)).
 - A collector's payment handle shows on player links only if that person opted in (`showPaymentHandle`, default off).
 - **Shared RSVP links** ([ADR 0013](decisions/0013-shared-rsvp-links.md)): one optional link per event or per series (`/r/<token>`), for the group chat. Whoever opens it picks their name (the roster and anyone who answered, or the whole crew when there's no roster), or adds it ("Not on the list?" adds a person to the crew, or finds the one with that name), then answers under the same rules as a player link. It's an honor system: anyone with it can answer for anyone listed. It never shows what anyone owes. Activity shows each answer as "Shared RSVP link", with Undo.
+- **The crew link** ([ADR 0014](decisions/0014-crew-rsvp-link.md)): one more optional link, for the whole crew ("our games", made in Settings). It lists every players-mode game in the next 30 days except events and series marked "Keep off the crew link"; once someone picks a name it shows their games by the player-link rule. The picked name is remembered per crew for all of a crew's links on that device ("Answering as Sam · Not Sam?"). People who answered lately are listed first. Shared links unfurl in chats with the game, when, and counts (never names).
 
 ## 3. Concepts (domain model)
 
@@ -50,10 +52,10 @@ Crew ──< Person ──< PersonPosition
   └── Person.user? (the account that is this person, optional)
 ```
 
-- **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews.
+- **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews. Has an optional emoji and a decorative colour (§6.1).
 - **Person**: a player in the pool. Name, nickname, **positions ranked by preference**, optional contact (phone), payment handle (Venmo/CashApp/Zelle, free text), optional _lineup category_ for coed rules (see §5), notes, active/archived.
 - **Venue**: name, address, map link, court notes ("court 3 is the bad one", parking).
-- **Series**: a group of events that share settings. Kind (`league | tournament | pickup | open_gym`), **format** (see §5), default venue, **chat link** (+ label like "GroupMe"), season roster (subset of people), RSVP mode, fee, **house rules** (coed minimum; whether single-middle typewriter lineups are allowed, §5.1).
+- **Series**: a group of events that share settings. Kind (`league | tournament | pickup | open_gym`), **format** (see §5), default venue, **chat link** (+ label like "GroupMe"), season roster (subset of people), RSVP mode, fee, **house rules** (coed minimum; whether single-middle typewriter lineups are allowed, §5.1). A finished season can be **archived**: hidden from the series list, its shared RSVP link off, history and money kept, events left as they are.
   - Pickup events can live without a series (ad-hoc).
 - **Event**: one occurrence. Start/end, venue, opponent/court (league), notes, **chat link override**, capacity, RSVP deadline, status (`scheduled | cancelled`). Inherits format, chat and venue from its series. A one-off event (no series) picks its own format and can carry its own single-middle house rule (§5.1). The format can change only while the event has no lineups.
 - **Rsvp**: (event, person) → `in | maybe | out | invited | waitlist`, plus a note ("late, 7:30"), who set it (organizer/self) and when.
@@ -72,7 +74,12 @@ Crew ──< Person ──< PersonPosition
 - The collector's own share auto-settles on finalise.
 - "Mark paid" is undoable (from Activity), and the row records who marked it and when.
 - **Re-split keeps paid shares as they are**: what's left is divided among people who haven't paid ([ADR 0003](decisions/0003-money-shares.md) addendum).
-- The collector's payment handle shows only if they opted in (`showPaymentHandle`) or to `admin`.
+- A custom re-split may list people who already paid only with the amount they paid (ignored); a different amount is refused by name.
+- Finalise and re-split previews are bound to the exact shares shown: if RSVPs or the roster change before confirming, the preview must be redone.
+- Someone archived after saying "in" still gets a share of that event (they played). Roster splits count active regulars only.
+- Amount input: commas only group thousands ("1,250.50"); "12,50" is refused rather than guessed.
+- The collector's payment handle shows only if they opted in (`showPaymentHandle`) or to `admin`. A Venmo handle also becomes a pay link with the amount and a note naming the game, never people.
+- A player's "I sent it" (`claim_paid`) is a claim: the share still counts as owed until an organizer marks it paid. `mark_paid` settles it; `unmark_paid` clears it.
 
 ## 4. Key flows
 
@@ -83,6 +90,8 @@ Crew ──< Person ──< PersonPosition
 4. **Build lineups**: drag (or tap-to-place on mobile) confirmed players onto a court diagram. Create alternate options. Warnings show unconfirmed players, off-position players and coed rule violations.
 5. **Split costs**: add a charge → pick a split → finalise → tick off who's paid. Copy a "who owes" message for chat.
 6. **Season setup**: create a league series → roster → generate weekly events (weekday, time, N weeks, skip dates) → season fee charge split by roster.
+7. **Run it back**: a one-off game gets "Run it back": the same game a week later, the same people invited, its costs as drafts, and an RSVP link to share. Home offers it the day after.
+8. **After the game**: "Recap for the chat" drafts who played, what each owes and how to pay, the album link, and the next game.
 
 ## 5. Volleyball specifics
 
@@ -130,7 +139,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /events/[id]            Event: header · RSVPs · Lineups · Money
 /events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
 /series/[id]            Series: schedule, roster, settings, season charges
-/people                 Roster pool: positions, attendance %, balance
+/people                 Roster pool: positions, balance (attendance % later)
 /people/[id]            Person detail, history, owed
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
 /events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
@@ -141,13 +150,28 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /mcp                    MCP endpoint for agents (not a page)
 /p/[token]              Player view (mobile): my events, RSVP, what I owe
 /p/[token]/account      Keep this player link on an account (optional)
-/r/[token]              Shared RSVP link for one event or a series: pick or add your name, then answer
-/me                     My games: the player view for each crew the account plays in
+/r/[token]              Shared RSVP link for one event, a series or the crew: pick or add your name, then answer
+/r/[token]/e/[id]/game.ics, /p/[token]/e/[id]/game.ics, /me/[person]/e/[id]/game.ics   One game's calendar file
+/api/push               Scheduled push run (CRON_SECRET; every 15 minutes, ADR 0016)
+/me                     My games: one timeline across the account's crews, invites from captains on top
+/me/profile             The account's profile: name, positions, payment handle, happy to sub, findable, hidden people
 /join/[token]           Co-captain invite: sign in or up, then join
-/cal/[token]/games.ics  Read-only calendar feed for one person (subscribe from /me or a player link)
+/cal/[token]/games.ics  Read-only calendar feed for one person (a player link) or an account (every crew, from /me)
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
+
+### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
+
+"Courtside": Space Grotesk headings, Inter body, a warm off-white ground, white cards with 16px corners, ink primary buttons. Touch targets ≥ 44px. **Status = text + colour, blue/orange, never red/green**: blue is in/covered, orange is short/owes, and they differ in lightness too.
+
+A little personality, warm but never in the way:
+
+- **Crew emoji and crew colour.** One emoji (default 🏐) and one of four light shades: Sand (default), Sky, Clay, Chalk. The colour is **decorative only**: header bands, emoji tiles, link preview cards, installed icons. Never buttons, chips, links or anything that shows status.
+- **Covers.** An event shows a cover emoji: its own, else its series', else the crew's.
+- **Links are where it shows** (`/p`, `/r`): a header band in the crew colour with the crew's emoji and name, the event's cover big on an event link, a cover tile on each game, a spots meter when there's a cap (blue = taken, with the count in words). An installed player link has the crew's emoji as its icon.
+- **The app stays light**: only Home's header takes the crew colour, with the emoji by the crew name. Captain cards and pages show no covers.
+- **Voice**: short and warm, never guilt. After answering: "See you there.", "Noted. Change it once you know.", "Thanks for saying." No "sorry you can't make it", no sad faces, no streaks or attendance shaming.
 
 Forms that edit or create a record keep **unsaved edits** for the browser tab (sessionStorage): switch tabs, reload, or have the phone drop the page, and they're back when the form opens again, with a note. **Cancel** drops them on purpose; saving clears them. Only the changed fields are kept, each with what it held before, so a field someone else saved in the meantime keeps their value and the form says so. Home's crew picker switches on selection (no button).
 
@@ -167,14 +191,15 @@ Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/even
 
 ## 8. Non-goals (for now)
 
-- In-app chat or notifications (link out instead; maybe email/SMS reminders later). **ocaptain never sends messages itself**: it drafts them, and the user (or their agent, through its own chat or email connectors, with the user's approval) sends them.
+- In-app chat, email or SMS (link out instead). **ocaptain never sends chat messages itself**: it drafts them, and the user (or their agent, through its own chat or email connectors, with the user's approval) sends them.
+- **One exception, approved by the owner (2026-12-05): opt-in push notifications to a player's own device** ([ADR 0016](decisions/0016-web-push.md)). A player turns them on, per device, on their player link or at /me; organizers choose which kinds their crew sends (game reminders a day before, "you moved up" from the waitlist, "RSVPs close soon"). Nothing goes to anyone who didn't turn it on, and the group chat still gets drafts only.
 - Real payments (we track, Venmo moves the money).
 - Stats, scorekeeping, standings.
 - Native apps (a responsive web app, installable as a PWA).
 
 ## 9. Open questions
 
-1. Should waitlist auto-promote when someone drops? (MVP: manual, with a highlight.)
+1. Should waitlist auto-promote when someone drops? (MVP: manual, with a highlight. Still manual after the 2026-12-05 ideation review: M6 wasn't picked. Needs attention says when a spot opens, and the player gets "you moved up" if they turned notifications on.)
 2. ~~Should player links let players set position availability per event?~~ Yes, as the optional note on their RSVP (M4).
 3. ~~Calendar export (.ics per player link)?~~ Shipped in M4.
 
@@ -201,7 +226,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 3. **Preview, then commit** for anything consequential, so the agent can show the user exactly what will happen (Duet's approval moment) before it happens.
 4. **Everything is attributable and undoable** where it can be: the activity log records the actor ("Maya via Claude").
 5. **Outputs are for reading by a model**: human-readable summaries and stable ids, with no UI-only formatting. Errors say what to do next. Each error has a `code`, a `message` written for people (the UI shows it as is, and the agent can relay it), and an optional `hint` for the agent that names the tool to call next.
-6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow.
+6. **ocaptain never sends messages or moves money.** It drafts text and records payments. Sending happens through the agent's own connectors, under the agent's own approval flow. The only exception is opt-in push to players' own devices (§8, [ADR 0016](decisions/0016-web-push.md)).
 
 ### 11.2 Transport & auth
 
@@ -239,6 +264,32 @@ Names are verbs and inputs take ids or unambiguous names (`person: "Diego"` is r
 **Shared RSVP links** ([ADR 0013](decisions/0013-shared-rsvp-links.md)): `get_rsvp_link` (read, needs `admin`), `issue_rsvp_link` (create or replace) and `revoke_rsvp_link` (consequential, `admin`), for an `eventId` or a `seriesId`; `get_rsvp_link_view` (read: what the link shows, optionally as one `person`). `draft_chat_update` ends with the link when the caller has `admin`. `answer_by_link` and `join_by_link` run only on the link and are not agent tools. The event and series pages have an "RSVP link for the chat" card.
 
 **Added after M6**: `update_venue` (`schedule`: rename, address, map link, court notes; undoable; `expectedVersion` from `list_venues`, which now returns each venue's `version`). Every event at the venue shows the change. Venues are edited under Settings → Venues.
+Then `archive_series` (`schedule`: `archived` defaults to true, false restores; idempotent, undoable, `expectedVersion` from `get_series`). An archived series leaves `list_series` (unless `includeArchived`) and its shared RSVP link stops resolving; its events, RSVPs, lineups and charges stay, and its upcoming events are not cancelled (cancel those with `cancel_event`). The series page has Archive series / Restore series at the bottom; Events lists archived series under "Archived". Undo of `create_series` refuses once the series has been used, and suggests archiving.
+
+**Changed after the 2026-12-05 security and UX reviews** ([security](reviews/2026-12-05-security-review.md), [UX](reviews/2026-12-05-ux-ui-review.md)):
+
+- `remove_co_captain` takes `cancelInvites` (default true): the preview says how many unused invites the person made, and the UI asks. Removal always drops their OAuth agent connections for the crew, as well as their tokens.
+- `issue_player_link` and `revoke_player_link` take `unlinkAccount`. Replacing or turning off a link also stops the calendar feed made from it. Player and RSVP link changes can't be undone: making a link again is one tap. The UI makes a first link in one tap; replacing and turning off keep the preview.
+- `update_crew` takes `timezone`. Events keep their moment in time, so local times shift.
+- `get_person` adds `recentGames` (the last 60 days and the next 14, with the answer) and `owes`. Coverage positions list `flex` names. Charge shares are ordered by name, so a row doesn't move when it's marked paid, and carry `markedBy`.
+- Activity has its own page, `/activity` (Home's "Recent changes and undo"); Settings shows the last five. On desktop the tab bar becomes a left rail.
+
+**Crew look** ([ADR 0015](decisions/0015-crew-look.md)): `update_crew` takes `emoji` and `color` (sand, sky, clay, chalk); `create_series`, `update_series`, `create_event` and `update_event` take `coverEmoji` (one emoji; null or "" inherits). Events carry a resolved `cover`, and player and RSVP link views a `look`.
+
+**Added after the 2026-12-05 [ideation review](reviews/2026-12-05-ideation-review.md)** (its Resolutions list each idea):
+
+- `draft_chat_update` takes `nudge` (default true: "No answer yet: …" and "Let us know by …") and returns `rsvpUrl`; the event page has a switch for the names. Share sheets get the RSVP link as the link, so chats show its preview.
+- `draft_who_owes` returns `payUrl` (Venmo). `get_player_view` events carry `needs`, `spotsLeft` and `waitlistPlace`; money lines carry `payUrl` and `claimedAt`; the view carries `pushKinds`. `get_money_summary` lists `claims`; charge shares carry `claimedAt`.
+- `get_rsvp_link`, `issue_rsvp_link`, `revoke_rsvp_link` and `get_rsvp_link_view` take `crew: true` ([ADR 0014](decisions/0014-crew-rsvp-link.md)). `create_event`, `update_event`, `create_series` and `update_series` take `hideFromCrewLink` and an album link (`albumUrl`, `albumLabel`). `get_rsvp_link_view` people carry `recent`.
+- `repeat_event` (`schedule`; its `rsvpLink` needs `admin`): run a one-off game back. `draft_recap` (read): the after-game message. `claim_paid` is player-only, not an agent tool, like `set_my_rsvp`.
+- `update_crew` takes `pushKinds` and `get_crew` returns `push` ([ADR 0016](decisions/0016-web-push.md)). Subscribing a device isn't a command (it's about a browser, like claiming a link).
+
+**Added with community across crews** ([ADR 0017](decisions/0017-player-profiles-and-played-with.md)):
+
+- A new opt-in scope, `community` ("People you've played with"), unticked by default for agents: it reads beyond the grant's crew. Organizers in the UI have it.
+- `suggest_people` (read; also checks `community`): people the organizer played with who are findable and not in this crew, with a plain reason and any open invite, plus `fromYourCrews` (people in other crews they organize). With `eventId`: only people happy to sub who'd fill what the game is short of.
+- `invite_player` (write, `community` plus `schedule`; not consequential, owner's call; undo takes it back while unanswered) and `revoke_player_invite` (`schedule`). `create_person` takes `copyFrom` (needs `community`): name and positions only. `get_person` returns `profile` (positions, happy to sub) for linked people. `update_crew` takes `playedWithSuggestions`; `get_crew` returns it and `playerInvites`.
+- Account-level, not commands (like claiming a link): saving a profile, answering an invite, hiding someone, the account calendar feed and account push (`src/core/community.ts`, `src/core/push.ts`).
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 
@@ -283,8 +334,13 @@ MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint
 | `no_lineup`            | Positional event within 3 days has no lineup                                                                                                                  | `suggest_lineup`, `upsert_lineup`                               |
 | `unpaid`               | Finalised charge with unpaid shares, event within 7 days or past                                                                                              | `get_money_summary`, `draft_chat_update`                        |
 | `charge_not_finalized` | Event has ended and a charge is still draft                                                                                                                   | `finalize_charge`                                               |
+| `game_soon`            | Within a day, with a chat link or a shared RSVP link to post to, and nobody left to chase                                                                     | `draft_chat_update`                                             |
+| `maybes_pending`       | Maybes or people who haven't answered within 48h of the start or deadline (named), with somewhere to post; not when `rsvp_deadline` already covers it         | `draft_chat_update`, `set_rsvps`                                |
+| `waitlist_spot`        | A spot under the capacity with someone on the waitlist (names who's next)                                                                                     | `set_rsvps`, `draft_chat_update`                                |
+| `payment_claimed`      | A player said "I sent it" on an unpaid share                                                                                                                  | `get_charge`, `mark_paid`                                       |
+| `recap_ready`          | The game ended in the last two days and its costs are final (or it has an album link)                                                                         | `draft_recap`                                                   |
 
-Severity is `high` when it affects an event within 48h. The same feed powers the Home "Needs attention" card, so agent and UI agree on what matters.
+Severity is `high` when it affects an event within 48h. The reminder kinds (ideation review M5) are how ocaptain says when a message is due; the agent or the organizer sends the draft. The same feed powers the Home "Needs attention" card, so agent and UI agree on what matters.
 
 ### 11.6 Activity log
 

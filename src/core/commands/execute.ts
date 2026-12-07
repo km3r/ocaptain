@@ -191,6 +191,7 @@ const binding = (ctx: CommandContext, cmd: AnyCommand, input: unknown, targetVer
   command: cmd.name,
   params: input,
   actorId: actorId(ctx.actor),
+  crewId: ctx.crewId,
   targetVersion,
 });
 
@@ -267,7 +268,7 @@ async function recordActivity(
       id: ctx.activityId,
       crewId: ctx.crewId,
       actorKind: a.kind,
-      actorUserId: actorUserId(a),
+      actorUserId: a.kind === "player" ? (a.viaUserId ?? null) : actorUserId(a),
       actorPersonId: a.kind === "player" ? a.personId : null,
       clientName: a.kind === "agent" ? a.clientName : null,
       command,

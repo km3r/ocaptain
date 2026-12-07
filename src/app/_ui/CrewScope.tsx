@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import type { CrewSession } from "@/lib/session";
+import { crewColorAttr } from "./look";
 import { cx } from "./ui";
 
 /**
  * Wraps a crew page's content. Marks it with the crew it shows, so every
  * form inside posts that crew along (CrewStamp) and the action acts there,
  * even after a switch in another tab. For a captain of several crews it
- * also says which crew this is: two crews can share a name.
+ * also says which crew this is: two crews can share a name. Its crew
+ * colour (ADR 0015) paints any crew tiles and bands inside.
  */
 export function CrewScope({
   session,
@@ -24,7 +26,7 @@ export function CrewScope({
 }) {
   const { crew, memberships } = session;
   return (
-    <div data-crew={crew.crewId} className="contents">
+    <div data-crew={crew.crewId} {...crewColorAttr(crew.look.color)} className="contents">
       {tag && memberships.length > 1 && (
         <p
           className={cx(

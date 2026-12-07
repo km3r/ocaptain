@@ -17,6 +17,17 @@ export interface ShareDraft {
 
 export class MoneyError extends Error {}
 
+/** A custom re-split asked for a different amount from someone who already paid. Callers name the person. */
+export class PaidShareError extends MoneyError {
+  constructor(
+    readonly personId: string,
+    readonly paidCents: number,
+    readonly askedCents: number,
+  ) {
+    super("A paid share can't change");
+  }
+}
+
 function assertCents(n: number, label: string): void {
   if (!Number.isSafeInteger(n) || n < 0)
     throw new MoneyError(`${label} must be a non-negative integer number of cents`);
@@ -79,6 +90,8 @@ export interface ShareState {
   personId: string;
   amountCents: number;
   paidAt: Date | string | null;
+  /** The player said "I sent it" (a claim, never a payment). */
+  claimedAt?: Date | string | null;
 }
 
 export interface ChargeSummary {
@@ -117,14 +130,18 @@ export function formatCents(cents: number, currency = "USD", locale = "en-US"): 
   }).format(cents / 100);
 }
 
-/** Parse user input like "96", "$96.50", "12.5" into cents. Returns null if invalid. */
+/**
+ * Parse user input like "96", "$96.50", "12.5", "1,200" into cents. Returns
+ * null if invalid. Commas only group thousands: "12,50" is refused, not read
+ * as $1,250 or guessed as $12.50.
+ */
 export function parseCents(input: string): number | null {
   const m = input
     .trim()
-    .replace(/[$,\s]/g, "")
-    .match(/^(\d+)(?:\.(\d{1,2}))?$/);
-  if (!m) return null;
-  const cents = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+    .replace(/[$\s]/g, "")
+    .match(/^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/);
+  if (!m?.[1]) return null;
+  const cents = Number(m[1].replace(/,/g, "")) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
@@ -152,7 +169,9 @@ export interface ResplitResult {
  *
  * - even: remaining = total − paid; split evenly over the unpaid participants.
  * - per_head: every unpaid participant owes the per-head amount.
- * - custom: amounts for the unpaid participants.
+ * - custom: amounts for the unpaid participants. An amount for someone who
+ *   already paid is fine if it's what they paid (it's ignored); a different
+ *   one throws PaidShareError.
  */
 export function resplitCharge(
   rule: SplitRule,
@@ -165,9 +184,19 @@ export function resplitCharge(
   const unpaidParticipants = participantIds.filter((id) => !paidIds.has(id));
   const kept = paid.map((s) => ({ personId: s.personId, amountCents: s.amountCents, settled: false, kept: true }));
 
+  let next: SplitRule = rule;
+  if (rule.kind === "custom") {
+    const amounts: Record<string, number> = {};
+    for (const [id, cents] of Object.entries(rule.amounts)) {
+      const share = paid.find((s) => s.personId === id);
+      if (!share) amounts[id] = cents;
+      else if (share.amountCents !== cents) throw new PaidShareError(id, share.amountCents, cents);
+    }
+    next = { kind: "custom", amounts };
+  }
+
   let fresh: ShareDraft[] = [];
   if (unpaidParticipants.length) {
-    let next: SplitRule = rule;
     if (rule.kind === "even") {
       const paidTotal = paid.reduce((n, s) => n + s.amountCents, 0);
       const remaining = rule.totalCents - paidTotal;
@@ -211,4 +240,39 @@ export function estimateShares(
           : null,
     shares,
   };
+}
+
+/** Venmo usernames are 5–30 letters, digits, hyphens and underscores. */
+const VENMO_URL = /venmo\.com\/(?:u\/)?([A-Za-z0-9_-]{5,30})(?:[/?#]|$)/i;
+const AT_NAME = /(?:^|\s)@([A-Za-z0-9_-]{5,30})(?:\s|$)/;
+/** Another service named in the handle: then an @name isn't a Venmo username. */
+const OTHER_SERVICE = /zelle|paypal|cash\s*app|\$[A-Za-z]/i;
+
+/** The Venmo username in a free-text payment handle ("@maya-sets", "Venmo @maya-sets", a venmo.com link), or null. */
+export function venmoUsername(handle: string | null | undefined): string | null {
+  if (!handle) return null;
+  const url = VENMO_URL.exec(handle);
+  if (url?.[1]) return url[1];
+  if (OTHER_SERVICE.test(handle)) return null;
+  return AT_NAME.exec(handle.trim())?.[1] ?? null;
+}
+
+/**
+ * A "Pay on Venmo" link (ideation review Q8): opens Venmo's pay screen with the amount and a note filled in.
+ * Venmo documents these parameters only unofficially, so callers keep showing the plain handle too.
+ * Null unless the handle is a Venmo username. The note names the game and the cost, never people.
+ * Venmo is US dollars only: other currencies get the link without an amount.
+ */
+export function paymentLink(
+  handle: string | null | undefined,
+  amountCents: number | null,
+  note: string,
+  currency = "USD",
+): string | null {
+  const name = venmoUsername(handle);
+  if (!name) return null;
+  const q = new URLSearchParams({ txn: "pay" });
+  if (amountCents !== null && amountCents > 0 && currency === "USD") q.set("amount", (amountCents / 100).toFixed(2));
+  if (note.trim()) q.set("note", note.trim().slice(0, 100));
+  return `https://venmo.com/${encodeURIComponent(name)}?${q.toString()}`;
 }

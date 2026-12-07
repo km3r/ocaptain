@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { annotationsFor, SCOPES, type AnyCommand, type Scope } from "./core";
 import { execute } from "./execute";
 import { allCommands } from "./registry";
-import { NOW, setup } from "./testing";
+import { MAYA_USER, NOW, setup } from "./testing";
 import * as s from "@/db/schema";
 
 let t: Awaited<ReturnType<typeof setup>>;
@@ -27,6 +27,7 @@ const samples = (): Record<string, unknown> => ({
   list_venues: {},
   list_activity: {},
   draft_chat_update: { eventId: t.seeded.thursdayId },
+  draft_recap: { eventId: t.seeded.tournamentId },
   get_money_summary: {},
   get_charge: { chargeId: "__final__" },
   list_charges: { eventId: t.seeded.tournamentId },
@@ -47,6 +48,7 @@ const samples = (): Record<string, unknown> => ({
   create_event: { title: "Pickup", kind: "pickup", format: "6s_rec", date: "2026-12-13", time: "15:00" },
   update_event: { eventId: t.seeded.thursdayId, court: "Court 4" },
   cancel_event: { eventId: t.seeded.thursdayId },
+  repeat_event: { eventId: t.seeded.pickupId },
   create_series: { kind: "pickup", name: "Sun pickup", format: "6s_rec", roster: [{ person: "Maya" }] },
   set_series_roster: { seriesId: "__league__", add: [{ person: "Jess" }] },
   create_person: { name: "Kim" },
@@ -58,6 +60,7 @@ const samples = (): Record<string, unknown> => ({
   get_player_view: { person: "Jordan" },
   get_player_link: {},
   update_series: { seriesId: "__league__", rsvpMode: "players" },
+  archive_series: { seriesId: "__league__" },
   update_crew: { rsvpMode: "players" },
   issue_player_link: { person: "Omar" },
   revoke_player_link: { person: "Jordan" },
@@ -74,8 +77,21 @@ const samples = (): Record<string, unknown> => ({
   save_lineup_template: { lineupId: "__lineup__" },
   apply_lineup_template: { eventId: t.seeded.thursdayId, templateId: "__template__" },
   delete_lineup_template: { templateId: "__template__" },
+  suggest_people: {},
+  invite_player: { profileId: "__profile__" },
+  revoke_player_invite: { inviteId: "__pinvite__" },
   undo: { activityId: "__last__" },
 });
+
+/** Sam: an account in another crew Maya runs, so she may invite them here (ADR 0017). */
+async function otherCrewAccount(): Promise<string> {
+  await t.db.insert(s.user).values({ id: "user-sam", name: "Sam Rivera", email: "sam@example.test" });
+  const [other] = await t.db.insert(s.crews).values({ name: "Beach 2s", timezone: "America/Chicago" }).returning();
+  if (!other) throw new Error("no crew");
+  await t.db.insert(s.crewMembers).values({ crewId: other.id, userId: MAYA_USER, role: "owner" });
+  await t.db.insert(s.people).values({ crewId: other.id, name: "Sam Rivera", userId: "user-sam" });
+  return "user-sam";
+}
 
 async function sampleFor(name: string): Promise<unknown> {
   const raw = JSON.stringify(samples()[name]);
@@ -97,8 +113,23 @@ async function sampleFor(name: string): Promise<unknown> {
         .values({ crewId: t.seeded.crewId, tokenHash: "sample", expiresAt: new Date(NOW.getTime() + 86_400_000) })
         .returning()
     : [];
+  const profile = raw.includes("__profile__") || raw.includes("__pinvite__") ? await otherCrewAccount() : "";
+  const playerInvite = raw.includes("__pinvite__")
+    ? await t.db
+        .insert(s.crewPlayerInvites)
+        .values({
+          crewId: t.seeded.crewId,
+          userId: profile,
+          invitedBy: MAYA_USER,
+          createdAt: NOW,
+          expiresAt: new Date(NOW.getTime() + 86_400_000),
+        })
+        .returning()
+    : [];
   return JSON.parse(
     raw
+      .replaceAll("__profile__", profile)
+      .replaceAll("__pinvite__", playerInvite[0]?.id ?? "")
       .replaceAll("__final__", entry?.id ?? "")
       .replaceAll("__draft__", court?.id ?? "")
       .replaceAll("__league__", league)
@@ -176,6 +207,7 @@ describe("privacy and output shape", () => {
     "list_charges",
     "draft_who_owes",
     "draft_chat_update",
+    "draft_recap",
     "get_player_view",
   ])
     money.add(n);

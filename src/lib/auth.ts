@@ -30,6 +30,18 @@ async function rememberAgentCrew(sessionId: string, crewId: string | null) {
   await db().update(s.session).set({ agentCrewId: crewId }).where(eq(s.session.id, sessionId));
 }
 
+/** See `disabledPaths` below; e2e checks each answers 404. */
+export const CLOSED_AUTH_PATHS = [
+  "/sign-in/email",
+  "/sign-up/email",
+  "/request-password-reset",
+  "/reset-password",
+  "/change-password",
+  "/update-user",
+  "/change-email",
+  "/delete-user",
+] as const;
+
 export const auth = betterAuth({
   appName: "ocaptain",
   baseURL: BASE_URL,
@@ -78,6 +90,12 @@ If it wasn't you, ignore this email; your password stays the same.`,
    * database so limits hold across serverless instances. Server actions call
    * auth.api directly, which skips this; they use src/core/rate-limit.ts.
    */
+  /**
+   * Account endpoints the app only reaches through server actions (auth.api skips this list), so
+   * scripts can't post to them directly and get around src/core/rate-limit.ts (per-email limits).
+   * /api/auth stays open for OAuth and for the reset link's GET /reset-password/:token.
+   */
+  disabledPaths: [...CLOSED_AUTH_PATHS],
   rateLimit: {
     enabled: process.env.NODE_ENV === "production",
     storage: "database",

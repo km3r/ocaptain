@@ -23,6 +23,10 @@ const createdAt = () =>
     .notNull()
     .$defaultFn(() => new Date());
 
+/** Push notifications players can opt in to (ADR 0016). */
+export const PUSH_KINDS = ["game_reminder", "moved_up", "rsvp_closing"] as const;
+export type PushKind = (typeof PUSH_KINDS)[number];
+
 export const SERIES_KINDS = ["league", "tournament", "pickup", "open_gym"] as const;
 export type SeriesKind = (typeof SERIES_KINDS)[number];
 export const RSVP_MODES = ["organizer", "players"] as const;
@@ -36,6 +40,25 @@ export const crews = sqliteTable("crews", {
   currency: text("currency").notNull().default("USD"),
   /** Default for new series; player self-RSVP is optional. */
   rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }).notNull().default("organizer"),
+  /**
+   * Nonce for the crew's shared RSVP link, "our games" (ADR 0014): every upcoming players-mode event not
+   * hidden from it. Null = no link.
+   */
+  rsvpLinkToken: text("rsvp_link_token").unique(),
+  /** Push notification kinds the organizers turned off (ADR 0016). Empty = all on. */
+  pushOff: text("push_off", { mode: "json" })
+    .$type<PushKind[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  /** One emoji (ADR 0015). Null = the default volleyball. */
+  emoji: text("emoji"),
+  /** Decorative crew colour, one of CREW_COLORS (src/domain/look.ts). Null = the default. Never a status colour. */
+  color: text("color"),
+  /**
+   * The crew's past games count for "people you've played with" suggestions (ADR 0017). Off: they stop
+   * counting at once, for everyone.
+   */
+  playedWithSuggestions: integer("played_with_suggestions", { mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
 });
 
@@ -469,8 +492,15 @@ export const series = sqliteTable(
     coedMinOnCourt: integer("coed_min_on_court"),
     /** House rule: lineups may use a single front-row-locked middle (typewriter). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
+    /** Cover emoji its events show unless they set their own (ADR 0015). Null = the crew emoji. */
+    coverEmoji: text("cover_emoji"),
     /** Nonce for the series' shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
+    /** Its events stay off the crew's link (ADR 0014); their own links and player links still work. */
+    hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
+    /** A shared photo album (Google Photos, iCloud…) for recaps (ideation review M9). ocaptain hosts no photos. */
+    albumUrl: text("album_url"),
+    albumLabel: text("album_label"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     /** Bumped by edits to the series settings (update_series). */
     version: version(),
@@ -523,11 +553,18 @@ export const events = sqliteTable(
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     /** Single-middle house rule for a one-off event. Null = follow the series (off without one). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }),
+    /** Cover emoji (ADR 0015). Null = the series' cover, then the crew emoji. */
+    coverEmoji: text("cover_emoji"),
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
     /** Nonce for the event's shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
     rsvpLinkToken: text("rsvp_link_token"),
+    /** Off the crew's link (ADR 0014); its own link and player links still work. Its series can hide it too. */
+    hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
+    /** Overrides the series' album link when set (M9). */
+    albumUrl: text("album_url"),
+    albumLabel: text("album_label"),
     version: version(),
     createdAt: createdAt(),
   },
@@ -637,6 +674,11 @@ export const chargeShares = sqliteTable(
     /** Audit for "mark paid" (supports undo and "who marked this"). */
     markedBy: text("marked_by"),
     markedAt: integer("marked_at", { mode: "timestamp_ms" }),
+    /**
+     * The player said "I sent it" (ideation review M7). A claim, not a payment: the share stays owed until an
+     * organizer marks it paid.
+     */
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     primaryKey({ columns: [t.chargeId, t.personId] }),
@@ -686,4 +728,175 @@ export const activity = sqliteTable(
     index("activity_crew_time_idx").on(t.crewId, t.createdAt),
     uniqueIndex("activity_idempotency_idx").on(t.crewId, t.idempotencyKey),
   ],
+);
+
+// ── Web push (ADR 0016) ──
+
+/**
+ * A browser that asked for notifications for one person: on their player link or at /me. The endpoint is
+ * a capability URL at the browser's push service (only known services are accepted); keys encrypt each
+ * message for that browser alone. Deleted when the player turns it off, the push service says it's gone,
+ * or the person is unlinked (cascade).
+ */
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** Where tapping a notification opens: their player link, or My games. */
+    via: text("via", { enum: ["link", "account"] }).notNull(),
+    createdAt: createdAt(),
+    lastSentAt: integer("last_sent_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("push_subscriptions_person_idx").on(t.personId)],
+);
+
+/**
+ * Notifications to send, and sent (ADR 0016). `dedupeKey` makes each one go out once
+ * ("game_reminder:<event>:<person>"). Queued by set_rsvps ("you moved up") and by the scheduled run.
+ */
+export const pushDeliveries = sqliteTable(
+  "push_deliveries",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    eventId: text("event_id").references(() => events.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: PUSH_KINDS }).notNull(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+    sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+    attempts: integer("attempts").notNull().default(0),
+    /** Set by the run sending it (a short lease), so a scheduled run and an after() never both send it. */
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("push_deliveries_pending_idx").on(t.sentAt, t.createdAt)],
+);
+
+// ── Community (ADR 0017) ──
+
+/** Who can find an account in "people you've played with": captains it played with (default), or nobody. */
+export const FINDABLE = ["played_with", "off"] as const;
+export type Findable = (typeof FINDABLE)[number];
+
+/**
+ * A player's profile across crews (ADR 0017), edited only by its owner at /me/profile. Optional: an account
+ * without a row has the defaults (its account name, findable, nothing else). Its name and payment handle are
+ * written through to the account's people in every crew; positions are a hint captains may use.
+ * `lineupCategory`, notes and contact details never live here.
+ */
+export const profiles = sqliteTable(
+  "profiles",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** What people call them. Null = the account name. */
+    displayName: text("display_name"),
+    emoji: text("emoji"),
+    /** Ranked, best first. Empty = plays anywhere. */
+    positions: text("positions", { mode: "json" })
+      .$type<Position[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /** A default for crews that have none for them. */
+    paymentHandle: text("payment_handle"),
+    showPaymentHandle: integer("show_payment_handle", { mode: "boolean" }).notNull().default(false),
+    /** "Happy to sub", plus a short note ("weeknights, not Sundays"). */
+    openToSub: integer("open_to_sub", { mode: "boolean" }).notNull().default(false),
+    subNote: text("sub_note"),
+    findable: text("findable", { enum: FINDABLE }).notNull().default("played_with"),
+    /** Push for invites from captains, on the account's devices. Off by default. */
+    inviteNotices: integer("invite_notices", { mode: "boolean" }).notNull().default(false),
+    /** Nonce for the account's calendar feed: every crew's games (ADR 0017, Part B). Null = none yet. */
+    calendarToken: text("calendar_token"),
+    version: version(),
+    createdAt: createdAt(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [uniqueIndex("profiles_calendar_idx").on(t.calendarToken)],
+);
+
+/** "Don't suggest us to each other": silent and symmetric. Also stops invites between the two. */
+export const profileHides = sqliteTable(
+  "profile_hides",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    hiddenUserId: text("hidden_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.hiddenUserId] }), index("profile_hides_hidden_idx").on(t.hiddenUserId)],
+);
+
+/**
+ * A captain invited an account to their crew (ADR 0017), optionally for one game. The player answers at
+ * /me: Join (a person is made or linked) or Not now. Captains see "Invited" or "Invite expired", never a no.
+ */
+export const crewPlayerInvites = sqliteTable(
+  "crew_player_invites",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    /** The invitee. */
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    invitedBy: text("invited_by").references(() => user.id, { onDelete: "set null" }),
+    eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    answeredAt: integer("answered_at", { mode: "timestamp_ms" }),
+    accepted: integer("accepted", { mode: "boolean" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+    /** When the push went out (only if the invitee turned invite notices on). Doubles as its queue. */
+    notifiedAt: integer("notified_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    index("crew_player_invites_crew_user_idx").on(t.crewId, t.userId),
+    index("crew_player_invites_user_idx").on(t.userId, t.answeredAt),
+    index("crew_player_invites_by_idx").on(t.invitedBy),
+  ],
+);
+
+/**
+ * A browser subscribed to push for a whole account at /me (ADR 0016 addendum): notifications for every
+ * crew the account plays in, including crews joined later. Per-person rows in push_subscriptions (player
+ * links, and /me before this) keep working.
+ */
+export const accountPushSubscriptions = sqliteTable(
+  "account_push_subscriptions",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: createdAt(),
+    lastSentAt: integer("last_sent_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("account_push_subscriptions_user_idx").on(t.userId)],
 );

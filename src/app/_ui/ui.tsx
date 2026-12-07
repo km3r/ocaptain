@@ -1,6 +1,6 @@
 /** Shared presentational pieces, matching the mockups canvas ("Courtside"). */
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { cloneElement, isValidElement, useId, type ComponentProps, type ReactNode } from "react";
 import type { CoverageView, EventSummary } from "@/core/commands";
 
 export const cx = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
@@ -103,20 +103,29 @@ export function Chip({ ok, children }: { ok: boolean; children: ReactNode }) {
     <span
       className={cx(
         "inline-flex h-[26px] items-center gap-1 rounded-full px-2.5 text-xs",
-        ok ? "bg-accent-tint font-semibold text-accent-ink" : "bg-[#ffe4cc] font-bold text-[#7c2d12]",
+        ok ? "bg-accent-tint font-semibold text-accent-ink" : "bg-warn-chip font-bold text-warn-deep",
       )}
     >
-      <svg
-        width="12"
-        height="12"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3"
-        aria-hidden="true"
-      >
-        <path d={ok ? "M5 12l5 5 9-10" : "M12 7v6M12 17h.01"} />
-      </svg>
+      {ok ? (
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3"
+          aria-hidden="true"
+        >
+          <path d="M5 12l5 5 9-10" />
+        </svg>
+      ) : (
+        // A filled circle with a "!" cut out: reads as a warning even at chip size.
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="11" fill="currentColor" />
+          <path d="M12 6.5v7" stroke="white" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="12" cy="17.5" r="1.8" fill="white" />
+        </svg>
+      )}
       {children}
     </span>
   );
@@ -161,16 +170,31 @@ export function Skeleton({ rows = 3, heading = true }: { rows?: number; heading?
 }
 
 const field =
-  "min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3 text-[15px] focus:border-accent focus:outline-2 focus:outline-accent/30";
+  "min-h-11 w-full rounded-xl border border-control bg-surface px-3 text-[15px] focus:border-accent focus:outline-2 focus:outline-accent/30";
 export const inputClass = field;
 export const selectClass = cx(field, "pr-8");
 
+/**
+ * A labelled control. The hint sits outside the label, so it isn't read as part of the
+ * control's name, and is tied to the control with aria-describedby instead.
+ */
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const hintId = `${useId()}-hint`;
+  const control =
+    hint && isValidElement<{ "aria-describedby"?: string }>(children)
+      ? cloneElement(children, { "aria-describedby": hintId })
+      : children;
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-sm font-semibold text-ink-2">{label}</span>
-      {children}
-      {hint && <span className="text-xs text-muted">{hint}</span>}
-    </label>
+    <div className="flex flex-col gap-1.5">
+      <label className="flex flex-col gap-1.5">
+        <span className="text-sm font-semibold text-ink-2">{label}</span>
+        {control}
+      </label>
+      {hint && (
+        <span id={hintId} className="text-xs text-muted">
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }

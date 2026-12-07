@@ -4,7 +4,7 @@
  * these check the pages, forms, redirects and cookies around them.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { DEMO_LOGIN } from "../src/db/seed";
+import { DEMO_LOGIN, DEMO_SUB_LOGIN } from "../src/db/seed";
 
 const run = Date.now().toString(36);
 /** Throwaway test accounts on the e2e server only. */
@@ -14,7 +14,7 @@ const newAccount = (who: string) => ({
   password: `e2e-${run}-${who}-pw`,
 });
 
-async function signIn(page: Page, email = DEMO_LOGIN.email, password = DEMO_LOGIN.password) {
+async function signIn(page: Page, email: string = DEMO_LOGIN.email, password: string = DEMO_LOGIN.password) {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
@@ -64,6 +64,50 @@ test("the captain sees the week, including an unpaid season fee", async ({ brows
   await expect(page).toHaveURL(/kind=league/);
 });
 
+test("signing up with an email that has an account doesn't say so outright", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto("/sign-up");
+  await signUp(page, { name: "Someone", email: DEMO_LOGIN.email, password: `e2e-${run}-taken-pw` });
+  await expect(
+    page.getByText(
+      "Couldn't create an account with that email. If you already have one, sign in or reset your password.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/already exists/)).toHaveCount(0);
+});
+
+test("opening an event from a scrolled Home starts at its title", async ({ browser }) => {
+  const page = await captain(browser);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await page.getByRole("article").filter({ hasText: "Saturday 4s" }).getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Saturday 4s", level: 1 })).toBeInViewport();
+});
+
+test("names pasted from the chat that aren't in the crew yet: the rest save, one tap adds them", async ({
+  browser,
+}) => {
+  const page = await captain(browser);
+  await page.goto("/events");
+  const href = await page
+    .getByRole("article")
+    .filter({ hasText: "Saturday 4s" })
+    .getByRole("link")
+    .first()
+    .getAttribute("href");
+  await page.goto(href ?? "/events");
+  const add = page.locator("details").filter({ hasText: "Add people" });
+  await add.locator("summary").click();
+  const newbie = `Zed ${run}`;
+  await add.getByLabel("Or paste names").fill(`Ren, ${newbie}`);
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add.getByText(`${newbie} isn’t in the crew yet.`)).toBeVisible();
+  await add.getByRole("button", { name: `Add ${newbie} and mark them In` }).click();
+  await expect(add.getByText(`Added ${newbie} to the crew and marked them In.`)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("link", { name: newbie })).toBeVisible();
+});
+
 test("the captain adds themselves and subscribes to their games from /me", async ({ browser, request }) => {
   const page = await captain(browser);
   await page.goto("/people");
@@ -85,6 +129,16 @@ test("the captain adds themselves and subscribes to their games from /me", async
   expect(await feed.text()).toContain("BEGIN:VEVENT");
 });
 
+test("account endpoints are closed to scripts (the sign-in form still works: every other test uses it)", async ({
+  request,
+}) => {
+  // Mirrors CLOSED_AUTH_PATHS in src/lib/auth.ts (importing it here would start the auth module).
+  for (const path of ["/sign-in/email", "/sign-up/email", "/request-password-reset", "/reset-password"]) {
+    const r = await request.post(`/api/auth${path}`, { data: { email: "maya@example.test", password: "x" } });
+    expect(r.status(), path).toBe(404);
+  }
+});
+
 test("a co-captain joins with an invite link, signing up on the way", async ({ browser }) => {
   const maya = await captain(browser);
   await maya.goto("/settings");
@@ -96,9 +150,9 @@ test("a co-captain joins with an invite link, signing up on the way", async ({ b
   const casey = newAccount("Casey");
   const page = await (await browser.newContext()).newPage();
   await page.goto(link);
-  await expect(page.getByRole("heading", { name: "Co-captain Thursday Crew" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Join Thursday Crew as co-captain" })).toBeVisible();
   await page.getByRole("link", { name: "Create an account" }).click();
-  await expect(page.getByText("Then you'll join the crew as a co-captain.")).toBeVisible();
+  await expect(page.getByText("After that, you'll join the crew as a co-captain.")).toBeVisible();
   await signUp(page, casey);
   await page.getByRole("button", { name: `Join as ${casey.name}` }).click();
   await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
@@ -126,8 +180,12 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   // Open gym repeats weekly: answer for the first one.
   const openGym = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first();
   await openGym.getByRole("button", { name: "In" }).click();
-  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(page.getByText("See you there.")).toBeVisible();
   await expect(openGym.getByRole("button", { name: "In" })).toHaveAttribute("aria-pressed", "true");
+  // Installed, the link has the crew's own icon (ADR 0015).
+  const manifest = await (await page.request.get(`${link}/manifest.webmanifest`)).json();
+  const icon = await page.request.get(new URL(manifest.icons[0].src, link).href);
+  expect(icon.headers()["content-type"]).toBe("image/png");
 
   await page.getByRole("link", { name: "Keep this on an account (optional)" }).click();
   await page.getByRole("link", { name: "Create an account" }).click();
@@ -151,8 +209,8 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   const series = maya.locator('a[href^="/series/"]', { hasText: "Lincoln HS open gym" }).first();
   await maya.goto((await series.getAttribute("href")) ?? "/events");
   const card = maya.getByRole("region", { name: "RSVP link for the chat" });
-  await card.getByRole("button", { name: "Make an RSVP link…" }).click();
-  await card.getByRole("button", { name: "Make link" }).click();
+  // Making the first link is one tap (no preview): turning it off is one tap too.
+  await card.getByRole("button", { name: "Make an RSVP link" }).click();
   const link = await maya.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
 
   const page = await (await browser.newContext()).newPage();
@@ -162,17 +220,26 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   await page.getByLabel("Not on the list? Add your name").fill(name);
   await page.getByRole("button", { name: "Add me" }).click();
   await expect(page.getByText(`Answering as ${name}`)).toBeVisible();
+  // The name picker folds away, so the games come straight after.
+  await expect(page.getByRole("heading", { name: "Who are you?" })).toBeHidden();
 
   // Every open gym night is on the link; answer the second one.
   const second = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1);
   await second.getByRole("button", { name: "Maybe" }).click();
-  await expect(page.getByText("Got it.")).toBeVisible();
+  await expect(page.getByText("Noted. Change it once you know.")).toBeVisible();
   await page.reload();
   await expect(
     page
       .getByRole("group", { name: "Your RSVP for Lincoln HS open gym" })
       .nth(1)
       .getByRole("button", { name: "Maybe" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // A series link answers every game in one tap.
+  await page.getByRole("button", { name: "In for all" }).click();
+  await expect(page.getByText(/^In for \d+ games\. See you there\./)).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).nth(1).getByRole("button", { name: "In" }),
   ).toHaveAttribute("aria-pressed", "true");
 
   // Someone else on the same phone: switch names without losing the add box.
@@ -182,7 +249,7 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   await expect(page.getByText("Answering as Jordan")).toBeVisible();
 
   // The captain sees who answered, through the link.
-  await maya.goto("/settings");
+  await maya.goto("/activity");
   await expect(maya.getByText(`${name} added their name on the series link for Lincoln HS open gym`)).toBeVisible();
 });
 
@@ -214,8 +281,8 @@ test("editing a person: a clashing second save is refused, not lost; unsaved edi
   await openPerson(a, "Ben");
   await expect(a.getByLabel("Nickname")).toHaveValue("Benny");
   await expect(a.getByText("Your unsaved changes are back.", { exact: false })).toBeVisible();
-  // Cancel drops them, for good.
-  await a.getByRole("button", { name: "Cancel", exact: true }).click();
+  // "Discard changes" drops them, for good.
+  await a.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect(a.getByLabel("Nickname")).toHaveValue("");
   await a.reload();
   await expect(a.getByLabel("Nickname")).toHaveValue("");
@@ -321,7 +388,8 @@ test("a captain of two crews with one name: labelled, records open in their crew
   await expect(crew.locator("option:checked")).toHaveText(alexLabel);
   await maya.goto("/people");
   await expect(crewTag(maya, alexLabel)).toBeVisible();
-  await expect(maya.getByText(name)).toHaveCount(0);
+  // Not on Alex's list (it may show under "From your other crews", ADR 0017: Maya runs both).
+  await expect(maya.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
   await alex.goto("/people");
   await expect(alex.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(alex.getByText(name)).toHaveCount(0);
@@ -332,4 +400,136 @@ test("a captain of two crews with one name: labelled, records open in their crew
   await expect(crew.locator("option:checked")).toHaveText("Thursday Crew (yours)");
   await maya.goto("/people");
   await expect(maya.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+});
+
+test("archiving a series hides it from Events, keeps its weeks, and Restore brings it back", async ({ browser }) => {
+  const maya = await captain(browser);
+  await maya.goto("/events");
+  const href = await maya.locator('a[href^="/series/"]', { hasText: "Coed 6s Winter" }).first().getAttribute("href");
+  await maya.goto(href ?? "/events");
+  await maya.getByRole("button", { name: "Archive series" }).click();
+  await expect(maya.getByRole("status").filter({ hasText: "Archived." })).toContainText("still scheduled");
+  await expect(maya.getByRole("button", { name: "Restore series" })).toBeVisible();
+
+  await maya.goto("/events");
+  // Only under the closed "Archived" list now.
+  await expect(maya.locator('a[href^="/series/"]:visible', { hasText: "Coed 6s Winter" })).toHaveCount(0);
+  await maya.getByText("Archived (1)").click();
+  await maya.getByRole("link", { name: "Coed 6s Winter", exact: true }).click();
+  await maya.getByRole("button", { name: "Restore series" }).click();
+  await expect(maya.getByRole("button", { name: "Archive series" })).toBeVisible();
+  await maya.goto("/events");
+  await expect(maya.locator('a[href^="/series/"]', { hasText: "Coed 6s Winter" }).first()).toBeVisible();
+  await expect(maya.getByText(/^Archived \(/)).toHaveCount(0);
+});
+
+test("the crew link: pick a name once for every link of the crew, answer, add to calendar; hidden games stay off it", async ({
+  browser,
+}) => {
+  const maya = await captain(browser);
+  await maya.goto("/settings");
+  const card = maya.getByRole("region", { name: "Crew RSVP link: “our games”" });
+  await card.getByRole("button", { name: "Make the crew link" }).click();
+  const crewLink = await maya.getByLabel("RSVP link for Thursday Crew").inputValue();
+
+  // An open gym night's own link, made from its event page.
+  await maya.goto("/events");
+  const night = maya.locator('a[href^="/events/"]', { hasText: "Lincoln HS open gym" }).first();
+  await maya.goto((await night.getAttribute("href")) ?? "/events");
+  await maya
+    .getByRole("region", { name: "RSVP link for the chat" })
+    .getByRole("button", { name: "Make an RSVP link" })
+    .click();
+  const nightLink = await maya.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
+
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(crewLink);
+  await expect(page.getByRole("heading", { name: "Our games" })).toBeVisible();
+  await page.getByRole("button", { name: "Ren", exact: true }).click();
+  await expect(page.getByText("Answering as Ren")).toBeVisible();
+  const first = page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first();
+  await first.getByRole("button", { name: "In" }).click();
+  await expect(page.getByText("See you there.")).toBeVisible();
+  await expect(page.getByText("You’re in · Add to calendar").first()).toBeVisible();
+  const ics = await page.getByRole("link", { name: "Apple / Outlook" }).first().getAttribute("href");
+  const file = await page.request.get(ics ?? "");
+  expect(file.headers()["content-type"]).toContain("text/calendar");
+  expect(await file.text()).toContain("TRIGGER:-PT60M");
+
+  // The event's own link already knows who this is (ADR 0014).
+  await page.goto(nightLink);
+  await expect(page.getByText("Answering as Ren")).toBeVisible();
+
+  // Keep the open gym series off the crew link: gone there, still on its own link.
+  await maya.goto("/events");
+  const series = maya.locator('a[href^="/series/"]', { hasText: "Lincoln HS open gym" }).first();
+  await maya.goto((await series.getAttribute("href")) ?? "/events");
+  await maya.getByText("Series settings", { exact: true }).click();
+  await maya.getByLabel(/Keep off the crew link/).check();
+  await maya.getByRole("button", { name: "Save series settings" }).click();
+  await expect(maya.getByText(/Updated Lincoln HS open gym \(crew link\)/)).toBeVisible();
+  await page.goto(crewLink);
+  await expect(page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" })).toHaveCount(0);
+  await page.goto(nightLink);
+  await expect(page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" })).toHaveCount(1);
+
+  await maya.reload();
+  await maya.getByText("Series settings", { exact: true }).click();
+  await maya.getByLabel(/Keep off the crew link/).uncheck();
+  await maya.getByRole("button", { name: "Save series settings" }).click();
+  await expect(maya.getByText(/Updated Lincoln HS open gym \(crew link\)/)).toBeVisible();
+});
+
+test("a sub the captain played with: asked from a short game, joins at My games, sees the overlap; no no", async ({
+  browser,
+}) => {
+  // Seeded (src/db/seed.ts, seedDemoCommunity): Maya and Noa played together in Tuesday coed; Noa is
+  // happy to sub as a middle, and Week 4 is short one MB.
+  const maya = await captain(browser);
+  await maya.goto("/");
+  await maya.goto(
+    (await maya
+      .getByRole("link", { name: /Net Results/ })
+      .first()
+      .getAttribute("href")) ?? "/",
+  );
+  const subs = maya.getByRole("region", { name: "Subs you’ve played with" });
+  await expect(subs).toContainText("Noa Brooks");
+  await expect(subs).toContainText("Played together 3 times");
+  await expect(subs).toContainText("Tuesday coed");
+  await subs.getByRole("button", { name: "Ask to sub" }).click();
+  await expect(subs.getByText("Invited · waiting")).toBeVisible();
+
+  // Noa signs in: the invite is on top of My games, with the game.
+  const noa = await (await browser.newContext()).newPage();
+  await signIn(noa, DEMO_SUB_LOGIN.email, DEMO_SUB_LOGIN.password);
+  // Plays in a crew, runs none: signing in lands on My games.
+  await expect(noa).toHaveURL(/\/me$/);
+  const invite = noa.getByRole("region", { name: "Invite to Thursday Crew" });
+  await expect(invite).toContainText("Maya invited you to Thursday Crew for a game.");
+  await expect(invite).toContainText("Week 4 vs Net Results");
+  await invite.getByRole("button", { name: "Join · I’m in" }).click();
+  // Answered: the card goes, and the crew's games join the timeline.
+  await expect(invite).toHaveCount(0);
+
+  // One timeline: both crews, with a quiet note where two games overlap.
+  await noa.goto("/me");
+  await expect(
+    noa.getByRole("navigation", { name: "Crews" }).getByRole("link", { name: "Thursday Crew" }),
+  ).toBeVisible();
+  await expect(noa.getByText("Also 6:30 pm: Tuesday coed · Make-up game")).toBeVisible();
+  await expect(noa.getByText(/Also 7:00 pm: Thursday Crew · Week 4 vs Net Results/)).toBeVisible();
+  await noa.getByRole("navigation", { name: "Crews" }).getByRole("link", { name: "Tuesday coed" }).click();
+  await expect(noa.getByRole("heading", { name: "Week 4 vs Net Results" })).toHaveCount(0);
+
+  // The captain sees Noa on the list, linked to their account; never a "no".
+  await openPerson(maya, "Noa Brooks");
+  await expect(maya.getByRole("region", { name: "Account" })).toContainText("Linked");
+  await expect(maya.getByRole("region", { name: "Noa Brooks’s profile" })).toContainText("Happy to sub");
+
+  // Noa's profile: turning "find me" off takes them out of suggestions at once.
+  await noa.goto("/me/profile");
+  await noa.getByLabel(/Let people I’ve played with find me/).uncheck();
+  await noa.getByRole("button", { name: "Save" }).click();
+  await expect(noa.getByText("Saved. Your crews see the change.")).toBeVisible();
 });

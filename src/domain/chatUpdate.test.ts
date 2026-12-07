@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildUpdateText, buildWhoOwesText, describeNeeds } from "./chatUpdate";
+import { buildRecapText, buildUpdateText, buildWhoOwesText, describeNeeds } from "./chatUpdate";
+
 import { computeCoverage } from "./coverage";
 import { FORMATS } from "./formats";
 import type { Attendee } from "./types";
@@ -33,6 +34,25 @@ describe("buildUpdateText", () => {
         "NEED: 1 MB. Reply here if you can play!",
       ].join("\n"),
     );
+  });
+
+  it("names who hasn't answered and says when to answer by (Q7)", () => {
+    const text = buildUpdateText({
+      when: "Thu 7:00 pm",
+      title: "League",
+      inNames: ["Maya"],
+      maybeNames: ["Ren"],
+      noAnswerNames: ["Sam", "Lena"],
+      answerBy: "Wed 12/9 · 6:00 pm",
+    });
+    expect(text.split("\n").slice(1)).toEqual([
+      "IN (1): Maya",
+      "MAYBE: Ren",
+      "No answer yet: Sam, Lena",
+      "Maybe or not sure? Let us know by Wed 12/9 · 6:00 pm.",
+    ]);
+    // Nobody to chase: no deadline line either.
+    expect(buildUpdateText({ when: "x", title: "y", inNames: ["Maya"], answerBy: "Wed" })).not.toContain("Let us know");
   });
 
   it("includes cost and RSVP link when given, and handles nobody in", () => {
@@ -81,5 +101,31 @@ describe("buildWhoOwesText", () => {
     expect(buildWhoOwesText({ title: "Fee", owes: [], paidCount: 4, shareCount: 4 })).toBe(
       "Fee\nAll paid (4/4). Thanks everyone!",
     );
+  });
+});
+
+describe("buildRecapText (M9)", () => {
+  it("thanks, costs, how to pay, photos and the next game", () => {
+    expect(
+      buildRecapText({
+        played: 10,
+        costLines: ["Court rental $120 → $12 each"],
+        payTo: "Maya · Venmo @maya",
+        payUrl: "https://venmo.com/maya?txn=pay",
+        album: { label: "Photos", url: "https://photos.example/a" },
+        next: { when: "Thu 12/10 · 7:00 pm · Week 5", rsvpUrl: "https://x/r/abc" },
+      }).split("\n"),
+    ).toEqual([
+      "Good game! 10 played.",
+      "Court rental $120 → $12 each",
+      "Pay Maya · Venmo @maya",
+      "Pay on Venmo: https://venmo.com/maya?txn=pay",
+      "Photos: https://photos.example/a",
+      "Next: Thu 12/10 · 7:00 pm · Week 5. RSVP: https://x/r/abc",
+    ]);
+  });
+
+  it("says nothing about paying when nothing costs anything", () => {
+    expect(buildRecapText({ played: 4, costLines: [], payTo: "Maya" })).toBe("Good game! 4 played.");
   });
 });

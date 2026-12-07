@@ -6,10 +6,12 @@ import { LINK_SCOPES, type AnyCommand, type CommandContext } from "./core";
 import { getEvent, updateEvent } from "./events";
 import { execute, type InputOf, type OutputOf } from "./execute";
 import { draftChatUpdate, listActivity } from "./feed";
+import { createPerson } from "./people";
 import { getPlayerView, setMyRsvp } from "./players";
 import { allCommands, getCommand, linkOnlyCommands } from "./registry";
 import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
 import { setRsvps } from "./rsvps";
+import { updateSeries } from "./series";
 import { LINK_SECRET, NOW, setup } from "./testing";
 import { undo } from "./undo";
 
@@ -38,7 +40,7 @@ const onLink = (kind: "event" | "series", id: string) =>
 const tokenFromUrl = (url: string | null) => url?.split("/r/")[1] ?? "";
 
 describe("issuing and turning off", () => {
-  it("makes, replaces and turns off an event link, and each can be undone", async () => {
+  it("makes, replaces and turns off an event link; none of it can be undone", async () => {
     // The demo pickup starts with a link; turn it off to start from none.
     await confirm(t.ctx(), revokeRsvpLink, { eventId: t.seeded.pickupId });
     const before = await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId });
@@ -61,11 +63,11 @@ describe("issuing and turning off", () => {
     await confirm(t.ctx(), revokeRsvpLink, { eventId: t.seeded.pickupId });
     expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).toBeNull();
 
-    // Undo the turn-off: the second link works again.
+    // Undo would bring back a link turned off because it leaked; making a new one is one tap.
     const [off] = (await t.ok(t.ctx(), listActivity, {})).entries;
     expect(off?.summary).toBe("Turned off the RSVP link for Saturday 4s");
-    await t.ok(t.ctx(), undo, { activityId: off?.id ?? "" });
-    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).not.toBeNull();
+    expect((await t.err(t.ctx(), undo, { activityId: off?.id ?? "" })).code).toBe("rejected");
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).toBeNull();
   });
 
   it("makes a series link, and warns when organizers record RSVPs there", async () => {
@@ -117,6 +119,28 @@ describe("what a shared link shows", () => {
     // No roster on a one-off pickup: the whole crew can pick their name.
     const crew = await t.db.select().from(s.people).where(eq(s.people.crewId, t.seeded.crewId));
     expect(v.people).toHaveLength(crew.filter((p) => !p.archivedAt).length);
+  });
+
+  it("lists people who answered lately first, then everyone else by name (Q9)", async () => {
+    const zed = await t.ok(t.ctx(), createPerson, { name: "Zed" });
+    const aaron = await t.ok(t.ctx(), createPerson, { name: "Aaron" });
+    const v = await t.ok(onLink("event", t.seeded.pickupId), getRsvpLinkView, {});
+    expect(v.people.slice(-2).map((p) => [p.name, p.recent])).toEqual([
+      ["Aaron", false],
+      ["Zed", false],
+    ]);
+    expect(v.people[0]?.recent).toBe(true);
+    // Answering moves someone up into the recent group.
+    await t.ok(onLink("event", t.seeded.pickupId), answerByLink, {
+      person: aaron.id,
+      eventId: t.seeded.pickupId,
+      status: "maybe",
+    });
+    const after = (await t.ok(t.ctx(), getRsvpLinkView, { eventId: t.seeded.pickupId })).people;
+    const at = after.findIndex((p) => p.id === aaron.id);
+    expect(after[at]?.recent).toBe(true);
+    expect(after.slice(0, at).every((p) => p.recent)).toBe(true);
+    expect(after.at(-1)).toMatchObject({ id: zed.id, recent: false });
   });
 
   it("a series link: its upcoming events, and the roster plus anyone who answered", async () => {
@@ -316,5 +340,95 @@ describe("in the chat update draft", () => {
     const seriesUrl = (await t.ok(t.ctx(), getRsvpLink, { seriesId: leagueId })).url;
     const league = await t.ok(t.ctx(), draftChatUpdate, { eventId: t.seeded.thursdayId });
     expect(league.text).toContain(`RSVP: ${seriesUrl}`);
+  });
+});
+
+describe("the crew link (ADR 0014)", () => {
+  const crewLink = () =>
+    t.ctx({ actor: { kind: "link", link: { kind: "crew", id: t.seeded.crewId } }, scopes: LINK_SCOPES });
+
+  it("is made, read and turned off like the others, with crew: true", async () => {
+    expect(await t.ok(t.ctx(), getRsvpLink, { crew: true })).toMatchObject({ kind: "crew", url: null });
+    const made = await confirm(t.ctx(), issueRsvpLink, { crew: true });
+    expect(made.preview.summary).toMatch(/^Make an RSVP link for Thursday Crew: every game in the next 30 days/);
+    const url = (await t.ok(t.ctx(), getRsvpLink, { crew: true })).url;
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(url))).toMatchObject({
+      kind: "crew",
+      id: t.seeded.crewId,
+    });
+    // A crew token can't pass as an event or series link.
+    expect(tokenFromUrl(url)).not.toBe(rsvpLinkToken(LINK_SECRET, "event", tokenFromUrl(url).split(".")[0] ?? ""));
+    await confirm(t.ctx(), revokeRsvpLink, { crew: true });
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(url))).toBeNull();
+    expect((await t.err(t.ctx(), getRsvpLink, { crew: true, eventId: t.seeded.pickupId })).code).toBe("invalid_input");
+  });
+
+  it("lists the crew's upcoming players-mode games, minus hidden events and series, to the whole crew", async () => {
+    const v = await t.ok(crewLink(), getRsvpLinkView, {});
+    expect(v.link).toMatchObject({ kind: "crew", title: "Thursday Crew" });
+    const titles = v.events.map((e) => e.title);
+    expect(titles).toContain("Saturday 4s");
+    expect(titles).toContain("Lincoln HS open gym");
+    // The league is organizer-mode: not on it.
+    expect(v.events.every((e) => e.rsvpMode === "players")).toBe(true);
+    const crew = await t.db.select().from(s.people).where(eq(s.people.crewId, t.seeded.crewId));
+    expect(v.people).toHaveLength(crew.filter((p) => !p.archivedAt).length);
+
+    await t.ok(t.ctx(), updateEvent, { eventId: t.seeded.pickupId, hideFromCrewLink: true });
+    await t.ok(t.ctx(), updateSeries, { seriesId: gymId, hideFromCrewLink: true });
+    const hidden = await t.ok(crewLink(), getRsvpLinkView, {});
+    expect(hidden.events.map((e) => e.title)).not.toContain("Saturday 4s");
+    expect(hidden.events.map((e) => e.title)).not.toContain("Lincoln HS open gym");
+    // Hidden events still work on their own links.
+    expect((await t.ok(onLink("event", t.seeded.pickupId), getRsvpLinkView, {})).events).toHaveLength(1);
+    await t.ok(onLink("event", t.seeded.pickupId), answerByLink, {
+      person: t.seeded.people.lena,
+      eventId: t.seeded.pickupId,
+      status: "in",
+    });
+    expect(
+      (
+        await t.err(crewLink(), answerByLink, {
+          person: t.seeded.people.lena,
+          eventId: t.seeded.pickupId,
+          status: "out",
+        })
+      ).code,
+    ).toBe("not_found");
+  });
+
+  it("answers its games; once a name is picked it shows that person's games, like their player link", async () => {
+    await t.ok(t.ctx(), updateSeries, { seriesId: leagueId, rsvpMode: "players" });
+    const before = await t.ok(crewLink(), getRsvpLinkView, {});
+    const league = before.events.filter((e) => e.series === "Coed 6s Winter");
+    expect(league.length).toBeGreaterThan(0);
+    // Marcus isn't on the league roster: picked, he sees the pickup and open gym but not league nights.
+    const asMarcus = await t.ok(crewLink(), getRsvpLinkView, { person: t.seeded.people.marcus });
+    expect(asMarcus.events.some((e) => e.series === "Coed 6s Winter")).toBe(false);
+    expect(asMarcus.events.some((e) => e.title === "Saturday 4s")).toBe(true);
+    const leagueGame = league.find((e) => e.canRsvp)?.id ?? "";
+    expect(
+      (await t.err(crewLink(), answerByLink, { person: t.seeded.people.marcus, eventId: leagueGame, status: "in" }))
+        .code,
+    ).toBe("not_found");
+    // Jordan is on the roster.
+    const r = await t.ok(crewLink(), answerByLink, {
+      person: t.seeded.people.jordan,
+      eventId: leagueGame,
+      status: "in",
+    });
+    expect(r.status).toBe("in");
+    // A crew link can't name another link's event or series.
+    expect((await t.err(crewLink(), getRsvpLinkView, { seriesId: leagueId })).code).toBe("forbidden");
+  });
+
+  it("is the fallback link in a chat update for an event on it", async () => {
+    await confirm(t.ctx(), issueRsvpLink, { crew: true });
+    const crewUrl = (await t.ok(t.ctx(), getRsvpLink, { crew: true })).url ?? "";
+    const gym = (await t.ok(crewLink(), getRsvpLinkView, {})).events.find((e) => e.title === "Lincoln HS open gym");
+    const d = await t.ok(t.ctx(), draftChatUpdate, { eventId: gym?.id ?? "" });
+    expect(d.rsvpUrl).toBe(crewUrl);
+    await t.ok(t.ctx(), updateSeries, { seriesId: gymId, hideFromCrewLink: true });
+    expect((await t.ok(t.ctx(), draftChatUpdate, { eventId: gym?.id ?? "" })).rsvpUrl).toBeNull();
   });
 });

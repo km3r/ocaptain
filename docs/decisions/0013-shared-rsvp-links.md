@@ -1,6 +1,6 @@
 # 0013: Shared RSVP links for an event or a series: pick your name, honor system
 
-- Status: accepted (2026-12-04)
+- Status: accepted (2026-12-04); extended by [ADR 0014](0014-crew-rsvp-link.md) (a crew link, hiding games from it, and one remembered name per crew instead of the per-link cookie below)
 - Decided by: the owner (pick your name; people not on the list can add themselves) and Claude (the rest)
 
 ## Context
@@ -16,7 +16,7 @@ A shared link doesn't say who is answering, so:
 
 ## Decision
 
-**One signed link per event and per series.** `events.rsvp_link_token` and `series.rsvp_link_token` hold a nonce; the URL is `/r/<nonce>.<HMAC>`, the same scheme as player links (`src/core/player-links.ts`) with its own signature purpose per kind (`event-rsvp`, `series-rsvp`). A link can't pass as another kind, as a player link, or as a calendar feed. Organizers copy it again at any time; replacing or turning it off is consequential and admin-only (`issue_rsvp_link`, `revoke_rsvp_link`), and undoable, like player links. A cancelled event's link still opens and says it's cancelled. An archived series' link stops working.
+**One signed link per event and per series.** `events.rsvp_link_token` and `series.rsvp_link_token` hold a nonce; the URL is `/r/<nonce>.<HMAC>`, the same scheme as player links (`src/core/player-links.ts`) with its own signature purpose per kind (`event-rsvp`, `series-rsvp`). A link can't pass as another kind, as a player link, or as a calendar feed. Organizers copy it again at any time; replacing or turning it off is consequential and admin-only (`issue_rsvp_link`, `revoke_rsvp_link`). Like player links, neither can be undone (2026-12-05): an undo would bring back a link turned off because it leaked, and making a new one is one tap. A cancelled event's link still opens and says it's cancelled. An archived series' link stops working.
 
 **Pick your name. An honor system, on purpose** (owner's choice). The page lists names: the roster plus anyone who answered, or the whole crew when there's no roster (pickup, open gym). Tapping one remembers it on that device in a cookie scoped to the link's path (`/r/<token>`), so it doesn't follow someone to another link. Anyone with the link can answer for anyone listed, and the page says so. The organizer sees every answer in Activity as "Shared RSVP link" and can undo it. Personal player links stay the private option.
 

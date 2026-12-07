@@ -5,16 +5,23 @@ import {
   changePasswordAction,
   createVenueAction,
   signOutAction,
+  revokePlayerInviteAction,
   updateCrewAction,
+  updatePlayedWithAction,
+  updatePushKindsAction,
   updateVenueAction,
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { TabHeader } from "@/app/_ui/TabHeader";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
+import { CrewColorField, EmojiField } from "@/app/_ui/LookFields";
+import { TimezoneField } from "@/app/_ui/TimezoneField";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
 import { btn, Card, Chevron, Empty, Field, inputClass, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
-import { getCrew, listActivity, listVenues } from "@/core/commands";
+import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
+import { getCrew, getRsvpLink, listActivity, listVenues } from "@/core/commands";
+import { PUSH_KIND_LABELS, PUSH_KINDS } from "@/core/push";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -36,10 +43,11 @@ export default function Settings() {
 async function SettingsContent() {
   const session = await requireCrew();
   const { ctx, user, crew } = session;
-  const [venues, activity, info] = await Promise.all([
+  const [venues, activity, info, crewLink] = await Promise.all([
     read(ctx, listVenues, {}),
-    read(ctx, listActivity, { limit: 40 }),
+    read(ctx, listActivity, { limit: 5 }),
     read(ctx, getCrew, {}),
+    read(ctx, getRsvpLink, { crew: true }),
   ]);
   return (
     <CrewScope session={session} tag={false}>
@@ -50,23 +58,35 @@ async function SettingsContent() {
             <Field label="Name">
               <input name="name" required defaultValue={info.name} className={inputClass} />
             </Field>
+            <EmojiField
+              name="emoji"
+              label="Crew emoji"
+              hint="One emoji. It shows next to the crew name, on links and in link previews. Empty = 🏐."
+              defaultValue={info.emoji}
+              placeholder="🏐"
+            />
+            <CrewColorField defaultValue={info.color} />
             <Field
               label="Who answers RSVPs by default"
               hint="Series and events can override this. Organizers can always set anyone's RSVP."
             >
               <select name="rsvpMode" defaultValue={info.rsvpMode} className={selectClass}>
                 <option value="organizer">Organizers record RSVPs</option>
-                <option value="players">Players answer on their links</option>
+                <option value="players">Players answer (own link or shared link)</option>
               </select>
             </Field>
+            <TimezoneField
+              defaultValue={info.timezone}
+              hint="Changing it keeps each event at the same moment, so local times shift. Check upcoming events after."
+            />
             <div className="flex gap-2 *:flex-1">
               <CancelButton />
               <SubmitButton className={btn.secondary}>Save crew settings</SubmitButton>
             </div>
           </ActionForm>
           <p className="text-ink-2">
-            Times in {info.timezone.replaceAll("_", " ")} · {info.currency} · {info.playerLinks} of {info.people} people
-            have a player link, {info.accounts} an account (manage on each{" "}
+            {info.currency} · {info.playerLinks} of {info.people} people have a player link, {info.accounts} an account
+            (manage on each{" "}
             <Link href="/people" className="underline underline-offset-4">
               person
             </Link>
@@ -78,6 +98,78 @@ async function SettingsContent() {
           <form action={signOutAction}>
             <button className={btn.secondary}>Sign out</button>
           </form>
+        </Card>
+
+        <RsvpLinkCard info={crewLink} />
+
+        <Card aria-labelledby="push" className="flex flex-col gap-3 text-sm">
+          <SectionTitle id="push" aside={`${info.push.people} turned on`}>
+            Notifications to players
+          </SectionTitle>
+          <p className="text-ink-2">
+            Players can turn on notifications on their own phone, from their player link or My games. Choose what your
+            crew sends; nothing else is ever sent.
+          </p>
+          {!info.push.configured && (
+            <p className="rounded-xl bg-warn-tint px-3 py-2 text-warn-ink">
+              Not set up on this server yet (VAPID keys, see DEPLOY.md), so players can’t turn them on.
+            </p>
+          )}
+          <ActionForm action={updatePushKindsAction}>
+            {PUSH_KINDS.map((k) => (
+              <label key={k} className="flex min-h-11 items-start gap-2">
+                <input
+                  type="checkbox"
+                  name="pushKinds"
+                  value={k}
+                  defaultChecked={info.push.kinds[k]}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+                />
+                {PUSH_KIND_LABELS[k]}
+              </label>
+            ))}
+            <SubmitButton className={btn.secondary}>Save notifications</SubmitButton>
+          </ActionForm>
+        </Card>
+
+        <Card aria-labelledby="played-with" className="flex flex-col gap-3 text-sm">
+          <SectionTitle id="played-with">People you’ve played with</SectionTitle>
+          <p className="text-ink-2">
+            Players with an account who played a game here can show up as suggestions for each other’s captains in their
+            other crews, if they let themselves be found. Turn this off for a private crew: its games stop counting at
+            once.
+          </p>
+          <ActionForm action={updatePlayedWithAction}>
+            <label className="flex min-h-11 items-start gap-2">
+              <input
+                type="checkbox"
+                name="playedWithSuggestions"
+                defaultChecked={info.playedWithSuggestions}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+              />
+              Let our games count for played-with suggestions
+            </label>
+            <SubmitButton className={btn.secondary}>Save</SubmitButton>
+          </ActionForm>
+          {info.playerInvites.length > 0 && (
+            <div className="flex flex-col border-t border-line pt-2">
+              <span className="font-semibold">Invites waiting</span>
+              <ul className="flex flex-col">
+                {info.playerInvites.map((i) => (
+                  <li key={i.inviteId} className="flex min-h-11 items-center justify-between gap-2">
+                    <span>
+                      {i.name}
+                      {i.event ? <span className="text-ink-2"> · {i.event.title}</span> : null}
+                    </span>
+                    <form action={revokePlayerInviteAction}>
+                      <input type="hidden" name="inviteId" value={i.inviteId} />
+                      <button className={btn.quiet}>Take back</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
 
         <Captains info={info} />
@@ -123,12 +215,19 @@ async function SettingsContent() {
         </Link>
 
         <Card aria-labelledby="activity" className="flex flex-col gap-2">
-          <SectionTitle id="activity" aside="People and agents">
-            Activity
+          <SectionTitle
+            id="activity"
+            aside={
+              <Link href="/activity" className="underline underline-offset-4">
+                See all
+              </Link>
+            }
+          >
+            Recent activity
           </SectionTitle>
           {activity.entries.length ? (
             <ul className="flex flex-col divide-y divide-line">
-              {activity.entries.map((a) => (
+              {activity.entries.slice(0, 5).map((a) => (
                 <li key={a.id} className="py-1.5">
                   <ActivityLine a={a} ago={timeAgo(a.at, activity.asOf)} />
                 </li>

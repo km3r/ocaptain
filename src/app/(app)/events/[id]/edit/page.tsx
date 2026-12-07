@@ -44,7 +44,7 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
           />
           <EventFields venues={venues} e={e} timeZone={crew.timezone} />
           <div className="flex gap-2 *:flex-1">
-            <CancelButton href={`/events/${e.id}`} />
+            <CancelButton href={`/events/${e.id}`}>Discard changes</CancelButton>
             <SubmitButton>Save changes</SubmitButton>
           </div>
         </ActionForm>

@@ -2,7 +2,7 @@
  * Confirm tokens for consequential commands (DESIGN §11.4).
  *
  * A dry run returns a token bound to: the command, its exact params, the
- * actor, and the target's version. The commit call must present it. Any
+ * actor, the crew, and the target's version. The commit call must present it. Any
  * drift (someone else edited, params changed, a different actor, too late)
  * fails, so the user approved exactly what happens.
  */
@@ -14,11 +14,13 @@ export interface ConfirmBinding {
   command: string;
   params: unknown;
   actorId: string;
+  /** The crew the preview ran in: a token from one crew never confirms in another. */
+  crewId: string;
   /** Version of the thing being changed (e.g. charge.updatedAt or a counter). */
   targetVersion: string | number;
 }
 
-type Payload = { c: string; p: string; a: string; v: string; exp: number };
+type Payload = { c: string; p: string; a: string; k: string; v: string; exp: number };
 
 export type ConfirmResult =
   { ok: true } | { ok: false; reason: "malformed" | "bad_signature" | "expired" | "mismatch" };
@@ -53,6 +55,7 @@ export function createConfirmToken(
     c: b.command,
     p: digest(b.params),
     a: b.actorId,
+    k: b.crewId,
     v: String(b.targetVersion),
     exp: now + ttlMs,
   };
@@ -81,6 +84,7 @@ export function verifyConfirmToken(secret: string, token: string, b: ConfirmBind
     payload.c === b.command &&
     payload.p === digest(b.params) &&
     payload.a === b.actorId &&
+    payload.k === b.crewId &&
     payload.v === String(b.targetVersion);
   return matches ? { ok: true } : { ok: false, reason: "mismatch" };
 }

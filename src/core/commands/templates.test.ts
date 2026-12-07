@@ -49,6 +49,16 @@ describe("lineup templates", () => {
     expect(again.name).toBe("League 5-1 (2)");
   });
 
+  it("won't undo a save once the template was saved over again", async () => {
+    const first = await execute(t.ctx(), saveLineupTemplate, { lineupId: planA, name: "Base" });
+    if (!first.ok || first.status !== "done") throw new Error("save failed");
+    const plans = await t.db.query.lineups.findMany({ where: eq(s.lineups.eventId, t.seeded.thursdayId) });
+    const other = plans.find((p) => p.id !== planA && p.system !== "standard")?.id ?? "";
+    await t.ok(t.ctx(), saveLineupTemplate, { lineupId: other, name: "Base" });
+    expect((await t.err(t.ctx(), undo, { activityId: first.activityId ?? "" })).code).toBe("conflict");
+    expect((await t.ok(t.ctx(), getSeries, { seriesId: leagueId })).lineupTemplates).toHaveLength(1);
+  });
+
   it("replaces a template saved under the same name, and undoes either way", async () => {
     const first = await execute(t.ctx(), saveLineupTemplate, { lineupId: planA, name: "Base" });
     if (!first.ok || first.status !== "done") throw new Error("save failed");

@@ -21,6 +21,18 @@ describe("zonedToUtc", () => {
     expect(zonedToUtc("2026-03-08", "02:30", CHI).toISOString()).toBe("2026-03-08T08:30:00.000Z");
   });
 
+  it("shifts spring-forward gaps forward east of UTC too", () => {
+    // 2026-03-29 02:30 doesn't exist in Berlin; 03:30 CEST = 01:30Z.
+    expect(zonedToUtc("2026-03-29", "02:30", "Europe/Berlin").toISOString()).toBe("2026-03-29T01:30:00.000Z");
+  });
+
+  it("resolves fall-back times that happen twice to the first one, on either side of UTC", () => {
+    // 01:30 on 2026-11-01 happens in CDT (06:30Z) and again in CST (07:30Z).
+    expect(zonedToUtc("2026-11-01", "01:30", CHI).toISOString()).toBe("2026-11-01T06:30:00.000Z");
+    // 02:30 on 2026-10-25 happens in CEST (00:30Z) and again in CET (01:30Z).
+    expect(zonedToUtc("2026-10-25", "02:30", "Europe/Berlin").toISOString()).toBe("2026-10-25T00:30:00.000Z");
+  });
+
   it("round-trips through localDate", () => {
     expect(localDate(zonedToUtc("2026-12-03", "23:30", CHI), CHI)).toBe("2026-12-03");
   });
@@ -28,6 +40,15 @@ describe("zonedToUtc", () => {
   it("rejects malformed input", () => {
     expect(() => zonedToUtc("12/3/2026", "19:00", CHI)).toThrow();
     expect(() => zonedToUtc("2026-12-03", "7pm", CHI)).toThrow();
+  });
+
+  it("rejects dates and times that don't exist instead of rolling them over", () => {
+    expect(() => zonedToUtc("2026-02-29", "19:00", CHI)).toThrow();
+    expect(() => zonedToUtc("2026-02-30", "19:00", CHI)).toThrow();
+    expect(() => zonedToUtc("2026-13-01", "19:00", CHI)).toThrow();
+    expect(() => zonedToUtc("2026-12-03", "24:00", CHI)).toThrow();
+    expect(() => zonedToUtc("2026-12-03", "19:60", CHI)).toThrow();
+    expect(zonedToUtc("2028-02-29", "19:00", CHI).toISOString()).toBe("2028-03-01T01:00:00.000Z");
   });
 });
 

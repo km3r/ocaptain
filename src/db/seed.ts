@@ -11,6 +11,7 @@ import type { Db } from "./client";
 import * as s from "./schema";
 import { newLinkNonce } from "@/core/player-links";
 import { row } from "./util";
+import { eq } from "drizzle-orm";
 
 type Venue = typeof s.venues.$inferSelect;
 
@@ -75,7 +76,7 @@ export async function seedDemo(db: Db, now = new Date()) {
   const crew = row(
     await db
       .insert(s.crews)
-      .values({ name: "Thursday Crew", timezone: TZ, currency: "USD", rsvpMode: "organizer" })
+      .values({ name: "Thursday Crew", timezone: TZ, currency: "USD", rsvpMode: "organizer", emoji: "🦈" })
       .returning(),
   );
 
@@ -261,6 +262,7 @@ export async function seedDemo(db: Db, now = new Date()) {
         crewId: crew.id,
         kind: "pickup",
         title: "Saturday 4s",
+        coverEmoji: "☀️",
         format: "4s",
         venueId: dome.id,
         startsAt: at(sat, "10:00"),
@@ -307,6 +309,7 @@ export async function seedDemo(db: Db, now = new Date()) {
         crewId: crew.id,
         kind: "tournament",
         name: "Snowball Classic",
+        coverEmoji: "❄️",
         format: "4s",
         defaultVenueId: harbor.id,
         chatUrl: "https://groupme.com/join_group/example2",
@@ -469,4 +472,106 @@ export async function seedDemoOrganizer(db: Db, crewId: string): Promise<string>
   });
   await db.insert(s.crewMembers).values({ crewId, userId, role: "owner" });
   return userId;
+}
+
+/** A player account for the community demo (ADR 0017): a sub Maya has played with. Local test values only. */
+export const DEMO_SUB_LOGIN = { name: "Noa Brooks", email: "noa@ocaptain.test", password: "set-it-up-high-7" } as const;
+
+async function demoAccount(db: Db, login: { name: string; email: string; password?: string }): Promise<string> {
+  const userId = crypto.randomUUID();
+  await db.insert(s.user).values({ id: userId, name: login.name, email: login.email, emailVerified: true });
+  if (login.password) {
+    const { hashPassword } = await import("better-auth/crypto");
+    await db.insert(s.account).values({
+      id: crypto.randomUUID(),
+      accountId: userId,
+      providerId: "credential",
+      userId,
+      password: await hashPassword(login.password),
+    });
+  }
+  return userId;
+}
+
+/**
+ * Community demo (ADR 0017): another crew, Tuesday coed, run by Dee, where Maya plays alongside Noa, a sub
+ * with a profile. So Maya sees Noa under "People you've played with" and "Subs you've played with" on the
+ * short league game (1 MB), and Noa (who can sign in) has a game that overlaps it, to show the clash note at /me.
+ */
+export async function seedDemoCommunity(
+  db: Db,
+  mayaUserId: string,
+  thursday: { id: string },
+  now = new Date(),
+): Promise<{ crewId: string; subUserId: string }> {
+  const dee = await demoAccount(db, { name: "Dee", email: "dee@ocaptain.test" });
+  const noa = await demoAccount(db, DEMO_SUB_LOGIN);
+  await db.insert(s.profiles).values({
+    userId: noa,
+    displayName: DEMO_SUB_LOGIN.name,
+    emoji: "🌊",
+    positions: ["MB", "OPP"],
+    openToSub: true,
+    subNote: "Weeknights, not Sundays",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const tue = row(
+    await db
+      .insert(s.crews)
+      .values({ name: "Tuesday coed", timezone: TZ, currency: "USD", rsvpMode: "players", emoji: "🌮", color: "sky" })
+      .returning(),
+  );
+  await db.insert(s.crewMembers).values({ crewId: tue.id, userId: dee, role: "owner" });
+  const people = await db
+    .insert(s.people)
+    .values([
+      { crewId: tue.id, name: "Dee", positions: ["MB"] as Position[], userId: dee },
+      { crewId: tue.id, name: "Maya", positions: ["S"] as Position[], userId: mayaUserId },
+      { crewId: tue.id, name: DEMO_SUB_LOGIN.name, positions: ["MB", "OPP"] as Position[], userId: noa },
+      { crewId: tue.id, name: "Kai", positions: ["L"] as Position[] },
+    ])
+    .returning();
+  const everyone = people.map((p) => p.id);
+  const noaPerson = row(people, 2).id;
+  const today = localDate(now, TZ);
+  const past = [7, 14, 21].map((n) => zonedToUtc(toIsoDate(parseIsoDate(today) - n * 86_400_000), "19:00", TZ));
+  const [league] = await db.select().from(s.events).where(eq(s.events.id, thursday.id));
+  const games = await db
+    .insert(s.events)
+    .values([
+      ...past.map((startsAt) => ({
+        crewId: tue.id,
+        kind: "pickup" as const,
+        title: "Tuesday coed",
+        format: "6s_rec" as const,
+        startsAt,
+      })),
+      // Half an hour before the Thursday Crew league game: a clash for Noa once they're in both.
+      ...(league
+        ? [
+            {
+              crewId: tue.id,
+              kind: "pickup" as const,
+              title: "Make-up game",
+              format: "6s_rec" as const,
+              startsAt: new Date(league.startsAt.getTime() - 30 * 60_000),
+            },
+          ]
+        : []),
+    ])
+    .returning();
+  await db
+    .insert(s.rsvps)
+    .values([
+      ...games
+        .filter((g) => g.startsAt < now)
+        .flatMap((g) =>
+          everyone.map((personId) => ({ eventId: g.id, personId, status: "in" as const, setBy: "organizer" as const })),
+        ),
+      ...games
+        .filter((g) => g.startsAt >= now)
+        .map((g) => ({ eventId: g.id, personId: noaPerson, status: "in" as const, setBy: "player" as const })),
+    ]);
+  return { crewId: tue.id, subUserId: noa };
 }

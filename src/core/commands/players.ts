@@ -14,7 +14,9 @@
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { formatCents } from "@/domain/money";
+import { describeNeeds } from "@/domain/chatUpdate";
+import { crewLook, resolveCover, type CrewLook } from "@/domain/look";
+import { formatCents, paymentLink } from "@/domain/money";
 import {
   describeSelfRsvpBlock,
   resolveRsvpMode,
@@ -26,6 +28,7 @@ import {
 import { formatWhen } from "@/domain/time";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
+import { dropPushSubscriptions } from "../push";
 import { calendarFeedUrl, linkVersion, newLinkNonce, playerLinkSecret, playerLinkUrl } from "../player-links";
 import {
   CommandError,
@@ -40,7 +43,7 @@ import { chargeViews } from "./money";
 import { resolvePerson, type PersonRow } from "./resolve";
 import { setRsvps } from "./rsvps";
 import { eventId, optText, personRef } from "./schemas";
-import { loadEventBundles, type EventBundle } from "./views";
+import { coverageOf, loadEventBundles, type EventBundle } from "./views";
 
 // ── Links ────────────────────────────────────────────────────────────────
 
@@ -91,14 +94,30 @@ interface LinkPlan {
   name: string;
   /** issue: an existing link is replaced (the old URL stops working). */
   replaces: boolean;
+  /** Also disconnect the account that signed in as them (claimed the link). */
+  unlinkAccount: boolean;
 }
 
-const linkUndo = z.object({ personId: z.string(), before: z.string().nullable(), after: z.string().nullable() });
-
-async function setLinkNonce(ctx: RunContext, p: PersonRow, from: string | null, to: string | null) {
+/**
+ * Replacing or turning off a link cuts everything that came from it (ADR 0008): the calendar feed
+ * the link holder could see or make, and, if the organizer asks, the account that claimed it.
+ * No undo: making a link again is one tap, and an undo would bring back a link turned off because
+ * it leaked.
+ */
+async function setLinkNonce(
+  ctx: RunContext,
+  p: PersonRow,
+  from: string | null,
+  to: string | null,
+  cut: { unlinkAccount: boolean },
+) {
   const r = await ctx.db
     .update(s.people)
-    .set({ playerToken: to })
+    .set({
+      playerToken: to,
+      ...(from !== null ? { calendarToken: null } : {}),
+      ...(cut.unlinkAccount ? { userId: null } : {}),
+    })
     .where(
       and(
         eq(s.people.id, p.id),
@@ -108,79 +127,95 @@ async function setLinkNonce(ctx: RunContext, p: PersonRow, from: string | null, 
     )
     .returning({ id: s.people.id });
   if (!r.length) throw new CommandError("conflict", `${p.name}'s link changed just now. Reload and try again.`);
+  // Notifications that came through the old link stop with it, like its calendar feed (ADR 0016).
+  if (from !== null) await dropPushSubscriptions(ctx.db, p.id, "link");
+  if (cut.unlinkAccount) await dropPushSubscriptions(ctx.db, p.id, "account");
 }
 
-async function undoLink(ctx: RunContext, data: unknown) {
-  const { personId, before, after } = linkUndo.parse(data);
-  const p = await resolvePerson(ctx.db, ctx.crewId, personId);
-  if (p.playerToken !== after)
-    throw new CommandError("conflict", `${p.name}'s link changed again since. Change it directly instead.`);
-  await setLinkNonce(ctx, p, after, before);
-  return {
-    summary: before ? `Restored ${p.name}'s previous player link` : `Removed ${p.name}'s player link`,
-  };
+/** What else stops (or doesn't) when an existing link goes, in words for the preview. */
+function cutWords(p: PersonRow, unlinkAccount: boolean): string {
+  const parts: string[] = [];
+  if (p.calendarToken) parts.push(" Their calendar subscription from it stops too; they can make a new one.");
+  if (p.userId)
+    parts.push(
+      unlinkAccount
+        ? ` The account that signed in as ${p.name} is unlinked too.`
+        : ` The account that signed in as ${p.name} keeps access (at /me). Unlink it too if that isn't really them.`,
+    );
+  return parts.join("");
 }
+
+const linkInput = z.object({
+  person: personRef,
+  unlinkAccount: z
+    .boolean()
+    .default(false)
+    .describe("Also disconnect the account that signed in as this person (claimed the link). Ask the user first."),
+});
 
 export const issuePlayerLink = defineConsequential({
   name: "issue_player_link",
   title: "Create or replace a player link",
   description:
-    "Give a person a private player link, or replace theirs (the old URL stops working at once, e.g. if it was shared by mistake). Preview first, then confirm. Afterwards get the URL with get_player_link. Needs the admin scope.",
+    "Give a person a private player link, or replace theirs (the old URL and the calendar feed made from it stop working at once, e.g. if it was shared by mistake). If someone signed in as the person with the old link, the preview says so: pass unlinkAccount to cut that too. Preview first, then confirm. Afterwards get the URL with get_player_link. Can't be undone; replace or turn off the link instead. Needs the admin scope.",
   scope: "admin",
   destructive: false,
-  input: z.object({ person: personRef }),
+  input: linkInput,
   async plan(ctx, input) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
     if (p.archivedAt) throw new CommandError("rejected", `${p.name} is archived. Restore them first.`);
     const replaces = p.playerToken !== null;
+    const unlinkAccount = replaces && input.unlinkAccount && p.userId !== null;
     return {
-      targetVersion: linkVersion(p.playerToken),
-      changes: { personId: p.id, name: p.name, replaces } satisfies LinkPlan,
+      targetVersion: `${linkVersion(p.playerToken)}:${p.userId ?? ""}`,
+      changes: { personId: p.id, name: p.name, replaces, unlinkAccount } satisfies LinkPlan,
       summary: replaces
-        ? `Replace ${p.name}'s player link. The old link stops working.`
+        ? `Replace ${p.name}'s player link. The old link stops working.${cutWords(p, unlinkAccount)}`
         : `Create a player link for ${p.name}.`,
     };
   },
   async apply(ctx, input, plan) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
-    const nonce = newLinkNonce();
-    await setLinkNonce(ctx, p, p.playerToken, nonce);
+    await setLinkNonce(ctx, p, p.playerToken, newLinkNonce(), plan.changes);
     return {
-      result: { personId: p.id, name: p.name, hasPlayerLink: true, replaced: plan.changes.replaces },
+      result: {
+        personId: p.id,
+        name: p.name,
+        hasPlayerLink: true,
+        replaced: plan.changes.replaces,
+        accountUnlinked: plan.changes.unlinkAccount,
+      },
       summary: plan.changes.replaces ? `Replaced ${p.name}'s player link` : `Created a player link for ${p.name}`,
-      undo: { personId: p.id, before: p.playerToken, after: nonce },
     };
   },
-  undo: undoLink,
 });
 
 export const revokePlayerLink = defineConsequential({
   name: "revoke_player_link",
   title: "Turn off a player link",
   description:
-    "Turn off a person's player link: the URL stops working at once. Their RSVPs and money stay. Preview first, then confirm. Needs the admin scope.",
+    "Turn off a person's player link: the URL and the calendar feed made from it stop working at once. Their RSVPs and money stay. If someone signed in as the person with the link, the preview says so: pass unlinkAccount to cut that too. Preview first, then confirm. Can't be undone; issue a new link instead. Needs the admin scope.",
   scope: "admin",
   destructive: true,
-  input: z.object({ person: personRef }),
+  input: linkInput,
   async plan(ctx, input) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
     if (!p.playerToken) throw new CommandError("rejected", `${p.name} has no player link.`);
+    const unlinkAccount = input.unlinkAccount && p.userId !== null;
     return {
-      targetVersion: linkVersion(p.playerToken),
-      changes: { personId: p.id, name: p.name, replaces: false } satisfies LinkPlan,
-      summary: `Turn off ${p.name}'s player link. It stops working at once; RSVPs and money stay.`,
+      targetVersion: `${linkVersion(p.playerToken)}:${p.userId ?? ""}`,
+      changes: { personId: p.id, name: p.name, replaces: false, unlinkAccount } satisfies LinkPlan,
+      summary: `Turn off ${p.name}'s player link. It stops working at once; RSVPs and money stay.${cutWords(p, unlinkAccount)}`,
     };
   },
-  async apply(ctx, input) {
+  async apply(ctx, input, plan) {
     const p = await resolvePerson(ctx.db, ctx.crewId, input.person);
-    await setLinkNonce(ctx, p, p.playerToken, null);
+    await setLinkNonce(ctx, p, p.playerToken, null, plan.changes);
     return {
-      result: { personId: p.id, name: p.name, hasPlayerLink: false },
+      result: { personId: p.id, name: p.name, hasPlayerLink: false, accountUnlinked: plan.changes.unlinkAccount },
       summary: `Turned off ${p.name}'s player link`,
-      undo: { personId: p.id, before: p.playerToken, after: null },
     };
   },
-  undo: undoLink,
 });
 
 // ── What a player sees ───────────────────────────────────────────────────
@@ -188,6 +223,8 @@ export const revokePlayerLink = defineConsequential({
 export interface PlayerEvent {
   id: string;
   title: string;
+  /** Cover emoji: the event's, its series', or the crew's (ADR 0015). */
+  cover: string;
   kind: s.SeriesKind;
   series: string | null;
   /** Crew-local, e.g. "Sat 12/5 · 10:00 am". */
@@ -211,6 +248,12 @@ export interface PlayerEvent {
   myNote: string | null;
   counts: { in: number; maybe: number; waitlist: number };
   capacity: number | null;
+  /** Open spots under the capacity (0 = full, so "in" joins the waitlist); null without a capacity. */
+  spotsLeft: number | null;
+  /** What the court still needs from who's in, e.g. ["1 S", "1 MB"] (counts only). Empty when covered, over, or nobody's in yet. */
+  needs: string[];
+  /** `me`'s place on the waitlist (1 = next in), or null. */
+  waitlistPlace: number | null;
   /** Names only, never contact details or notes. */
   whoIsIn: string[];
   /** Crew-local close time for self-RSVP, if set. */
@@ -232,16 +275,24 @@ export interface PlayerMoneyLine {
   collector: { name: string; paymentHandle: string | null } | null;
   /** "Pay Maya", or when an estimate becomes final. */
   note: string;
+  /** Owed lines with a Venmo collector who shows their handle: Venmo's pay screen, amount filled in (Q8). */
+  payUrl: string | null;
+  /** The player said "I sent it" (claim_paid, M7); still owed until the organizer marks it paid. */
+  claimedAt: string | null;
   chat: { url: string; label: string } | null;
 }
 
 export interface PlayerView {
   crewName: string;
+  /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
+  look: CrewLook;
   /** `hasAccount`: someone signed in as this person (ADR 0011). */
   person: { id: string; name: string; greeting: string; hasAccount: boolean };
   days: number;
   events: PlayerEvent[];
   money: { owedCents: number; owed: string; lines: PlayerMoneyLine[] };
+  /** Push notification kinds the crew allows (ADR 0016); the player turns them on per device. */
+  pushKinds: s.PushKind[];
   /**
    * The person's read-only calendar subscribe link, null until they make one.
    * Only when the player is asking (a link or their account), never to organizers or agents.
@@ -352,6 +403,8 @@ async function playerView(
           amount: share.amount,
           collector,
           note: collector ? `Pay ${collector.name}` : "Pay the organizer",
+          payUrl: paymentLink(collector?.paymentHandle, share.amountCents, title, ctx.crew.currency),
+          claimedAt: share.claimedAt,
           chat: v.chat,
         },
       ];
@@ -369,6 +422,8 @@ async function playerView(
         amount: `Est. ${money(each)}`,
         collector,
         note: closes ? `Final when RSVPs close ${closes}` : "Final once the organizer locks it in",
+        payUrl: null,
+        claimedAt: null,
         chat: v.chat,
       },
     ];
@@ -379,6 +434,7 @@ async function playerView(
 
   return {
     crewName: ctx.crew.name,
+    look: crewLook(ctx.crew),
     person: {
       id: me.id,
       name: me.name,
@@ -386,6 +442,7 @@ async function playerView(
       hasAccount: me.userId !== null,
     },
     days: "days" in q ? q.days : 0,
+    pushKinds: s.PUSH_KINDS.filter((k) => !ctx.crew.pushOff.includes(k)),
     events,
     money: { owedCents, owed: money(owedCents), lines },
     ...(ctx.actor.kind === "player"
@@ -397,7 +454,8 @@ async function playerView(
 /**
  * One event as a player sees it. `me` is who's answering: null on a shared
  * RSVP link before anyone picks a name. `ownShares: false` leaves out what
- * `me` personally owes (a shared link isn't private to them, ADR 0013).
+ * `me` personally owes and their RSVP notes (a shared link isn't private to
+ * them, and whoever picked the name is often someone else, ADR 0013).
  */
 export function playerEvent(
   ctx: RunContext,
@@ -433,6 +491,7 @@ export function playerEvent(
   return {
     id: ev.id,
     title: ev.title,
+    cover: resolveCover(ev.coverEmoji, b.series?.coverEmoji, ctx.crew.emoji),
     kind: ev.kind,
     series: b.series?.name ?? null,
     when: formatWhen(ev.startsAt, ctx.crew.timezone),
@@ -448,9 +507,22 @@ export function playerEvent(
     canRsvp: block === null,
     blocked: block ? describeSelfRsvpBlock(block) : null,
     myStatus: mine?.status ?? (rosterRole === "regular" ? "invited" : null),
-    myNote: mine?.note ?? null,
+    myNote: ownShares ? (mine?.note ?? null) : null,
     counts: { in: count("in"), maybe: count("maybe"), waitlist: count("waitlist") },
     capacity: ev.capacity,
+    spotsLeft: ev.capacity === null ? null : Math.max(0, ev.capacity - count("in")),
+    needs: (() => {
+      const cov = ev.status === "scheduled" && ev.startsAt.getTime() > ctx.now.getTime() ? coverageOf(b) : null;
+      // With nobody in yet, "need everyone" says nothing.
+      return cov && cov.inCount > 0 ? describeNeeds(cov) : [];
+    })(),
+    waitlistPlace:
+      mine?.status === "waitlist"
+        ? b.rsvps
+            .filter((r) => r.status === "waitlist")
+            .sort((a, z) => a.updatedAt.getTime() - z.updatedAt.getTime())
+            .findIndex((r) => r.personId === mine.personId) + 1
+        : null,
     whoIsIn: b.rsvps
       .filter((r) => r.status === "in")
       .map((r) => r.person.name)

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { consentAction } from "@/app/agent-actions";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { btn } from "@/app/_ui/ui";
+import { listMemberships } from "@/core/account";
 import { DEFAULT_AGENT_SCOPES, SCOPES } from "@/core/commands";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
@@ -33,12 +34,13 @@ function hostOf(uri: string | undefined) {
 }
 
 async function ConsentForm({ searchParams }: Pick<PageProps<"/connect">, "searchParams">) {
-  const [, sp] = await Promise.all([requireUser(), searchParams]);
+  const [user, sp] = await Promise.all([requireUser(), searchParams]);
   const session = await auth.api.getSession({ headers: await headers() });
   const clientId = one(sp.client_id) ?? "";
   const [client] = await db().select().from(s.oauthClient).where(eq(s.oauthClient.clientId, clientId));
   const crewId = session?.session.agentCrewId ?? "";
-  const crew = crewId ? await db().query.crews.findFirst({ where: eq(s.crews.id, crewId) }) : undefined;
+  // The membership's label (ADR 0012), so two crews with one name can be told apart.
+  const crew = crewId ? (await listMemberships(db(), user.id)).find((m) => m.crewId === crewId) : undefined;
   const requested = (one(sp.scope) ?? "").split(" ").filter(Boolean);
   const offered = SCOPES.filter((sc) => requested.includes(sc));
   const name = client?.name?.trim() || "An agent";
@@ -58,12 +60,14 @@ async function ConsentForm({ searchParams }: Pick<PageProps<"/connect">, "search
     <>
       <h1 className="font-display text-[34px] leading-tight font-bold">Connect {name}?</h1>
       <p className="text-ink-2">
-        {name} will act for you in <strong className="text-ink">{crew.name}</strong>. Everything it changes shows in
-        Settings → Activity with Undo, and you can disconnect it any time in Settings → Agents.
+        {name} will act for you in <strong className="text-ink">{crew.label}</strong>. Everything it changes shows in
+        Activity with Undo, and you can disconnect it any time in Settings → Agents.
         {returnsTo && <span className="mt-1 block text-[13px] text-muted">Returns to {returnsTo}</span>}
       </p>
       <ActionForm action={consentAction}>
         <input type="hidden" name="oauth_query" value={toQuery(sp)} />
+        {/* The crew this screen names; the grant goes to the one the session holds, so they must match. */}
+        <input type="hidden" name="crewId" value={crew.crewId} />
         <input type="hidden" name="requested" value={requested.join(" ")} />
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1.5 text-sm font-semibold text-ink-2">It can</legend>

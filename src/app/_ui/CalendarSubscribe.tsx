@@ -40,7 +40,9 @@ export function CalendarSubscribe({
         Your calendar
       </h2>
       <p className="text-sm text-ink-2">
-        Subscribe once and your games stay up to date. This link only shows your games; it can’t answer for you.
+        Subscribe once and your games stay up to date. Your calendar will remind you 1 hour before, if your calendar app
+        keeps alerts from subscribed calendars (most do; Google Calendar may not). This link only shows your games; it
+        can’t answer for you.
       </p>
       <a href={url.replace(/^https?:/, "webcal:")} className={btn.primary}>
         Open in my calendar app

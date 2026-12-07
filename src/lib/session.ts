@@ -134,6 +134,11 @@ export async function requirePlayer(personId: string): Promise<AccountPlayer> {
   return {
     user,
     player,
-    ctx: { db: db(), crewId: player.crewId, actor: { kind: "player", personId }, scopes: PLAYER_SCOPES },
+    ctx: {
+      db: db(),
+      crewId: player.crewId,
+      actor: { kind: "player", personId, viaUserId: user.id },
+      scopes: PLAYER_SCOPES,
+    },
   };
 }

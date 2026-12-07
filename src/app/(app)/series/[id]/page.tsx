@@ -1,7 +1,8 @@
+import { EmojiField } from "@/app/_ui/LookFields";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
+import { archiveSeriesAction, deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { EventCard } from "@/app/_ui/EventCard";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
@@ -53,13 +54,14 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
     (x.rsvpMode ?? crew.rsvpMode) === "players" ? "players answer for themselves" : "organizers record RSVPs",
   ].filter(Boolean);
   const typewriter = supportsSystem(getFormat(x.format as FormatId), "typewriter");
+  const stillScheduled = x.upcoming.filter((e) => e.status === "scheduled").length;
 
   return (
     <CrewScope session={session}>
       <PageHeader
         title={x.name}
         back={{ href: "/events", label: "Events" }}
-        eyebrow={kindLabel(x.kind)}
+        eyebrow={x.archived ? `${kindLabel(x.kind)} · Archived` : kindLabel(x.kind)}
         actions={
           <span className="flex gap-2">
             <Link href={`/series/${x.id}/money`} className={btn.secondary}>
@@ -72,6 +74,14 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
         }
       />
       <div className="flex flex-col gap-4 px-4">
+        {x.archived && (
+          <p role="status" className="rounded-2xl border border-line-strong bg-ground px-4 py-3 text-sm text-ink-2">
+            <span className="font-semibold text-ink">Archived.</span> It’s hidden from the series list and its RSVP link
+            is off.
+            {stillScheduled > 0 &&
+              ` ${stillScheduled} upcoming ${stillScheduled === 1 ? "event is" : "events are"} still scheduled; cancel any that won’t happen.`}
+          </p>
+        )}
         <p className="px-1 text-sm text-ink-2">
           {rules.join(" · ")}
           {x.chat && (
@@ -175,6 +185,13 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
             <Field label="Name">
               <input name="name" required defaultValue={x.name} className={inputClass} />
             </Field>
+            <EmojiField
+              name="coverEmoji"
+              label="Cover"
+              hint="Every event in the series shows it, unless one sets its own. Empty = the crew emoji."
+              defaultValue={x.coverEmoji}
+              placeholder="🏐"
+            />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Chat link">
                 <input
@@ -194,11 +211,30 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
                 />
               </Field>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Photo album link" hint="Shared photos (Google Photos, iCloud), for recaps.">
+                <input
+                  name="albumUrl"
+                  type="url"
+                  defaultValue={x.album?.url ?? ""}
+                  placeholder="https://"
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Album name">
+                <input
+                  name="albumLabel"
+                  defaultValue={x.album?.label ?? ""}
+                  placeholder="Photos"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
             <Field label="Who answers RSVPs" hint="Events can override this.">
               <select name="rsvpMode" defaultValue={x.rsvpMode ?? ""} className={selectClass}>
                 <option value="">Crew default ({crew.rsvpMode === "players" ? "players" : "organizers"})</option>
                 <option value="organizer">Organizers record RSVPs</option>
-                <option value="players">Players answer on their links</option>
+                <option value="players">Players answer (own link or shared link)</option>
               </select>
             </Field>
             {typewriter && (
@@ -213,6 +249,21 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
                 Allow a single middle (typewriter) in lineups
               </label>
             )}
+            <label className="flex min-h-11 items-start gap-2 py-2 text-sm">
+              <input type="hidden" name="hideFromCrewLinkShown" value="1" />
+              <input
+                type="checkbox"
+                name="hideFromCrewLink"
+                defaultChecked={x.hideFromCrewLink}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+              />
+              <span>
+                Keep off the crew link
+                <span className="block text-muted">
+                  Its games won’t show on the crew’s RSVP link. Its own link and player links still work.
+                </span>
+              </span>
+            </label>
             <div className="flex gap-2 *:flex-1">
               <CancelButton />
               <SubmitButton className={btn.secondary}>Save series settings</SubmitButton>
@@ -228,6 +279,20 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
             <Empty>No upcoming events.</Empty>
           )}
         </div>
+
+        <ActionForm action={archiveSeriesAction} className="px-1">
+          <input type="hidden" name="seriesId" value={x.id} />
+          <input type="hidden" name="version" value={x.version} />
+          <input type="hidden" name="archived" value={x.archived ? "false" : "true"} />
+          <SubmitButton className={x.archived ? btn.secondary : btn.warn}>
+            {x.archived ? "Restore series" : "Archive series"}
+          </SubmitButton>
+          <p className="text-xs text-muted">
+            {x.archived
+              ? "Restoring brings it back to the series list and turns its RSVP link back on."
+              : "Archiving hides it from the series list and turns off its RSVP link. Events, RSVPs, lineups and money stay; upcoming events aren’t cancelled."}
+          </p>
+        </ActionForm>
       </div>
     </CrewScope>
   );

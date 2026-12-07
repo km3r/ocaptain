@@ -16,4 +16,8 @@ export const SCOPE_LABELS: Record<Scope, { label: string; detail: string }> = {
   },
   money: { label: "Money", detail: "Charges and who's paid (from M3). Finalising and marking paid ask first." },
   admin: { label: "Admin", detail: "Phone numbers, payment handles, notes and player links." },
+  community: {
+    label: "People you've played with",
+    detail: "Suggest people you've played with and from your other crews, and invite them. Reads beyond this crew.",
+  },
 };

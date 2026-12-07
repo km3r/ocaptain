@@ -123,7 +123,7 @@ describe("co-captain invites", () => {
     expect(entry?.result).toBeNull();
     expect(JSON.stringify(entry)).not.toContain(token);
     expect((await t.ok(t.ctx(), getCrew, {})).openInvites).toEqual([
-      { id: result.inviteId, invitedBy: "Maya", expiresAt: "2026-12-09T18:00:00.000Z" },
+      { id: result.inviteId, invitedBy: "Maya", invitedById: MAYA_USER, expiresAt: "2026-12-09T18:00:00.000Z" },
     ]);
   });
 
@@ -213,6 +213,48 @@ describe("remove_co_captain", () => {
     const crew = await t.ok(t.ctx(), getCrew, {});
     expect(crew.organizers.map((o) => o.name)).toEqual(["Maya", "Kim"]);
     expect(await resolveAgentToken(t.db, token)).toBeNull();
+  });
+
+  it("turns off the invites they made unless the owner keeps them, and drops their agent connections", async () => {
+    const made = await confirm(robin, inviteCoCaptain, {});
+    const robinInvite = tokenOf(made.result.url);
+    await t.db.insert(s.oauthClient).values({ id: "c1", clientId: "client-1", redirectUris: "[]" });
+    await t.db.insert(s.oauthConsent).values({
+      id: "consent-1",
+      clientId: "client-1",
+      userId: ROBIN_USER,
+      referenceId: t.seeded.crewId,
+      scopes: "read",
+    });
+
+    const { preview, result } = await confirm(t.ctx(), removeCoCaptain, { organizer: "Robin" });
+    expect(preview.summary).toMatch(/The 1 unused invite link they made will stop working too/);
+    expect(result).toMatchObject({ invitesCancelled: 1, invitesKept: 0 });
+    // Robin can't come back with an invite made before being removed.
+    await expect(acceptInvite(t.db, ROBIN_USER, robinInvite, NOW)).rejects.toThrow(/turned off/);
+    expect(await t.db.query.oauthConsent.findFirst({ where: eq(s.oauthConsent.userId, ROBIN_USER) })).toBeUndefined();
+  });
+
+  it("can keep their invites working when asked to, and says so in the preview", async () => {
+    const made = await confirm(robin, inviteCoCaptain, {});
+    const { preview, result } = await confirm(t.ctx(), removeCoCaptain, { organizer: "Robin", cancelInvites: false });
+    expect(preview.summary).toMatch(/will keep working: whoever opens one can join as a co-captain/);
+    expect(result).toMatchObject({ invitesCancelled: 0, invitesKept: 1 });
+    await t.db.insert(s.user).values({ id: "u-kim", name: "Kim", email: "kim@example.test" });
+    expect(await acceptInvite(t.db, "u-kim", tokenOf(made.result.url), NOW)).toMatchObject({ joined: true });
+  });
+
+  it("refuses a confirm when they made an invite after the preview", async () => {
+    const preview = await execute(t.ctx(), removeCoCaptain, { organizer: "Robin" });
+    if (!preview.ok || preview.status !== "preview") throw new Error("expected a preview");
+    await confirm(robin, inviteCoCaptain, {});
+    const done = await execute(
+      t.ctx(),
+      removeCoCaptain,
+      { organizer: "Robin" },
+      { confirmToken: preview.confirmToken },
+    );
+    expect(done).toMatchObject({ ok: false, error: { code: "confirm_invalid" } });
   });
 
   it("lets a co-captain leave", async () => {

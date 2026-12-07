@@ -20,7 +20,7 @@ The open questions:
 - The link is derived, so organizers and agents (`get_player_link`, admin scope) can get it again at any time without rotating it.
 - A database copy alone can't produce a working link. Changing `PLAYER_LINK_SECRET` turns off every link at once.
 - A bad signature is rejected (constant-time compare) before any database read. Archived people's links stop working until they're restored.
-- Rotate is `issue_player_link` on someone who already has a link: a new nonce. Revoke is `revoke_player_link`: a null nonce. Both are consequential and admin-only, and both can be undone (the undo data holds nonces, which aren't links without the secret). Write results and activity rows never contain the URL. Previews and confirm tokens use a hash of the nonce as the version.
+- Rotate is `issue_player_link` on someone who already has a link: a new nonce. Revoke is `revoke_player_link`: a null nonce. Both are consequential and admin-only. Neither can be undone (2026-12-05 security review): an undo would bring back a link turned off because it leaked, and making a new link is one tap. Replacing or turning off a link also clears the calendar feed made from it, and the preview says whether an account claimed the link; the organizer can unlink it in the same confirm (`unlinkAccount`). Claims aren't cut silently, because the claim is usually the real player. Write results and activity rows never contain the URL. Previews and confirm tokens use a hash of the nonce as the version.
 
 **A player is an actor, not a session** (`src/lib/player.ts`). The page and its server action resolve the token on every request and build a `CommandContext` with `actor: {kind: "player", personId}` and scopes `read` + `rsvp` (`PLAYER_SCOPES`). `execute()` refuses a player on any command not marked `forPlayers`, whatever the scopes. So the restriction lives in the command layer, not in the page.
 
@@ -37,7 +37,7 @@ The open questions:
 
 ## Consequences
 
-- A leaked link lets someone see one person's games and answer for them until an organizer replaces it. That's the accepted trade-off for "no login", as DESIGN §4 says. Replace is one tap and takes effect at once.
+- A leaked link lets someone see one person's games and answer for them until an organizer replaces it. That's the accepted trade-off for "no login", as DESIGN §4 says. Replace takes effect at once, for the link and the calendar feed made from it. An account that claimed the leaked link keeps `/me` unless the organizer ticks "Also unlink the account".
 - Links in URLs end up in browser history and chat apps. That's by design. Rotation is the remedy.
 - There's no rate limiting on `/p/*` yet. With a 128-bit nonce and a signature check, guessing isn't practical, but abuse could still cost queries (TECH_DEBT, M5).
 - A new env var, `PLAYER_LINK_SECRET`, is required wherever player links are used.

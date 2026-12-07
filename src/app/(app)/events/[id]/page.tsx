@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { addRsvpsAction, newLineupAction } from "@/app/actions";
+import { addRsvpsAction, newLineupAction, repeatEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { CopyText } from "@/app/_ui/CopyText";
+import { CopyText, UpdateText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
+import { STATUS_LABEL } from "@/app/_ui/status";
+import { PlayedWithList } from "@/app/_ui/Suggestions";
 import {
   btn,
   Card,
@@ -24,14 +26,18 @@ import {
 } from "@/app/_ui/ui";
 import {
   draftChatUpdate,
+  draftRecap,
   getEvent,
   getRsvpLink,
   listPeople,
+  suggestPeople,
+  type CommandContext,
   type CoverageView,
   type EventDetail,
 } from "@/core/commands";
 import { FORMATS, POSITION_LABELS } from "@/domain/formats";
-import { formatWhen } from "@/domain/time";
+import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
+import { formatWhen, localDate } from "@/domain/time";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
 
@@ -49,12 +55,19 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
   const { id } = await params;
   const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
-  const [e, update, people, rsvpLink] = await Promise.all([
+  const [e, update, quietUpdate, people, rsvpLink] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, draftChatUpdate, { eventId: id }),
+    read(ctx, draftChatUpdate, { eventId: id, nudge: false }),
     read(ctx, listPeople, {}),
     read(ctx, getRsvpLink, { eventId: id }),
   ]);
+  const now = new Date();
+  // After the game: the recap for the chat (M9).
+  const recap =
+    e.status === "scheduled" && Date.parse(e.startsAt) < now.getTime()
+      ? await read(ctx, draftRecap, { eventId: id })
+      : null;
   const endTime = e.endsAt ? formatWhen(new Date(e.endsAt), crew.timezone).split(" · ")[1] : null;
   const listed = new Set(e.rsvps.map((r) => r.personId));
   const addable = people.filter((p) => !listed.has(p.id));
@@ -84,7 +97,10 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
         <div className="flex flex-col gap-1 px-1 text-[15px]">
           {e.status === "cancelled" && (
             <p role="status" className="mb-1 rounded-xl bg-warn-tint px-3 py-2 font-semibold text-warn-ink">
-              Cancelled. Undo it from Settings → Activity.
+              Cancelled.{" "}
+              <Link href="/activity" className="underline underline-offset-4">
+                Undo it in Activity
+              </Link>
             </p>
           )}
           <span className="font-semibold">
@@ -104,6 +120,11 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
         </div>
 
         {e.coverage && <CoverageCard coverage={e.coverage} format={FORMATS[e.format].label} />}
+        {e.coverage?.short && e.status === "scheduled" && Date.parse(e.startsAt) > now.getTime() && (
+          <Suspense fallback={null}>
+            <SubsYouPlayedWith ctx={ctx} eventId={e.id} timeZone={crew.timezone} />
+          </Suspense>
+        )}
 
         <Card aria-labelledby="rsvps" className="flex flex-col gap-1 px-2 py-3">
           <div className="px-2">
@@ -123,7 +144,10 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                     {r.name.slice(0, 2).toUpperCase()}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <Link href={`/people/${r.personId}`} className="truncate font-semibold hover:text-accent">
+                    <Link
+                      href={`/people/${r.personId}`}
+                      className="-my-2.5 inline-flex min-h-11 items-center truncate font-semibold hover:text-accent"
+                    >
                       {r.name}
                     </Link>
                     <span className="truncate text-[13px] text-muted">
@@ -133,62 +157,58 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                     </span>
                   </span>
                   {e.status === "scheduled" ? (
-                    <RsvpChoice eventId={e.id} personId={r.personId} name={r.name} status={r.status} />
+                    <RsvpChoice eventId={e.id} personId={r.personId} name={r.name} status={r.status} note={r.note} />
                   ) : (
-                    <span className="text-sm text-ink-2">{r.status}</span>
+                    <span className="text-sm text-ink-2">{STATUS_LABEL[r.status]}</span>
                   )}
                 </li>
               ))}
             </ul>
           ) : (
             <div className="px-2">
-              <Empty>No one yet. Add people below.</Empty>
+              <Empty>No one yet. Add people below, or share the RSVP link.</Empty>
             </div>
           )}
-        </Card>
-
-        {e.status === "scheduled" && (
-          <Card aria-labelledby="add" className="flex flex-col gap-3">
-            <SectionTitle id="add">Add people</SectionTitle>
-            <ActionForm action={addRsvpsAction} resetOnOk>
-              <input type="hidden" name="eventId" value={e.id} />
-              {addable.length > 0 && (
-                <Field label="Pick someone">
-                  <select name="personId" defaultValue="" className={selectClass}>
-                    <option value="">Choose…</option>
-                    {addable.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                        {p.positions.length ? ` (${p.positions.join("/")})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              )}
-              <Field label="Or paste names" hint="Comma or line separated, e.g. from the group chat.">
-                <textarea name="names" rows={2} placeholder="Ren, Chloe" className={`${inputClass} py-2`} />
-              </Field>
-              <div className="flex items-end gap-2">
-                <Field label="As">
-                  <select name="status" defaultValue="in" className={selectClass}>
-                    <option value="in">In</option>
-                    <option value="maybe">Maybe</option>
-                    <option value="out">Out</option>
-                    <option value="invited">Invited</option>
-                  </select>
-                </Field>
-                <SubmitButton>Add</SubmitButton>
+          {e.status === "scheduled" && (
+            <details className="group mx-2 mt-1 border-t border-line pt-1" open={e.rsvps.length === 0}>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-accent [&::-webkit-details-marker]:hidden">
+                <span aria-hidden="true">+</span> Add people
+              </summary>
+              <div className="pt-2 pb-1">
+                <ActionForm action={addRsvpsAction} resetOnOk>
+                  <input type="hidden" name="eventId" value={e.id} />
+                  {addable.length > 0 && (
+                    <Field label="Pick someone">
+                      <select name="personId" defaultValue="" className={selectClass}>
+                        <option value="">Choose…</option>
+                        {addable.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                            {p.positions.length ? ` (${p.positions.join("/")})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  )}
+                  <Field label="Or paste names" hint="Comma or line separated, e.g. from the group chat.">
+                    <textarea name="names" rows={2} placeholder="Ren, Chloe" className={`${inputClass} py-2`} />
+                  </Field>
+                  <div className="flex items-end gap-2">
+                    <Field label="As">
+                      <select name="status" defaultValue="in" className={selectClass}>
+                        <option value="in">In</option>
+                        <option value="maybe">Maybe</option>
+                        <option value="out">Out</option>
+                        <option value="invited">Invited</option>
+                      </select>
+                    </Field>
+                    <SubmitButton>Add</SubmitButton>
+                  </div>
+                </ActionForm>
               </div>
-            </ActionForm>
-          </Card>
-        )}
-
-        <Card aria-labelledby="update" className="flex flex-col gap-3">
-          <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
-          <CopyText text={update.text} chat={update.chat} />
+            </details>
+          )}
         </Card>
-
-        {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
 
         {e.coverage && (
           <Card aria-labelledby="lineups" className="flex flex-col gap-2">
@@ -268,6 +288,42 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
             {e.charges.length ? "Open money" : "Add a cost"}
           </Link>
         </Card>
+
+        {recap && (
+          <Card aria-labelledby="recap" className="flex flex-col gap-3">
+            <SectionTitle id="recap">Recap for {e.chat?.label ?? "the chat"}</SectionTitle>
+            {recap.unfinalized.length > 0 && (
+              <p className="rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn-ink">
+                {recap.unfinalized.map((c) => c.label).join(", ")} {recap.unfinalized.length === 1 ? "is" : "are"} still
+                a draft, so the amounts are estimates.{" "}
+                <Link href={`/events/${e.id}/money`} className="font-semibold underline underline-offset-4">
+                  Finalize first
+                </Link>
+              </p>
+            )}
+            <CopyText
+              text={recap.text}
+              chat={recap.chat}
+              label="Recap text"
+              copyLabel="Copy recap"
+              shareUrl={recap.payUrl}
+            />
+          </Card>
+        )}
+
+        <Card aria-labelledby="update" className="flex flex-col gap-3">
+          <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
+          <UpdateText
+            withNames={update.text}
+            withoutNames={quietUpdate.text}
+            chat={update.chat}
+            shareUrl={update.rsvpUrl}
+          />
+        </Card>
+
+        {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
+
+        {!e.series && <RunItBack e={e} hasLink={!!rsvpLink.url} now={now} timeZone={crew.timezone} />}
       </div>
     </CrewScope>
   );
@@ -283,6 +339,35 @@ function RsvpSummary({ e }: { e: EventDetail }) {
   return <p className="px-2 pb-1 text-sm text-ink-2">{parts.join(" · ")}</p>;
 }
 
+/**
+ * A short game: people happy to sub, from games the organizer played in their other crews, who'd fill what's
+ * missing (ADR 0017). "Ask to sub" is an invite for this game; they answer at their My games.
+ */
+async function SubsYouPlayedWith({
+  ctx,
+  eventId,
+  timeZone,
+}: {
+  ctx: CommandContext;
+  eventId: string;
+  timeZone: string;
+}) {
+  const s = await read(ctx, suggestPeople, { eventId });
+  if (!s.playedWith.length) return null;
+  const short = s.event?.short.length ? s.event.short.join(", ") : "players";
+  return (
+    <Card aria-labelledby="subs" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-0.5">
+        <SectionTitle id="subs">Subs you’ve played with</SectionTitle>
+        <p className="text-xs text-muted">
+          Only you see this. Happy to sub, and could play {short}. They answer at their My games.
+        </p>
+      </div>
+      <PlayedWithList people={s.playedWith} timeZone={timeZone} eventId={eventId} inviteLabel="Ask to sub" />
+    </Card>
+  );
+}
+
 function CoverageCard({ coverage, format }: { coverage: CoverageView; format: string }) {
   return (
     <Card aria-labelledby="cov" className="flex flex-col gap-3">
@@ -293,7 +378,7 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
       {coverage.positions.length > 0 ? (
         <ul className="flex flex-col gap-1.5">
           {coverage.positions.map((p) => (
-            <li key={p.position} className="flex min-h-9 items-center gap-3 text-sm">
+            <li key={p.position} className="flex min-h-9 flex-wrap items-center gap-x-3 text-sm">
               <span className="w-28 flex-none font-semibold">{POSITION_LABELS[p.position]}</span>
               <span aria-hidden="true" className="flex flex-1 gap-1">
                 {Array.from({ length: Math.max(p.need, p.have) }, (_, i) => (
@@ -311,6 +396,11 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
                   {p.short ? " short" : ""}
                 </Chip>
               )}
+              {p.short && p.flex.length > 0 && (
+                <span className="basis-full pl-31 text-[13px] text-ink-2">
+                  {p.flex.join(", ")} can play {p.position}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -324,6 +414,61 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
           Need {coverage.needs.join(", ")}. Counts each player&apos;s first-choice position.
         </p>
       )}
+    </Card>
+  );
+}
+
+/**
+ * "Run it back" (ideation review M4): the same one-off game a week later, with the same people asked.
+ * Open by default once the game is over.
+ */
+function RunItBack({ e, hasLink, now, timeZone }: { e: EventDetail; hasLink: boolean; now: Date; timeZone: string }) {
+  const nextWeek = toIsoDate(parseIsoDate(e.localDate) + 7 * 86_400_000);
+  const today = localDate(now, timeZone);
+  const over = Date.parse(e.endsAt ?? e.startsAt) < now.getTime();
+  return (
+    <Card id="run-it-back" aria-labelledby="run-it-back-title" className="py-1">
+      <details open={over}>
+        <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2">
+          <h2 id="run-it-back-title" className="font-display text-lg font-bold">
+            Run it back
+          </h2>
+          <span className="text-sm text-ink-2">Same game, same people</span>
+        </summary>
+        <ActionForm action={repeatEventAction} className="pb-4">
+          <input type="hidden" name="eventId" value={e.id} />
+          <p className="text-sm text-ink-2">
+            A copy with the same time, place, format, capacity and chat link. Costs come along as drafts.
+          </p>
+          <Field label="Date">
+            <input
+              name="date"
+              type="date"
+              required
+              min={today}
+              defaultValue={nextWeek < today ? today : nextWeek}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Ask again">
+            <select name="invite" defaultValue="in" className={selectClass}>
+              <option value="in">Who was in ({e.counts.in})</option>
+              <option value="answered">Everyone who answered</option>
+              <option value="none">Nobody yet</option>
+            </select>
+          </Field>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="rsvpLink"
+              defaultChecked={hasLink || e.rsvpMode === "players"}
+              className="h-5 w-5 accent-accent"
+            />
+            Make an RSVP link for the chat
+          </label>
+          <SubmitButton>Run it back</SubmitButton>
+        </ActionForm>
+      </details>
     </Card>
   );
 }

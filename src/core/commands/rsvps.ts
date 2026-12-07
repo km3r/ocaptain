@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
+import { queueMovedUp } from "../push";
 import { CommandError, defineWrite } from "./core";
 import { eventDetailById } from "./events";
 import { bumpEventVersion, loadEvent, resolvePeople } from "./resolve";
@@ -92,6 +93,9 @@ export const setRsvps = defineWrite({
       }
       if (cur?.status !== want.status)
         changes.push({ personId: p.id, name: p.name, from: cur?.status ?? null, to: want.status });
+      // An organizer (or their agent) moved someone up: tell them, if they turned notifications on (ADR 0016).
+      if (cur?.status === "waitlist" && want.status === "in" && (actor.kind === "user" || actor.kind === "agent"))
+        await queueMovedUp(ctx.db, ctx.crew, ev, p.id, ctx.now);
       undo.push({
         personId: p.id,
         before: cur ? { status: cur.status, note: cur.note, setBy: cur.setBy } : null,

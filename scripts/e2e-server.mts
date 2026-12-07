@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { createDb } from "../src/db/client";
 import { migrateDb } from "../src/db/migrate";
-import { seedDemo, seedDemoOrganizer } from "../src/db/seed";
+import { seedDemo, seedDemoCommunity, seedDemoOrganizer } from "../src/db/seed";
 import { e2ePort } from "../e2e/port";
 
 const PORT = e2ePort(process.cwd());
@@ -59,7 +59,8 @@ if (existsSync(DB_FILE)) rmSync(DB_FILE);
 const db = createDb(`file:${DB_FILE}`);
 await migrateDb(db);
 const seeded = await seedDemo(db);
-await seedDemoOrganizer(db, seeded.crewId);
+const mayaId = await seedDemoOrganizer(db, seeded.crewId);
+await seedDemoCommunity(db, mayaId, { id: seeded.thursdayId });
 console.log(`[e2e] Seeded a fresh demo crew into ${DB_FILE}`);
 
 const next = (args: string[]) => ({ cmd: process.execPath, args: ["node_modules/next/dist/bin/next", ...args] });

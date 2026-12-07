@@ -1,69 +1,97 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
+import { CrewLine, EmojiTile } from "@/app/_ui/look";
+import { EventCard, hasEnded } from "@/app/_ui/EventCard";
+import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
 import { TabHeader } from "@/app/_ui/TabHeader";
-import { EventCard } from "@/app/_ui/EventCard";
 import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getAttention, listEvents, type EventSummary } from "@/core/commands";
+import { draftChatUpdate, getAttention, getCrew, listEvents, type AttentionView } from "@/core/commands";
 import { localDate } from "@/domain/time";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
-const KINDS: EventSummary["kind"][] = ["league", "tournament", "pickup", "open_gym"];
-
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <>
-      <TabHeader
-        title="This week"
-        switcher
-        actions={
-          <Link href="/events/new" className={cx(btn.primary, "flex-none")}>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              aria-hidden="true"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            New
-          </Link>
-        }
-      />
-      <Suspense fallback={<Skeleton heading={false} />}>
-        <HomeContent searchParams={searchParams} />
-      </Suspense>
-    </>
+    <Suspense fallback={<Skeleton />}>
+      <HomeContent searchParams={searchParams} />
+    </Suspense>
   );
 }
 
 async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const session = await requireCrew();
-  const { ctx, crew } = session;
-  const kindParam = (await searchParams).kind;
+  const { ctx, crew, memberships } = session;
+  const sp = await searchParams;
+  const kindParam = sp.kind;
+  const joined = sp.joined === "1";
   const kind = KINDS.find((k) => k === kindParam);
-  const today = localDate(new Date(), crew.timezone);
-  const [attention, events] = await Promise.all([
+  const date = new Date();
+  const now = date.getTime();
+  const today = localDate(date, crew.timezone);
+  const [attention, events, info, lately] = await Promise.all([
     read(ctx, getAttention, {}),
     read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
+    read(ctx, getCrew, {}),
+    read(ctx, listEvents, { from: toIsoDate(parseIsoDate(today) - 86_400_000), to: today }),
   ]);
+  // The day after a one-off game: offer to run it back (ideation review M4).
+  const runBack = lately.filter(
+    (e) =>
+      !e.series &&
+      e.status === "scheduled" &&
+      hasEnded(e, now) &&
+      now - Date.parse(e.endsAt ?? e.startsAt) < 36 * 3600_000,
+  );
   const shown = kind ? events.filter((e) => e.kind === kind) : events;
+  // A ready-made update per upcoming event, for one-tap Share on its card.
+  const updates = new Map(
+    await Promise.all(
+      shown
+        .filter((e) => e.status === "scheduled" && !hasEnded(e, now))
+        .map(async (e) => [e.id, await read(ctx, draftChatUpdate, { eventId: e.id })] as const),
+    ),
+  );
+  // A new crew: guide the setup instead of showing filters and an empty activity log.
+  const settingUp = info.people < 4 || (events.length === 0 && attention.items.length === 0);
+  const urgent = attention.items.filter((a) => a.severity === "high").length;
 
   return (
     <CrewScope session={session} tag={false}>
+      <TabHeader
+        title="This week"
+        band
+        actions={<NewMenu />}
+        crew={
+          memberships.length > 1 ? (
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <EmojiTile emoji={crew.look.emoji} size="sm" />
+              {/* Keyed by crew: Next keeps this page mounted across navigations and the select would
+                  keep the last choice, naming a crew other than the one shown (defaultValue only seeds it). */}
+              <CrewSwitcher key={crew.crewId} current={crew.crewId} crews={memberships} />
+            </span>
+          ) : (
+            <CrewLine look={crew.look} name={crew.name} className="text-sm" />
+          )
+        }
+      />
+
       <div className="flex flex-col gap-3 px-4">
+        {joined && (
+          <p role="status" className="rounded-xl bg-accent-tint px-3 py-2 text-sm font-semibold text-accent-ink">
+            You’re now a co-captain of {crew.name}.
+          </p>
+        )}
         {attention.items.length > 0 && (
-          // Starts closed so the week's events lead; the count in the summary says whether to open it.
+          // Starts closed so the week's events lead, unless something is urgent.
           <Card aria-labelledby="attn" className="py-1">
-            <details className="group">
+            <details className="group" open={urgent > 0}>
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
                 <h2 id="attn" className="text-[13px] font-bold tracking-wide text-warn-ink uppercase">
                   Needs attention · {attention.items.length}
+                  {urgent > 0 && <span className="text-warn-ink normal-case"> ({urgent} urgent)</span>}
                 </h2>
                 <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
                   <Chevron />
@@ -73,7 +101,7 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
                 {attention.items.map((a) => (
                   <Link
                     key={`${a.kind}:${a.eventId ?? a.seriesId}:${a.chargeId ?? ""}`}
-                    href={a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`}
+                    href={attentionHref(a)}
                     className="flex min-h-11 items-start gap-2.5 text-sm leading-snug hover:text-accent"
                   >
                     <span
@@ -101,13 +129,31 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           </Card>
         )}
 
-        <Link
-          href="/settings#activity"
-          className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 text-sm font-semibold text-accent-ink"
-        >
-          Recent changes and undo
-          <Chevron />
-        </Link>
+        {runBack.map((e) => (
+          <Link
+            key={e.id}
+            href={`/events/${e.id}#run-it-back`}
+            className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+          >
+            <span>
+              <strong className="font-semibold">{e.title}</strong> was {e.localDate === today ? "today" : "yesterday"}.{" "}
+              <span className="font-semibold text-accent">Run it back?</span>
+            </span>
+            <Chevron />
+          </Link>
+        ))}
+
+        {settingUp ? (
+          <SetUp people={info.people} organizers={info.organizers.length} />
+        ) : (
+          <Link
+            href="/activity"
+            className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 text-sm font-semibold text-accent-ink"
+          >
+            Recent changes and undo
+            <Chevron />
+          </Link>
+        )}
       </div>
 
       <div className="flex flex-col gap-2.5 px-5 pt-6 pb-2.5">
@@ -120,31 +166,17 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
         >
           Upcoming
         </SectionTitle>
-        <nav aria-label="Filter by kind" className="pill-row -mr-5 flex gap-1.5 overflow-x-auto pr-5">
-          {[undefined, ...KINDS].map((k) => {
-            const on = k === kind;
-            return (
-              <Link
-                key={k ?? "all"}
-                href={k ? `/?kind=${k}` : "/"}
-                aria-current={on ? "true" : undefined}
-                className={cx(
-                  "inline-flex h-11 flex-none items-center rounded-full border px-3.5 text-[13px] font-semibold",
-                  on ? "border-ink bg-ink text-white" : "border-line-strong bg-surface",
-                )}
-              >
-                {k ? kindLabel(k) : "All"}
-              </Link>
-            );
-          })}
-        </nav>
+        {!settingUp && <KindFilter kind={kind} hrefFor={(k) => (k ? `/?kind=${k}` : "/")} />}
       </div>
       <div className="flex flex-col gap-3 px-4">
         {shown.length ? (
-          shown.map((e) => <EventCard key={e.id} e={e} />)
+          shown.map((e) => {
+            const u = updates.get(e.id);
+            return <EventCard key={e.id} e={e} now={now} share={u ? { text: u.text, url: u.rsvpUrl } : null} />;
+          })
         ) : (
           <Empty>
-            Nothing in the next 10 days.{" "}
+            {kind ? `No ${kindLabel(kind).toLowerCase()} events in the next 10 days.` : "Nothing in the next 10 days."}{" "}
             <Link href="/events/new" className="font-semibold text-accent underline">
               Add an event
             </Link>
@@ -152,5 +184,107 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
         )}
       </div>
     </CrewScope>
+  );
+}
+
+/** Where to act on each item: lineups, the charge's money page, or the event. */
+function attentionHref(a: AttentionView): string {
+  const base = a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`;
+  if (a.kind === "no_lineup" && a.eventId) return `${base}/lineups`;
+  if (a.kind === "unpaid" || a.kind === "charge_not_finalized" || a.kind === "payment_claimed") return `${base}/money`;
+  if (a.kind === "game_soon" || a.kind === "maybes_pending") return `${base}#update`;
+  if (a.kind === "recap_ready") return `${base}#recap`;
+  return base;
+}
+
+/** "+ New": an event or a series. */
+function NewMenu() {
+  return (
+    <details className="relative flex-none">
+      <summary className={cx(btn.primary, "list-none [&::-webkit-details-marker]:hidden")}>
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          aria-hidden="true"
+        >
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        New
+      </summary>
+      <div className="absolute right-0 z-20 mt-1 flex w-48 flex-col rounded-xl border border-line bg-surface p-1 shadow-lg">
+        <Link
+          href="/events/new"
+          className="flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold hover:bg-ground"
+        >
+          Event
+        </Link>
+        <Link
+          href="/series/new"
+          className="flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold hover:bg-ground"
+        >
+          Series (league, weekly)
+        </Link>
+      </div>
+    </details>
+  );
+}
+
+/** First run: what to set up, in order. Disappears once there are people and events. */
+function SetUp({ people, organizers }: { people: number; organizers: number }) {
+  const steps = [
+    {
+      href: "/people",
+      label: "Add your players",
+      hint: "Names and positions; paste a list from the chat.",
+      done: people >= 4,
+    },
+    {
+      href: "/series/new",
+      label: "Set up a league or weekly game",
+      hint: "Makes every week's event at once.",
+      done: false,
+    },
+    { href: "/events/new", label: "Or add a one-off event", hint: "Tournament, pickup, open gym.", done: false },
+    {
+      href: "/settings#captains",
+      label: "Invite a co-captain",
+      hint: "Optional: someone to share the work.",
+      done: organizers > 1,
+    },
+  ];
+  return (
+    <Card aria-labelledby="setup" className="flex flex-col gap-1">
+      <SectionTitle id="setup">Get set up</SectionTitle>
+      <ol className="flex flex-col">
+        {steps.map((s) => (
+          <li key={s.href}>
+            <Link
+              href={s.href}
+              className="-mx-2 flex min-h-14 items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-ground"
+            >
+              <span
+                aria-hidden="true"
+                className={cx(
+                  "flex h-6 w-6 flex-none items-center justify-center rounded-full border text-xs font-bold",
+                  s.done ? "border-accent bg-accent text-white" : "border-line-strong",
+                )}
+              >
+                {s.done ? "✓" : ""}
+              </span>
+              <span className="flex-1 text-sm">
+                <span className="font-semibold">{s.label}</span>
+                {s.done && <span className="sr-only"> (done)</span>}
+                <span className="block text-muted">{s.hint}</span>
+              </span>
+              <Chevron />
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </Card>
   );
 }

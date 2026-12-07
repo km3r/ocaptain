@@ -2,18 +2,19 @@
 import { and, asc, desc, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { computeAttention, type AttentionItem } from "@/domain/attention";
-import { buildUpdateText } from "@/domain/chatUpdate";
+import { buildRecapText, buildUpdateText } from "@/domain/chatUpdate";
+import { paymentLink } from "@/domain/money";
 import { computeCoverage } from "@/domain/coverage";
 import { getFormat } from "@/domain/formats";
 import { formatWhen } from "@/domain/time";
 import * as s from "@/db/schema";
 import { playerLinkSecret, rsvpLinkUrl } from "../player-links";
-import { CommandError, defineRead, type RunContext } from "./core";
-import { eventDetailById } from "./events";
+import { CommandError, defineRead, notFound, type RunContext } from "./core";
 import { getCommand } from "./registry";
+import { CREW_LINK_DAYS, onCrewList } from "./rsvp-links";
 import { eventId } from "./schemas";
 import { chargeViews } from "./money";
-import { loadEventBundles, snapshot } from "./views";
+import { eventDetail, loadEventBundles, snapshot, type EventBundle } from "./views";
 
 const DAY = 86_400_000;
 /** Past events stay relevant for unpaid shares and unfinalised charges this long. */
@@ -28,24 +29,32 @@ export const getAttention = defineRead({
   name: "get_attention",
   title: "What needs attention",
   description:
-    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), unfinalised charges. Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
+    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), unfinalised charges, players who say they paid (payment_claimed), and reminders to draft (game_soon, maybes_pending, waitlist_spot, recap_ready: draft them with draft_chat_update or draft_recap and send them with your own connector after the user approves; ocaptain sends nothing). Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
   scope: "read",
   input: z.object({ horizonDays: z.number().int().min(1).max(60).default(10) }),
   async run(ctx, input): Promise<{ generatedAt: string; items: AttentionView[] }> {
     const bundles = await loadEventBundles(ctx.db, ctx.crewId, {
       from: new Date(ctx.now.getTime() - LOOKBACK_DAYS * DAY),
       to: new Date(ctx.now.getTime() + input.horizonDays * DAY),
+      // Their finalised charges can still be unpaid; computeAttention skips the rest.
+      includeCancelled: true,
     });
     const names = new Map<string, string>();
     for (const b of bundles)
       for (const sh of b.charges.flatMap((c) => c.shares)) names.set(sh.personId, b.nameOf(sh.personId));
     const seasonFees = await seriesChargeSnapshots(ctx);
     for (const sh of seasonFees.flatMap((c) => c.shares)) if (sh.name) names.set(sh.personId, sh.name);
-    const items = computeAttention(ctx.now, bundles.map(snapshot), {
-      horizonDays: input.horizonDays,
-      names: (id) => names.get(id) ?? "someone",
-      seriesCharges: seasonFees,
-    });
+    for (const b of bundles) for (const r of b.rsvps) names.set(r.personId, r.person.name);
+    const items = computeAttention(
+      ctx.now,
+      bundles.map((b) => ({ ...snapshot(b), remindable: remindable(ctx, b) })),
+      {
+        horizonDays: input.horizonDays,
+        names: (id) => names.get(id) ?? "someone",
+        seriesCharges: seasonFees,
+        currency: ctx.crew.currency,
+      },
+    );
     const when = new Map(bundles.map((b) => [b.ev.id, b.ev.startsAt]));
     const since = new Map(seasonFees.map((c) => [c.id, c.finalizedAt]));
     return {
@@ -67,6 +76,13 @@ export const getAttention = defineRead({
     };
   },
 });
+
+/** Somewhere to send a reminder: a chat link, or a shared RSVP link the event is on (its own, its series', the crew's). */
+function remindable(ctx: RunContext, b: EventBundle): boolean {
+  if (b.ev.chatUrl ?? b.series?.chatUrl) return true;
+  if (b.ev.rsvpLinkToken || (b.series?.rsvpLinkToken && !b.series.archivedAt)) return true;
+  return ctx.crew.rsvpLinkToken !== null && onCrewList(ctx, b);
+}
 
 /** Finalized season charges (on a series) with their shares and people's names. */
 async function seriesChargeSnapshots(ctx: RunContext) {
@@ -94,7 +110,13 @@ async function seriesChargeSnapshots(ctx: RunContext) {
     finalizedAt: c.finalizedAt,
     shares: shares
       .filter((x) => x.sh.chargeId === c.id)
-      .map((x) => ({ personId: x.sh.personId, amountCents: x.sh.amountCents, paidAt: x.sh.paidAt, name: x.name })),
+      .map((x) => ({
+        personId: x.sh.personId,
+        amountCents: x.sh.amountCents,
+        paidAt: x.sh.paidAt,
+        claimedAt: x.sh.claimedAt,
+        name: x.name,
+      })),
   }));
 }
 
@@ -139,6 +161,19 @@ async function actorLabeler(ctx: RunContext, rows: ActivityRow[]) {
     : [];
   const userIds = [...new Set(rows.flatMap((r) => (r.actorUserId ? [r.actorUserId] : [])))];
   const userNames = await organizerNames(ctx, userIds);
+  // Accounts linked to people in this crew (players who claimed their link): their own names.
+  const playerUserIds = rows.flatMap((r) => (r.actorKind === "player" && r.actorUserId ? [r.actorUserId] : []));
+  const accountNames = new Map(
+    playerUserIds.length
+      ? (
+          await ctx.db
+            .select({ id: s.user.id, name: s.user.name })
+            .from(s.user)
+            .innerJoin(s.people, and(eq(s.people.userId, s.user.id), eq(s.people.crewId, ctx.crewId)))
+            .where(inArray(s.user.id, [...new Set(playerUserIds)]))
+        ).map((u) => [u.id, u.name])
+      : [],
+  );
   return (r: typeof s.activity.$inferSelect) => {
     const user = (r.actorUserId && userNames.get(r.actorUserId)) || "An organizer";
     switch (r.actorKind) {
@@ -146,8 +181,14 @@ async function actorLabeler(ctx: RunContext, rows: ActivityRow[]) {
         return user;
       case "agent":
         return `${user} via ${r.clientName ?? "an agent"}`;
-      case "player":
-        return `${people.find((p) => p.id === r.actorPersonId)?.name ?? "A player"} (player link)`;
+      case "player": {
+        const who = people.find((p) => p.id === r.actorPersonId)?.name ?? "A player";
+        if (!r.actorUserId) return `${who} (player link)`;
+        // Signed in at /me. Name the account when it's an organizer's, so a captain marked as
+        // someone else (add_me with person) can't pass as them.
+        const account = userNames.get(r.actorUserId) ?? accountNames.get(r.actorUserId);
+        return account && account !== who ? `${who} (signed in as ${account})` : `${who} (signed in)`;
+      }
       case "link":
         return "Shared RSVP link";
       case "system":
@@ -212,55 +253,164 @@ export const listActivity = defineRead({
   },
 });
 
+/**
+ * The shared RSVP link to post with an event (ADR 0013): its own, else its series', else the crew's
+ * when the event is on it (ADR 0014). Admin only, like get_rsvp_link: anyone holding it can answer for anyone.
+ */
+export function rsvpUrlFor(ctx: RunContext, b: EventBundle): string | null {
+  if (!ctx.scopes.has("admin")) return null;
+  const onCrewLink =
+    ctx.crew.rsvpLinkToken !== null &&
+    onCrewList(ctx, b) &&
+    b.ev.startsAt.getTime() < ctx.now.getTime() + CREW_LINK_DAYS * DAY;
+  const link = b.ev.rsvpLinkToken
+    ? ({ kind: "event", nonce: b.ev.rsvpLinkToken } as const)
+    : b.series?.rsvpLinkToken && !b.series.archivedAt
+      ? ({ kind: "series", nonce: b.series.rsvpLinkToken } as const)
+      : onCrewLink && ctx.crew.rsvpLinkToken
+        ? ({ kind: "crew", nonce: ctx.crew.rsvpLinkToken } as const)
+        : null;
+  return link ? rsvpLinkUrl(playerLinkSecret(ctx.playerLinkSecret), link.kind, link.nonce) : null;
+}
+
+export interface ChatUpdate {
+  eventId: string;
+  text: string;
+  chat: { url: string; label: string } | null;
+  /** The shared RSVP link in the text, if any (admin only): share it as the link, so the chat shows its preview. */
+  rsvpUrl: string | null;
+}
+
+/** draft_chat_update for one loaded event. */
+export async function chatUpdateFor(ctx: RunContext, b: EventBundle, { nudge = true } = {}): Promise<ChatUpdate> {
+  const d = eventDetail(b, ctx.crew);
+  const format = getFormat(d.format);
+  const snap = snapshot(b);
+  const coverage =
+    format.onCourt > 0 ? computeCoverage(format, snap.attendees, d.coverage?.system ?? "standard") : null;
+  const where = [d.venue?.name, d.court].filter(Boolean).join(" ") || undefined;
+  // One cost line from the event's first charge: what each person pays, "Est." while it's a draft.
+  const [charge] = await chargeViews(ctx, { eventId: d.id });
+  let costLine: string | null = null;
+  if (charge) {
+    const amounts = new Set(charge.shares.filter((sh) => !sh.collector).map((sh) => sh.amount));
+    const each = charge.status === "final" ? (amounts.size === 1 ? [...amounts][0] : null) : charge.estimate?.each;
+    const pay = charge.collector?.paymentHandle ? `, ${charge.collector.paymentHandle}` : "";
+    if (each)
+      costLine = `${charge.status === "draft" ? "Est. " : ""}${each} each (${charge.label.toLowerCase()})${pay}`;
+  }
+  const rsvpUrl = rsvpUrlFor(ctx, b);
+  const open =
+    b.ev.rsvpDeadline && b.ev.rsvpDeadline > ctx.now ? formatWhen(b.ev.rsvpDeadline, ctx.crew.timezone) : null;
+  const text =
+    d.status === "cancelled"
+      ? `CANCELLED: ${d.when} · ${d.title}${where ? ` @ ${where}` : ""}`
+      : buildUpdateText({
+          when: d.when,
+          title: d.title,
+          where,
+          inNames: d.rsvps.filter((r) => r.status === "in").map((r) => r.name),
+          maybeNames: d.rsvps.filter((r) => r.status === "maybe").map((r) => r.name),
+          noAnswerNames: nudge ? d.rsvps.filter((r) => r.status === "invited").map((r) => r.name) : [],
+          answerBy: open,
+          coverage,
+          costLine,
+          rsvpUrl,
+        });
+  return { eventId: d.id, text, chat: d.chat, rsvpUrl: d.status === "cancelled" ? null : rsvpUrl };
+}
+
 export const draftChatUpdate = defineRead({
   name: "draft_chat_update",
   title: "Draft a chat update",
   description:
-    "Paste-ready text for the event's group chat (who's in, maybes, what positions are needed) plus the chat link and label. With the admin scope, it ends with the event's (or its series') shared RSVP link if there is one. ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
+    "Paste-ready text for the event's group chat (who's in, maybes, who hasn't answered yet, what positions are needed, when RSVPs close) plus the chat link and label. nudge: false leaves out the names of people who haven't answered, for groups that find it pushy. With the admin scope, it ends with the event's shared RSVP link, else its series', else the crew's if the event is on it (also returned as rsvpUrl). ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
+  scope: "read",
+  input: z.object({
+    eventId,
+    nudge: z.boolean().default(true).describe("Name the people who haven't answered yet (default true)"),
+  }),
+  async run(ctx, input): Promise<ChatUpdate> {
+    const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [input.eventId], includeCancelled: true });
+    if (!b) throw notFound("Event", "Use list_events to find event ids.");
+    return chatUpdateFor(ctx, b, { nudge: input.nudge });
+  },
+});
+
+export interface Recap {
+  eventId: string;
+  text: string;
+  chat: { url: string; label: string } | null;
+  /** A Venmo pay link for the first final charge, when the collector shares a Venmo handle. */
+  payUrl: string | null;
+  /** Charges still in draft: finalize them first (finalize_charge) so the recap has final amounts. */
+  unfinalized: { chargeId: string; label: string }[];
+  /** The next game in the same series, if any. */
+  next: { eventId: string; when: string; title: string } | null;
+}
+
+export const draftRecap = defineRead({
+  name: "draft_recap",
+  title: "Draft a post-game recap",
+  description:
+    "Paste-ready after-game message for the group chat: how many played, what each person owes and how to pay (with a Venmo pay link when the collector shares one), the shared photo album link if the event or series has one, and the next game in the series with its RSVP link (admin). unfinalized lists draft charges: offer finalize_charge first so the amounts are final. ocaptain doesn't send it: post it with your own messaging connector after the user approves.",
   scope: "read",
   input: z.object({ eventId }),
-  async run(ctx, input): Promise<{ eventId: string; text: string; chat: { url: string; label: string } | null }> {
-    const d = await eventDetailById(ctx, input.eventId);
-    const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [d.id], includeCancelled: true });
-    const format = getFormat(d.format);
-    const snap = b ? snapshot(b) : null;
-    const coverage =
-      snap && format.onCourt > 0 ? computeCoverage(format, snap.attendees, d.coverage?.system ?? "standard") : null;
-    const where = [d.venue?.name, d.court].filter(Boolean).join(" ") || undefined;
-    // One cost line from the event's first charge: what each person pays, "Est." while it's a draft.
-    const [charge] = await chargeViews(ctx, { eventId: d.id });
-    let costLine: string | null = null;
-    if (charge) {
-      const amounts = new Set(charge.shares.filter((sh) => !sh.collector).map((sh) => sh.amount));
-      const each = charge.status === "final" ? (amounts.size === 1 ? [...amounts][0] : null) : charge.estimate?.each;
-      const pay = charge.collector?.paymentHandle ? `, ${charge.collector.paymentHandle}` : "";
-      if (each)
-        costLine = `${charge.status === "draft" ? "Est. " : ""}${each} each (${charge.label.toLowerCase()})${pay}`;
-    }
-    // The shared RSVP link (ADR 0013), the event's own or else its series': it's made for this chat.
-    // Admin only, like get_rsvp_link: anyone holding it can answer for anyone.
-    let rsvpUrl: string | null = null;
-    if (b && ctx.scopes.has("admin")) {
-      const link = b.ev.rsvpLinkToken
-        ? ({ kind: "event", nonce: b.ev.rsvpLinkToken } as const)
-        : b.series?.rsvpLinkToken && !b.series.archivedAt
-          ? ({ kind: "series", nonce: b.series.rsvpLinkToken } as const)
-          : null;
-      if (link) rsvpUrl = rsvpLinkUrl(playerLinkSecret(ctx.playerLinkSecret), link.kind, link.nonce);
-    }
-    const text =
-      d.status === "cancelled"
-        ? `CANCELLED: ${d.when} · ${d.title}${where ? ` @ ${where}` : ""}`
-        : buildUpdateText({
-            when: d.when,
-            title: d.title,
-            where,
-            inNames: d.rsvps.filter((r) => r.status === "in").map((r) => r.name),
-            maybeNames: d.rsvps.filter((r) => r.status === "maybe").map((r) => r.name),
-            coverage,
-            costLine,
-            rsvpUrl,
-          });
-    return { eventId: d.id, text, chat: d.chat };
+  async run(ctx, input): Promise<Recap> {
+    const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [input.eventId], includeCancelled: true });
+    if (!b) throw notFound("Event", "Use list_events to find event ids.");
+    if (b.ev.status === "cancelled")
+      throw new CommandError("rejected", `${b.ev.title} was cancelled, so there's nothing to recap.`);
+    const d = eventDetail(b, ctx.crew);
+    const charges = await chargeViews(ctx, { eventId: d.id });
+    const costLines = charges.flatMap((c): string[] => {
+      if (c.status === "final") {
+        const amounts = new Set(c.shares.filter((sh) => !sh.collector).map((sh) => sh.amount));
+        const [each] = [...amounts];
+        return [`${c.label} ${c.total}${amounts.size === 1 && each ? ` → ${each} each` : ""}`];
+      }
+      return c.estimate?.each ? [`${c.label} ${c.total} → est. ${c.estimate.each} each (not final yet)`] : [];
+    });
+    const first = charges.find((c) => c.status === "final") ?? charges[0];
+    const payTo = first?.collector
+      ? [first.collector.name, first.collector.paymentHandle].filter(Boolean).join(" · ")
+      : null;
+    const owing = first?.status === "final" ? first.shares.filter((sh) => !sh.paid && sh.amountCents > 0) : [];
+    const amounts = new Set(owing.map((sh) => sh.amountCents));
+    const payUrl =
+      first && owing.length
+        ? paymentLink(
+            first.collector?.paymentHandle,
+            amounts.size === 1 ? ([...amounts][0] ?? null) : null,
+            `${d.title} ${first.label.toLowerCase()}`,
+            ctx.crew.currency,
+          )
+        : null;
+    const [nb] = b.ev.seriesId
+      ? await loadEventBundles(ctx.db, ctx.crewId, {
+          seriesId: b.ev.seriesId,
+          from: new Date(Math.max(b.ev.startsAt.getTime() + 1, ctx.now.getTime())),
+          limit: 1,
+        })
+      : [];
+    const next = nb
+      ? { eventId: nb.ev.id, when: formatWhen(nb.ev.startsAt, ctx.crew.timezone), title: nb.ev.title }
+      : null;
+    const text = buildRecapText({
+      played: d.counts.in,
+      costLines,
+      payTo,
+      payUrl,
+      album: d.album,
+      next: next && nb ? { when: `${next.when} · ${next.title}`, rsvpUrl: rsvpUrlFor(ctx, nb) } : null,
+    });
+    return {
+      eventId: d.id,
+      text,
+      chat: d.chat,
+      payUrl,
+      unfinalized: charges.filter((c) => c.status === "draft").map((c) => ({ chargeId: c.id, label: c.label })),
+      next,
+    };
   },
 });

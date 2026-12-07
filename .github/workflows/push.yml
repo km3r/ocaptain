@@ -1,0 +1,30 @@
+name: Push notifications
+
+# Every 15 minutes: queue game reminders and "RSVPs close soon", and send what's queued (ADR 0016).
+# GitHub may start scheduled runs a few minutes late; the reminders allow for that.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: push
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    if: vars.PRODUCTION_URL != ''
+    steps:
+      - name: Call /api/push
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET isn't set on the production environment; skipping."; exit 0; fi
+          curl --fail-with-body --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" "$URL/api/push"

@@ -17,7 +17,7 @@ Constraints: player accounts must stay optional (DESIGN §2, every screen works 
 
 **One new link: `people.user_id`** (nullable, unique per crew, `ON DELETE SET NULL`). A person with a `user_id` is "that account, in this crew". Organizers stay in `crew_members`. A user can be an organizer in one crew, a player in another, or both in the same crew (a captain who plays).
 
-**The captain adds themselves** with `add_me` (UI: "Add me" on People and on crew setup, which is ticked by default). It creates a person with the account's name, linked to the account. Or, given an existing person, it marks that person as them. One person per account per crew. Undo unlinks, and archives the person if `add_me` created them.
+**The captain adds themselves** with `add_me` (UI: "Add me" on People and on crew setup, which is ticked by default). It creates a person with the account's name, linked to the account. Or, given an existing person, it marks that person as them; that needs `admin` (2026-12-05 security review), and answers given at `/me` show in Activity as "Jordan (signed in as Robin)", so an organizer can't pass as someone else. One person per account per crew. Undo unlinks, and archives the person if `add_me` created them.
 
 **Co-captains join by invite link.** The UI calls them co-captains; the role stays `organizer`.
 

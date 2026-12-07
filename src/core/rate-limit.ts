@@ -39,6 +39,10 @@ export const RATE_RULES = {
   joinUser: { max: 10, windowMs: 15 * MIN },
   /** Claiming a player link into an account, per account. */
   claimUser: { max: 10, windowMs: 15 * MIN },
+  /** Account-level community writes (ADR 0017): profile saves, invite answers, hides, per account. */
+  accountWrite: { max: 30, windowMs: 15 * MIN },
+  /** Invites to people from outside a crew, per inviting account. */
+  inviteUser: { max: 20, windowMs: 60 * MIN },
   /** Agents: generous; a polling agent makes a few calls every few hours. */
   mcpIp: { max: 600, windowMs: MIN },
 } as const satisfies Record<string, RateRule>;

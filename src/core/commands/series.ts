@@ -1,5 +1,5 @@
 /** Series: a league season, tournament, recurring pickup or open gym (DESIGN §3, flow 6). */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getFormat, supportsSystem } from "@/domain/formats";
 import { weeklyDates } from "@/domain/recurrence";
@@ -10,14 +10,17 @@ import { assertUntouched, DEFAULT_DURATION_MIN } from "./events";
 import { templateViews, type LineupTemplateView } from "./templates";
 import { bumpRowVersion, loadEvent, loadSeries, resolvePeople, resolveVenue } from "./resolve";
 import {
+  coverEmoji,
   expectedVersion,
   formatId,
+  hideFromCrewLink,
   isoDate,
   localTime,
   optText,
   personRef,
   rsvpMode,
   seriesKind,
+  storedEmoji,
   url,
 } from "./schemas";
 import { eventSummary, loadEventBundles, personView, type EventSummary, type PersonView } from "./views";
@@ -31,9 +34,15 @@ export interface SeriesSummary {
   format: string;
   venue: { id: string; name: string } | null;
   chat: { url: string; label: string } | null;
+  /** Cover emoji its events show unless they set their own. Null = the crew emoji (ADR 0015). */
+  coverEmoji: string | null;
   allowTypewriter: boolean;
   coed: { category: string; minOnCourt: number } | null;
   rsvpMode: s.RsvpMode | null;
+  /** Its events stay off the crew's RSVP link (ADR 0014). */
+  hideFromCrewLink: boolean;
+  /** A shared photo album for recaps (draft_recap); events can override it. */
+  album: { url: string; label: string } | null;
   archived: boolean;
   regulars: number;
   subs: number;
@@ -65,9 +74,12 @@ async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSumm
       format: r.format,
       venue: v ? { id: v.id, name: v.name } : null,
       chat: r.chatUrl ? { url: r.chatUrl, label: r.chatLabel ?? "Chat" } : null,
+      coverEmoji: r.coverEmoji,
       allowTypewriter: r.allowTypewriter,
       coed: r.coedCategory && r.coedMinOnCourt ? { category: r.coedCategory, minOnCourt: r.coedMinOnCourt } : null,
       rsvpMode: r.rsvpMode,
+      hideFromCrewLink: r.hideFromCrewLink,
+      album: r.albumUrl ? { url: r.albumUrl, label: r.albumLabel ?? "Photos" } : null,
       archived: r.archivedAt !== null,
       regulars: mine.filter((x) => x.role === "regular").length,
       subs: mine.filter((x) => x.role === "sub").length,
@@ -142,7 +154,11 @@ export const createSeries = defineWrite({
     chatUrl: url.optional(),
     chatLabel: optText(40),
     rsvpMode: rsvpMode.optional(),
+    coverEmoji,
     allowTypewriter: z.boolean().default(false).describe("House rule: allow single-middle (typewriter) lineups"),
+    hideFromCrewLink: hideFromCrewLink.default(false),
+    albumUrl: url.optional().describe("A shared photo album link, for recaps"),
+    albumLabel: optText(40),
     coed: z
       .object({ category: z.string().trim().min(1).max(20), minOnCourt: z.number().int().min(1).max(6) })
       .optional()
@@ -174,8 +190,12 @@ export const createSeries = defineWrite({
       ctx.crewId,
       input.roster.map((r) => r.person),
     );
-    if (new Set(people.map((p) => p.id)).size !== people.length)
-      throw new CommandError("invalid_input", "The roster lists someone twice.");
+    const twice = people.filter((p, i) => people.findIndex((q) => q.id === p.id) !== i);
+    if (twice.length)
+      throw new CommandError(
+        "invalid_input",
+        `The roster lists ${[...new Set(twice.map((p) => p.name))].join(", ")} twice. Make each person a regular or a sub, not both.`,
+      );
 
     const [row] = await ctx.db
       .insert(s.series)
@@ -188,7 +208,11 @@ export const createSeries = defineWrite({
         chatUrl: input.chatUrl ?? null,
         chatLabel: input.chatLabel ?? null,
         rsvpMode: input.rsvpMode ?? null,
+        coverEmoji: storedEmoji(input.coverEmoji) ?? null,
         allowTypewriter: input.allowTypewriter,
+        hideFromCrewLink: input.hideFromCrewLink,
+        albumUrl: input.albumUrl ?? null,
+        albumLabel: input.albumLabel ?? null,
         coedCategory: input.coed?.category ?? null,
         coedMinOnCourt: input.coed?.minOnCourt ?? null,
       })
@@ -235,10 +259,31 @@ export const createSeries = defineWrite({
   async undo(ctx, data) {
     const { seriesId, eventIds } = z.object({ seriesId: z.string(), eventIds: z.array(z.string()) }).parse(data);
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
-    for (const id of eventIds) await assertUntouched(ctx, await loadEvent(ctx.db, ctx.crewId, id), 1);
+    const refuse = (what: string) =>
+      new CommandError(
+        "conflict",
+        `${row.name} has ${what} since it was created, so undo can't delete it. Archive it instead.`,
+        undefined,
+        `Use archive_series with seriesId ${row.id}.`,
+      );
+    // Deleting the series cascades to everything hanging off it, so only a series nobody has built on goes.
+    const [charges, templates] = await Promise.all([
+      ctx.db.select({ n: count() }).from(s.charges).where(eq(s.charges.seriesId, seriesId)),
+      ctx.db.select({ n: count() }).from(s.lineups).where(eq(s.lineups.seriesId, seriesId)),
+    ]);
+    if (row.version !== 1 || (charges[0]?.n ?? 0) + (templates[0]?.n ?? 0) > 0)
+      throw refuse("charges, lineup templates or edits");
+    for (const id of eventIds) {
+      const ev = await loadEvent(ctx.db, ctx.crewId, id);
+      try {
+        await assertUntouched(ctx, ev, 1);
+      } catch (e) {
+        if (e instanceof CommandError && e.code === "conflict") throw refuse("RSVPs, lineups, charges or edits");
+        throw e;
+      }
+    }
     const extra = await ctx.db.select({ id: s.events.id }).from(s.events).where(eq(s.events.seriesId, seriesId));
-    if (extra.some((e) => !eventIds.includes(e.id)))
-      throw new CommandError("conflict", `${row.name} has events added since. Archive it instead.`);
+    if (extra.some((e) => !eventIds.includes(e.id))) throw refuse("events added");
     if (eventIds.length) await ctx.db.delete(s.events).where(inArray(s.events.id, eventIds));
     await ctx.db.delete(s.series).where(eq(s.series.id, seriesId));
     return { summary: `Deleted ${row.name}` };
@@ -314,21 +359,92 @@ export const setSeriesRoster = defineWrite({
   },
 });
 
-type SeriesPatch = Partial<Pick<SeriesRow, "name" | "chatUrl" | "chatLabel" | "rsvpMode" | "allowTypewriter">>;
+export const archiveSeries = defineWrite({
+  name: "archive_series",
+  title: "Archive or restore a series",
+  description:
+    "Archive a finished or abandoned series: it leaves list_series (unless includeArchived) and its shared RSVP link stops working, but its events, RSVPs, lineups and charges stay. Its upcoming events are left as they are; cancel any that won't happen with cancel_event. archived=false restores it (and its RSVP link).",
+  scope: "schedule",
+  idempotent: true,
+  destructive: false,
+  input: z.object({
+    seriesId: z.string().min(1),
+    archived: z.boolean().default(true),
+    expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
+  }),
+  async run(ctx, input) {
+    const row = await loadSeries(ctx.db, ctx.crewId, input.seriesId);
+    const what = { label: row.name, reread: "get_series" };
+    const was = row.archivedAt !== null;
+    if (was === input.archived) {
+      if (input.expectedVersion !== undefined && input.expectedVersion !== row.version)
+        await bumpRowVersion(ctx.db, s.series, row, what, input.expectedVersion);
+      return {
+        result: await seriesDetail(ctx, row.id),
+        summary: `${row.name} is already ${was ? "archived" : "active"}`,
+        noop: true,
+      };
+    }
+    await bumpRowVersion(ctx.db, s.series, row, what, input.expectedVersion);
+    await ctx.db
+      .update(s.series)
+      .set({ archivedAt: input.archived ? ctx.now : null })
+      .where(and(eq(s.series.id, row.id), eq(s.series.crewId, ctx.crewId)));
+    const detail = await seriesDetail(ctx, row.id);
+    const left = detail.upcoming.filter((e) => e.status === "scheduled").length;
+    return {
+      result: detail,
+      summary: input.archived
+        ? `Archived ${row.name}${left ? ` (${left} upcoming ${left === 1 ? "event is" : "events are"} still scheduled)` : ""}`
+        : `Restored ${row.name}`,
+      undo: { seriesId: row.id, archived: was },
+    };
+  },
+  async undo(ctx, data) {
+    const { seriesId, archived } = z.object({ seriesId: z.string(), archived: z.boolean() }).parse(data);
+    const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
+    if ((row.archivedAt !== null) === archived)
+      return { summary: `${row.name} is already ${archived ? "archived" : "active"}` };
+    await bumpRowVersion(ctx.db, s.series, row, { label: row.name, reread: "get_series" });
+    await ctx.db
+      .update(s.series)
+      .set({ archivedAt: archived ? ctx.now : null })
+      .where(and(eq(s.series.id, row.id), eq(s.series.crewId, ctx.crewId)));
+    return { summary: `${archived ? "Archived" : "Restored"} ${row.name}` };
+  },
+});
+
+type SeriesPatch = Partial<
+  Pick<
+    SeriesRow,
+    | "name"
+    | "chatUrl"
+    | "chatLabel"
+    | "rsvpMode"
+    | "allowTypewriter"
+    | "coverEmoji"
+    | "hideFromCrewLink"
+    | "albumUrl"
+    | "albumLabel"
+  >
+>;
 const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
   name: "name",
   chatUrl: "chat link",
   chatLabel: "chat label",
   rsvpMode: "RSVP mode",
   allowTypewriter: "single-middle rule",
+  coverEmoji: "cover",
+  hideFromCrewLink: "crew link",
+  albumUrl: "album link",
+  albumLabel: "album label",
 };
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export const updateSeries = defineWrite({
   name: "update_series",
   title: "Edit a series",
-  description:
-    'Rename a series or change its chat link, RSVP mode or single-middle house rule. rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.',
+  description: `Rename a series or change its chat link, cover emoji, RSVP mode, single-middle house rule, its shared photo album link (albumUrl, for draft_recap), or whether its events show on the crew's RSVP link (hideFromCrewLink). rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.`,
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -339,9 +455,14 @@ export const updateSeries = defineWrite({
     chatLabel: optText(40),
     rsvpMode: rsvpMode.nullable().optional().describe("Null = use the crew default"),
     allowTypewriter: z.boolean().optional(),
+    coverEmoji,
+    hideFromCrewLink: hideFromCrewLink.optional(),
+    albumUrl: url.nullable().optional().describe("A shared photo album link, for recaps (draft_recap); null clears"),
+    albumLabel: optText(40),
     expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
   }),
-  async run(ctx, { seriesId, expectedVersion: expected, ...patch }) {
+  async run(ctx, { seriesId, expectedVersion: expected, coverEmoji: cover, ...rest }) {
+    const patch: SeriesPatch = { ...rest, coverEmoji: storedEmoji(cover) };
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
     const what = { label: row.name, reread: "get_series" };
     if (expected !== undefined && expected !== row.version) await bumpRowVersion(ctx.db, s.series, row, what, expected);

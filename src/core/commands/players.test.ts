@@ -3,16 +3,23 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as s from "@/db/schema";
 import { playerLinkToken, resolvePlayerLink, verifyPlayerLinkToken } from "../player-links";
 import { getCrew, updateCrew } from "./crew";
-import { getEvent } from "./events";
+import { getEvent, updateEvent } from "./events";
 import type { AnyCommand, CommandContext } from "./core";
 import { execute, type InputOf, type OutputOf } from "./execute";
 import { listActivity } from "./feed";
 import { archivePerson } from "./people";
-import { getPlayerLink, getPlayerView, issuePlayerLink, revokePlayerLink, setMyRsvp } from "./players";
+import {
+  getPlayerLink,
+  getPlayerView,
+  issuePlayerLink,
+  revokePlayerLink,
+  setMyCalendarFeed,
+  setMyRsvp,
+} from "./players";
 import { allCommands, getCommand, playerOnlyCommands } from "./registry";
 import { setRsvps } from "./rsvps";
 import { updateSeries } from "./series";
-import { LINK_SECRET, setup } from "./testing";
+import { LINK_SECRET, NOW, setup } from "./testing";
 import { undo } from "./undo";
 
 let t: Awaited<ReturnType<typeof setup>>;
@@ -66,10 +73,32 @@ describe("get_player_view", () => {
     expect(v.money.lines[0]?.note).toMatch(/^Final when RSVPs close Fri/);
   });
 
+  it("says what the court needs, how many spots are left, and a waitlisted player's place (Q6)", async () => {
+    const sat = (await t.ok(jordan, getPlayerView, {})).events.find((e) => e.id === t.seeded.pickupId);
+    expect(sat).toMatchObject({ capacity: 8, spotsLeft: 2, waitlistPlace: null });
+    expect(Array.isArray(sat?.needs)).toBe(true);
+    await t.ok(t.ctx(), updateEvent, { eventId: t.seeded.pickupId, capacity: 6 });
+    await t.ok(t.player(t.seeded.people.lena), setMyRsvp, { eventId: t.seeded.pickupId, status: "in" });
+    await t.ok(t.player(t.seeded.people.ren, { now: new Date(NOW.getTime() + 1000) }), setMyRsvp, {
+      eventId: t.seeded.pickupId,
+      status: "in",
+    });
+    const ren = (await t.ok(t.player(t.seeded.people.ren), getPlayerView, {})).events.find(
+      (e) => e.id === t.seeded.pickupId,
+    );
+    expect(ren).toMatchObject({ spotsLeft: 0, waitlistPlace: 2, myStatus: "waitlist" });
+  });
+
   it("lists finalized shares a player still owes", async () => {
     const ben = await t.ok(t.player(t.seeded.people.ben), getPlayerView, {});
     expect(ben.money.owedCents).toBeGreaterThan(0);
     expect(ben.money.lines.some((l) => l.kind === "owed" && l.title.includes("season fee"))).toBe(true);
+    // Maya shows her Venmo handle, so an owed line gets a pay link with the amount (Q8); estimates don't.
+    for (const l of ben.money.lines)
+      if (l.kind === "owed" && l.collector?.paymentHandle?.includes("Venmo"))
+        expect(l.payUrl).toContain(`amount=${(l.amountCents / 100).toFixed(2)}`);
+      else expect(l.payUrl).toBeNull();
+    expect(ben.money.lines.some((l) => l.payUrl)).toBe(true);
   });
 
   it("never leaks contact details, notes or categories", async () => {
@@ -182,7 +211,7 @@ describe("player links", () => {
     expect((await resolvePlayerLink(t.db, LINK_SECRET, token))?.name).toBe("Omar");
   });
 
-  it("rotating replaces the old link; undo brings it back", async () => {
+  it("rotating replaces the old link, and can't be undone", async () => {
     const old = (await tokenOf(t.seeded.people.jordan)) ?? "";
     expect((await resolvePlayerLink(t.db, LINK_SECRET, old))?.name).toBe("Jordan");
     const { preview } = await confirm(t.ctx(), issuePlayerLink, { person: "Jordan" });
@@ -191,10 +220,28 @@ describe("player links", () => {
     const fresh = (await tokenOf(t.seeded.people.jordan)) ?? "";
     expect((await resolvePlayerLink(t.db, LINK_SECRET, fresh))?.name).toBe("Jordan");
 
+    // An undo would bring back a link replaced because it leaked.
     const [last] = (await t.ok(t.ctx(), listActivity, {})).entries;
-    await t.ok(t.ctx(), undo, { activityId: last?.id ?? "" });
-    expect((await resolvePlayerLink(t.db, LINK_SECRET, old))?.name).toBe("Jordan");
-    expect(await resolvePlayerLink(t.db, LINK_SECRET, fresh)).toBeNull();
+    expect((await t.err(t.ctx(), undo, { activityId: last?.id ?? "" })).code).toBe("rejected");
+    expect(await resolvePlayerLink(t.db, LINK_SECRET, old)).toBeNull();
+  });
+
+  it("replacing or turning off a link stops its calendar feed, and unlinks a claim only when asked", async () => {
+    await t.ok(jordan, setMyCalendarFeed, {});
+    await t.db.insert(s.user).values({ id: "u-jordan", name: "Jordan", email: "jordan@example.test" });
+    await t.db.update(s.people).set({ userId: "u-jordan" }).where(eq(s.people.id, t.seeded.people.jordan));
+
+    const replaced = await confirm(t.ctx(), issuePlayerLink, { person: "Jordan" });
+    expect(replaced.preview.summary).toMatch(/calendar subscription from it stops too/);
+    expect(replaced.preview.summary).toMatch(/keeps access \(at \/me\)\. Unlink it too/);
+    let row = await t.db.query.people.findFirst({ where: eq(s.people.id, t.seeded.people.jordan) });
+    expect(row).toMatchObject({ calendarToken: null, userId: "u-jordan" });
+
+    const off = await confirm(t.ctx(), revokePlayerLink, { person: "Jordan", unlinkAccount: true });
+    expect(off.preview.summary).toMatch(/is unlinked too/);
+    expect(off.result).toMatchObject({ hasPlayerLink: false, accountUnlinked: true });
+    row = await t.db.query.people.findFirst({ where: eq(s.people.id, t.seeded.people.jordan) });
+    expect(row).toMatchObject({ playerToken: null, userId: null });
   });
 
   it("revoking stops the link at once", async () => {

@@ -3,7 +3,10 @@ import {
   estimateShares,
   formatCents,
   MoneyError,
+  PaidShareError,
   parseCents,
+  paymentLink,
+  venmoUsername,
   resplitCharge,
   splitCharge,
   summarizeShares,
@@ -96,10 +99,13 @@ describe("formatting and parsing", () => {
     ["$96.50", 9650],
     ["12.5", 1250],
     ["1,200", 120000],
+    ["$1,234,567.89", 123456789],
     [" 0.07 ", 7],
   ])("parses %s", (input, cents) => expect(parseCents(input)).toBe(cents));
 
-  it.each(["", "abc", "-5", "1.234", "1.2.3"])("rejects %j", (input) => expect(parseCents(input)).toBeNull());
+  it.each(["", "abc", "-5", "1.234", "1.2.3", "12,50", "1,25", "1,2345", ",500", "1,000,00"])("rejects %j", (input) =>
+    expect(parseCents(input)).toBeNull(),
+  );
 });
 
 describe("resplitCharge (paid shares are locked)", () => {
@@ -161,6 +167,28 @@ describe("resplitCharge (paid shares are locked)", () => {
       ["b", 1500, false],
     ]);
   });
+
+  it("custom: a paid person's own amount is accepted and ignored; their share stays as paid", () => {
+    const r = resplitCharge(
+      { kind: "custom", amounts: { jordan: 3200, diego: 4000, lena: 1000 } },
+      ["jordan", "diego", "lena"],
+      existing,
+    );
+    expect(r.shares.map((s) => [s.personId, s.amountCents, s.kept])).toEqual([
+      ["maya", 3200, true],
+      ["jordan", 3200, true],
+      ["priya", 3200, true],
+      ["diego", 4000, false],
+      ["lena", 1000, false],
+    ]);
+  });
+
+  it("custom: a different amount for someone who already paid is refused, naming them", () => {
+    const call = () =>
+      resplitCharge({ kind: "custom", amounts: { jordan: 2000, diego: 4000 } }, ["jordan", "diego"], existing);
+    expect(call).toThrow(PaidShareError);
+    expect(call).toThrow(expect.objectContaining({ personId: "jordan", paidCents: 3200, askedCents: 2000 }));
+  });
 });
 
 describe("estimateShares", () => {
@@ -178,5 +206,39 @@ describe("estimateShares", () => {
   });
   it("nobody yet: no estimate per person", () => {
     expect(estimateShares({ kind: "even", totalCents: 9600 }, [])).toMatchObject({ eachCents: null, shares: [] });
+  });
+});
+
+describe("venmoUsername and paymentLink (Q8)", () => {
+  it("finds a Venmo username in the handles people actually type", () => {
+    expect(venmoUsername("@maya-sets")).toBe("maya-sets");
+    expect(venmoUsername("Venmo @maya-sets")).toBe("maya-sets");
+    expect(venmoUsername("https://venmo.com/u/maya_sets")).toBe("maya_sets");
+    expect(venmoUsername("venmo.com/maya-sets")).toBe("maya-sets");
+  });
+
+  it("leaves other services and odd text alone", () => {
+    expect(venmoUsername("Zelle priya@example.com")).toBeNull();
+    expect(venmoUsername("Cash App $priya")).toBeNull();
+    expect(venmoUsername("PayPal @priya-pp")).toBeNull();
+    expect(venmoUsername("@ab")).toBeNull();
+    expect(venmoUsername("")).toBeNull();
+    expect(venmoUsername(null)).toBeNull();
+  });
+
+  it("fills Venmo's pay screen with the amount and a note", () => {
+    const u = new URL(paymentLink("Venmo @maya-sets", 1200, "Saturday 4s court rental") ?? "");
+    expect(u.origin + u.pathname).toBe("https://venmo.com/maya-sets");
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      txn: "pay",
+      amount: "12.00",
+      note: "Saturday 4s court rental",
+    });
+  });
+
+  it("leaves the amount out when it isn't one amount, or isn't dollars", () => {
+    expect(paymentLink("@maya-sets", null, "Court")).toBe("https://venmo.com/maya-sets?txn=pay&note=Court");
+    expect(paymentLink("@maya-sets", 1200, "Court", "EUR")).toBe("https://venmo.com/maya-sets?txn=pay&note=Court");
+    expect(paymentLink("Zelle priya@example.com", 1200, "Court")).toBeNull();
   });
 });

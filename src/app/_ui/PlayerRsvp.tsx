@@ -28,12 +28,15 @@ export function PlayerRsvp({
   title,
   status,
   note,
+  waitlistPlace = null,
 }: {
   rsvp: RsvpBinding;
   eventId: string;
   title: string;
   status: RsvpStatus | null;
   note: string | null;
+  /** 1 = next in when a spot opens. */
+  waitlistPlace?: number | null;
 }) {
   const [state, action, pending] = useActionState(rsvp.action, null);
   const [shown, setShown] = useOptimistic(status);
@@ -67,7 +70,7 @@ export function PlayerRsvp({
               aria-pressed={on}
               disabled={pending}
               className={cx(
-                "h-11 rounded-xl border-2 text-[15px] font-bold transition-colors disabled:opacity-60",
+                "inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border-2 text-[15px] font-bold transition-colors disabled:opacity-60",
                 on
                   ? c.value === "out"
                     ? "border-ink-2 bg-ink-2 text-white"
@@ -75,12 +78,31 @@ export function PlayerRsvp({
                   : "border-line-strong bg-surface text-ink hover:border-ink",
               )}
             >
+              {on && (
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12l5 5 9-10" />
+                </svg>
+              )}
               {c.label}
             </button>
           );
         })}
       </div>
-      {shown === "waitlist" && <p className="text-sm font-semibold text-warn-ink">You’re on the waitlist.</p>}
+      {shown === "waitlist" && (
+        <p className="text-sm font-semibold text-warn-ink">
+          {status === "waitlist" && waitlistPlace
+            ? `You’re #${waitlistPlace} on the waitlist.`
+            : "You’re on the waitlist."}
+        </p>
+      )}
       <details className="text-sm" open={!!note}>
         <summary className="flex min-h-11 cursor-pointer items-center text-ink-2">
           {note ? "Your note" : "Add a note (late, leaving early…)"}

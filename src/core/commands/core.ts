@@ -14,7 +14,8 @@ import type { z } from "zod";
 import type { Db } from "@/db/client";
 import type * as s from "@/db/schema";
 
-export const SCOPES = ["read", "rsvp", "lineup", "schedule", "money", "admin"] as const;
+/** `community` (ADR 0017): reach beyond this crew, to people the organizer played with and their other crews. */
+export const SCOPES = ["read", "rsvp", "lineup", "schedule", "money", "admin", "community"] as const;
 export type Scope = (typeof SCOPES)[number];
 /** What an organizer gets in the UI. */
 export const ALL_SCOPES: ReadonlySet<Scope> = new Set(SCOPES);
@@ -28,13 +29,17 @@ export const DEFAULT_AGENT_SCOPES: readonly Scope[] = ["read", "rsvp", "lineup",
 export type Actor =
   | { kind: "user"; userId: string }
   | { kind: "agent"; userId: string; clientName: string }
-  | { kind: "player"; personId: string }
   /**
-   * Someone on a shared event or series RSVP link (ADR 0013). Not a person:
+   * A person answering for themselves: on their player link, or (`viaUserId`) signed in to the
+   * account linked to them, at /me. Activity names the account, so nobody passes as someone else.
+   */
+  | { kind: "player"; personId: string; viaUserId?: string }
+  /**
+   * Someone on a shared event, series or crew RSVP link (ADR 0013, 0014). Not a person:
    * they pick a name per request, so commands take the person as input and
    * keep to the link's event or series.
    */
-  | { kind: "link"; link: { kind: "event" | "series"; id: string } }
+  | { kind: "link"; link: { kind: "event" | "series" | "crew"; id: string } }
   | { kind: "system" };
 
 /** Stable identity string, used to bind confirm tokens to whoever previewed. */

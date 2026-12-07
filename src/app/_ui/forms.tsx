@@ -59,6 +59,7 @@ export function SubmitButton({
 }
 
 export function Message({ state }: { state: FormState }) {
+  if (state?.unknown) return <UnknownNames state={state} unknown={state.unknown} />;
   if (state?.error)
     return (
       <p role="alert" className="rounded-xl bg-warn-tint px-3 py-2 text-sm font-medium text-warn-ink">
@@ -72,6 +73,40 @@ export function Message({ state }: { state: FormState }) {
       </p>
     );
   return null;
+}
+
+const ANSWER: Record<string, string> = {
+  in: "In",
+  maybe: "Maybe",
+  out: "Out",
+  invited: "invited",
+  waitlist: "on the waitlist",
+};
+
+/** Names that aren't in the crew yet: say so, and offer to add them with the same answer. */
+function UnknownNames({
+  state,
+  unknown,
+}: {
+  state: FormState;
+  unknown: NonNullable<NonNullable<FormState>["unknown"]>;
+}) {
+  const n = unknown.names;
+  const who = n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
+  const answer = ANSWER[unknown.status] ?? unknown.status;
+  return (
+    <div role="status" className="flex flex-col gap-2 rounded-xl bg-accent-tint px-3 py-2 text-sm text-accent-ink">
+      {state?.ok && <p className="font-medium">{state.ok}</p>}
+      <p>
+        {who} {n.length === 1 ? "isn’t" : "aren’t"} in the crew yet.
+      </p>
+      <input type="hidden" name="newNames" value={JSON.stringify(n)} />
+      <input type="hidden" name="newStatus" value={unknown.status} />
+      <SubmitButton name="addNew" value="1" className={cx(btn.primary, "self-start")}>
+        Add {n.length === 1 ? who : `all ${n.length}`} and mark them {answer}
+      </SubmitButton>
+    </div>
+  );
 }
 
 interface Draft {
@@ -115,6 +150,12 @@ export function ActionForm({
   const [state, formAction, pending] = useActionState(action, null);
   const ref = useRef<HTMLFormElement>(null);
   const custom = useRef(new Map<string, DraftField>());
+  // The message sits under the submit button, which on a phone can be under the bottom bar: bring it into view.
+  useEffect(() => {
+    if (!state?.error && !state?.unknown) return;
+    const messages = ref.current?.querySelectorAll(':scope > [role="alert"], :scope > [role="status"]');
+    messages?.[messages.length - 1]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [state]);
   // The values the form loaded with. A ref, so it survives Next hiding and showing the page.
   const initial = useRef<Snapshot | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -220,7 +261,7 @@ export function ActionForm({
           {[
             clashed && "Someone saved this since you started editing: where you both changed something, theirs shows.",
             restored && (clashed ? "The rest of your changes are back." : "Your unsaved changes are back."),
-            restored && "Cancel drops them.",
+            restored && "Discard changes drops them.",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -239,18 +280,20 @@ export function ActionForm({
  * pages) and always shows; without, it puts the fields back as they loaded
  * and shows only while something has changed.
  */
-export function CancelButton({ href, children = "Cancel" }: { href?: string; children?: ReactNode }) {
+/** "Cancel" when it leaves; "Discard changes" when it stays (never a bare "Cancel" next to "Cancel event"). */
+export function CancelButton({ href, children }: { href?: string; children?: ReactNode }) {
   const draft = useDraft();
+  const label = children ?? (href && !draft?.dirty ? "Cancel" : "Discard changes");
   if (href)
     return (
       <Link href={href} onClick={() => draft?.discard()} className={btn.secondary}>
-        {children}
+        {label}
       </Link>
     );
   if (!draft?.dirty) return null;
   return (
     <button type="button" onClick={() => draft.discard()} className={btn.secondary}>
-      {children}
+      {label}
     </button>
   );
 }
