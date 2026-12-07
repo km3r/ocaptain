@@ -3,10 +3,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { addMeAction, createPersonAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { TabHeader } from "@/app/_ui/TabHeader";
 import { Dismissible } from "@/app/_ui/Dismissible";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
-import { btn, Card, Empty, Field, inputClass, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
+import { btn, Card, Empty, Field, inputClass, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
 import { getMoneySummary, listPeople, suggestPeople, type PersonView } from "@/core/commands";
 import { FromYourCrewsList, PlayedWithList } from "@/app/_ui/Suggestions";
 import { read } from "@/lib/run";
@@ -18,8 +19,8 @@ export const metadata: Metadata = { title: "People" };
 export default function People() {
   return (
     <>
-      <PageHeader title="People" />
-      <Suspense fallback={<Skeleton />}>
+      <TabHeader title="People" />
+      <Suspense fallback={<Skeleton heading={false} />}>
         <PeopleContent />
       </Suspense>
     </>
@@ -38,7 +39,7 @@ async function PeopleContent() {
   const archived = people.filter((p) => p.archived);
   const me = people.find((p) => p.isYou);
   return (
-    <CrewScope session={session} tag="below">
+    <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-4 px-4">
         {!me && (
           <Dismissible id={`add-me:${session.crew.crewId}`} label="I don’t play: hide this">

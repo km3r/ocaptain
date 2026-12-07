@@ -5,6 +5,7 @@ import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
 import { CrewLine, EmojiTile } from "@/app/_ui/look";
 import { EventCard, hasEnded } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
+import { TabHeader } from "@/app/_ui/TabHeader";
 import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { draftChatUpdate, getAttention, getCrew, listEvents, type AttentionView } from "@/core/commands";
 import { localDate } from "@/domain/time";
@@ -59,9 +60,12 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
 
   return (
     <CrewScope session={session} tag={false}>
-      <header className="mb-3 flex flex-col gap-3.5 bg-crew-band px-5 pt-5 pb-5">
-        <div className="flex items-center justify-between gap-2">
-          {memberships.length > 1 ? (
+      <TabHeader
+        title="This week"
+        band
+        actions={<NewMenu />}
+        crew={
+          memberships.length > 1 ? (
             <span className="flex min-w-0 flex-1 items-center gap-2">
               <EmojiTile emoji={crew.look.emoji} size="sm" />
               {/* Keyed by crew: Next keeps this page mounted across navigations and the select would
@@ -70,11 +74,9 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
             </span>
           ) : (
             <CrewLine look={crew.look} name={crew.name} className="text-sm" />
-          )}
-          <NewMenu />
-        </div>
-        <h1 className="font-display text-[34px] leading-[1.05] font-bold tracking-tight">This week</h1>
-      </header>
+          )
+        }
+      />
 
       <div className="flex flex-col gap-3 px-4">
         {joined && (

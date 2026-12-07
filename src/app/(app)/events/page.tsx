@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { TabHeader } from "@/app/_ui/TabHeader";
 import { EventCard } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
-import { btn, Card, Chevron, cx, Empty, kindLabel, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
+import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { listEvents, listSeries, type EventSummary } from "@/core/commands";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { localDate } from "@/domain/time";
@@ -16,9 +17,19 @@ const DAY = 86_400_000;
 
 export default function Events({ searchParams }: PageProps<"/events">) {
   return (
-    <Suspense fallback={<Skeleton />}>
-      <EventsContent searchParams={searchParams} />
-    </Suspense>
+    <>
+      <TabHeader
+        title="Events"
+        actions={
+          <Link href="/events/new" className={cx(btn.primary, "flex-none")}>
+            New event
+          </Link>
+        }
+      />
+      <Suspense fallback={<Skeleton heading={false} />}>
+        <EventsContent searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }
 
@@ -49,15 +60,7 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
   };
 
   return (
-    <CrewScope session={session}>
-      <PageHeader
-        title="Events"
-        actions={
-          <Link href="/events/new" className={btn.primary}>
-            New event
-          </Link>
-        }
-      />
+    <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-5 px-4">
         <Card className="flex flex-col gap-1 p-2">
           <div className="flex items-center justify-between px-2 pt-1">
