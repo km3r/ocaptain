@@ -165,6 +165,8 @@ export interface RsvpLinkTarget {
   /** The event, series or crew id. */
   id: string;
   title: string;
+  /** The link's current nonce (devices that turned notifications on through it keep it; ADR 0016). */
+  nonce: string;
 }
 
 /**
@@ -176,7 +178,7 @@ export async function resolveRsvpLink(db: Queryable, secret: string, token: stri
   const eventNonce = verify(secret, token, "event-rsvp");
   if (eventNonce) {
     const [ev] = await db.select().from(s.events).where(eq(s.events.rsvpLinkToken, eventNonce));
-    return ev ? { kind: "event", crewId: ev.crewId, id: ev.id, title: ev.title } : null;
+    return ev ? { kind: "event", crewId: ev.crewId, id: ev.id, title: ev.title, nonce: eventNonce } : null;
   }
   const seriesNonce = verify(secret, token, "series-rsvp");
   if (seriesNonce) {
@@ -184,12 +186,21 @@ export async function resolveRsvpLink(db: Queryable, secret: string, token: stri
       .select()
       .from(s.series)
       .where(and(eq(s.series.rsvpLinkToken, seriesNonce), isNull(s.series.archivedAt)));
-    return row ? { kind: "series", crewId: row.crewId, id: row.id, title: row.name } : null;
+    return row ? { kind: "series", crewId: row.crewId, id: row.id, title: row.name, nonce: seriesNonce } : null;
   }
   const crewNonce = verify(secret, token, "crew-rsvp");
   if (!crewNonce) return null;
   const [crew] = await db.select().from(s.crews).where(eq(s.crews.rsvpLinkToken, crewNonce));
-  return crew ? { kind: "crew", crewId: crew.id, id: crew.id, title: crew.name } : null;
+  return crew ? { kind: "crew", crewId: crew.id, id: crew.id, title: crew.name, nonce: crewNonce } : null;
+}
+
+/**
+ * The crew's own shared link path, if it has one: where an app installed from any of the crew's links
+ * starts, so it shows all of a person's games (ADR 0016 addendum 2026-12-08).
+ */
+export async function crewRsvpLinkPath(db: Queryable, secret: string, crewId: string): Promise<string | null> {
+  const [crew] = await db.select({ nonce: s.crews.rsvpLinkToken }).from(s.crews).where(eq(s.crews.id, crewId));
+  return crew?.nonce ? rsvpLinkPath(rsvpLinkToken(secret, "crew", crew.nonce)) : null;
 }
 
 // ── Remembered picks on shared links (ADR 0014) ───────────────────────────

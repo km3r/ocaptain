@@ -182,8 +182,12 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   await openGym.getByRole("button", { name: "In" }).click();
   await expect(page.getByText("See you there.")).toBeVisible();
   await expect(openGym.getByRole("button", { name: "In" })).toHaveAttribute("aria-pressed", "true");
-  // Installed, the link has the crew's own icon (ADR 0015).
-  const manifest = await (await page.request.get(`${link}/manifest.webmanifest`)).json();
+  // Installed, it's the one ocaptain app, which opens this link while Jordan has no account (ADR 0016).
+  const href = (await page.locator('link[rel="manifest"]').getAttribute("href")) ?? "";
+  const manifest = await (await page.request.get(new URL(href, link).href)).json();
+  expect(manifest.id).toBe("/");
+  const start = new URL(manifest.start_url, link).href;
+  expect((await page.request.get(start, { maxRedirects: 0 })).headers().location).toBe(link);
   const icon = await page.request.get(new URL(manifest.icons[0].src, link).href);
   expect(icon.headers()["content-type"]).toBe("image/png");
 
@@ -192,6 +196,8 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
   await signUp(page, newAccount("Jordan"));
   await page.getByRole("button", { name: "Save to my account" }).click();
   await expect(page).toHaveURL(/\/me$/);
+  // With an account, the same app opens My games.
+  expect((await page.request.get(start, { maxRedirects: 0 })).headers().location).toMatch(/\/me$/);
   await expect(page.getByText("Thursday Crew").first()).toBeVisible();
   await expect(
     page.getByRole("group", { name: "Your RSVP for Lincoln HS open gym" }).first().getByRole("button", { name: "In" }),

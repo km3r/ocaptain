@@ -4,13 +4,19 @@ import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { crewColorAttr, LinkHero } from "@/app/_ui/look";
 import { EventCard, EventWhere } from "@/app/_ui/PlayerGames";
+import { PushProvider, PushToggle } from "@/app/_ui/PushToggle";
+import { pushPitch } from "@/app/_ui/voice";
 import { btn, Field, inputClass, Skeleton } from "@/app/_ui/ui";
 import { execute, getRsvpLinkView } from "@/core/commands";
+import { PUSH_KIND_LABELS, pushConfig } from "@/core/push";
+import { crewRsvpLinkPath, playerLinkSecret, rsvpLinkPath } from "@/core/player-links";
+import { db } from "@/db/client";
+import { manifestFor } from "@/lib/app-home";
 import { DEAD_LINK_PREVIEW, linkPreview, publicOrigin } from "@/lib/link-preview";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, picked } from "@/lib/rsvp-link";
 import { read } from "@/lib/run";
-import { answerAllAction, joinAction, linkRsvpAction, pickNameAction } from "../actions";
+import { answerAllAction, joinAction, linkPushAction, linkRsvpAction, pickNameAction } from "../actions";
 import { NameButtons } from "./NameButtons";
 
 /**
@@ -24,6 +30,10 @@ export async function generateMetadata({ params }: PageProps<"/r/[token]">): Pro
   const session = await linkSession(token);
   const r = session ? await execute(session.ctx, getRsvpLinkView, {}) : null;
   const p = r?.ok && r.status === "done" ? linkPreview(r.result) : DEAD_LINK_PREVIEW;
+  // Installed from here, the one ocaptain app starts at the crew's link (all of someone's games), else this one.
+  const home = session
+    ? ((await crewRsvpLinkPath(db(), playerLinkSecret(), session.target.crewId)) ?? rsvpLinkPath(token))
+    : undefined;
   const origin = publicOrigin();
   return {
     title: { absolute: p.title },
@@ -33,6 +43,7 @@ export async function generateMetadata({ params }: PageProps<"/r/[token]">): Pro
     ...(origin ? { metadataBase: origin } : {}),
     openGraph: { title: p.title, description: p.description, siteName: "ocaptain", type: "website" },
     twitter: { card: "summary_large_image", title: p.title, description: p.description },
+    manifest: manifestFor(home),
   };
 }
 
@@ -74,8 +85,9 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
   const only = v.link.kind === "event" ? v.events[0] : undefined;
 
   const rsvp = v.me ? { action: linkRsvpAction, hidden: { token, personId: v.me.id } } : null;
+  const push = pushConfig();
 
-  return (
+  const content = (
     <div {...crewColorAttr(v.look.color)} className="flex flex-1 flex-col">
       <LinkHero
         look={v.look}
@@ -170,6 +182,8 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
           </p>
         )}
 
+        {v.me && <PushToggle />}
+
         {v.open && (
           <p className="text-center text-xs text-muted">
             Anyone with this link can answer. Your organizer sees who answered and can change it.
@@ -177,6 +191,24 @@ async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "para
         )}
       </div>
     </div>
+  );
+  // Once a name is picked: notifications for that name on this device, offered under a game after an In or
+  // Maybe, and kept with whoever is picked here (ADR 0016 addendum 2026-12-07).
+  return push && v.me && v.pushKinds.length > 0 ? (
+    <PushProvider
+      key={v.me.id}
+      vapidPublicKey={push.publicKey}
+      kinds={v.pushKinds.map((k) => PUSH_KIND_LABELS[k])}
+      pitch={pushPitch(v.pushKinds)}
+      action={linkPushAction}
+      hidden={{ token, personId: v.me.id }}
+      who={`For ${v.me.greeting}, your crew sends`}
+      resync
+    >
+      {content}
+    </PushProvider>
+  ) : (
+    content
   );
 }
 

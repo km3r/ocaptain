@@ -78,6 +78,16 @@ export interface AttentionItem {
   suggestedTools: string[];
 }
 
+/** Where a captain acts on an item: lineups, the charge's money page, the event's update or recap, or the record. */
+export function attentionPath(a: Pick<AttentionItem, "kind" | "eventId" | "seriesId">): string {
+  const base = a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId ?? ""}`;
+  if (a.kind === "no_lineup" && a.eventId) return `${base}/lineups`;
+  if (a.kind === "unpaid" || a.kind === "charge_not_finalized" || a.kind === "payment_claimed") return `${base}/money`;
+  if (a.kind === "game_soon" || a.kind === "maybes_pending") return `${base}#update`;
+  if (a.kind === "recap_ready") return `${base}#recap`;
+  return base;
+}
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 };

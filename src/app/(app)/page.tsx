@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { myAccountPushAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
 import { CrewLine, EmojiTile } from "@/app/_ui/look";
@@ -7,13 +8,17 @@ import { EventCard, hasEnded } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
 import { MarkSeen } from "@/app/_ui/MarkSeen";
 import { NewMenu } from "@/app/_ui/NewMenu";
+import { PushOffer, PushProvider } from "@/app/_ui/PushToggle";
 import { TabHeader } from "@/app/_ui/TabHeader";
 import { Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { draftChatUpdate, getAttention, getCrew, listEvents, type AttentionView } from "@/core/commands";
+import { draftChatUpdate, getAttention, getCrew, listEvents } from "@/core/commands";
+import { PUSH_KINDS } from "@/db/schema";
+import { attentionPath } from "@/domain/attention";
 import { localDate } from "@/domain/time";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { COOKIES } from "@/lib/cookie-names";
 import { read } from "@/lib/run";
+import { captainPushOffer } from "@/lib/push";
 import { newChanges } from "@/lib/seen";
 import { requireCrew } from "@/lib/session";
 
@@ -62,6 +67,13 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
   // A new crew: guide the setup instead of showing filters and an empty activity log.
   const settingUp = info.people < 4 || (events.length === 0 && attention.items.length === 0);
   const urgent = attention.items.filter((a) => a.severity === "high").length;
+  // Offer this captain notifications once per device (ADR 0016 addenda): what needs them in this crew, and
+  // their own games if they play here. The account's switch, the same one as on My games and in Settings.
+  const offerPush = await captainPushOffer(
+    session.user.id,
+    crew.crewId,
+    PUSH_KINDS.filter((k) => info.push.kinds[k]),
+  );
 
   return (
     <CrewScope session={session} tag={false}>
@@ -106,7 +118,7 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
                 {attention.items.map((a) => (
                   <Link
                     key={`${a.kind}:${a.eventId ?? a.seriesId}:${a.chargeId ?? ""}`}
-                    href={attentionHref(a)}
+                    href={attentionPath(a)}
                     className="flex min-h-11 items-start gap-2.5 text-sm leading-snug hover:text-accent"
                   >
                     <span
@@ -164,6 +176,19 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           )
         )}
         <MarkSeen cookie={COOKIES.seen} crewId={crew.crewId} cursor={changes.cursor} />
+
+        {offerPush && (
+          <PushProvider
+            vapidPublicKey={offerPush.vapidPublicKey}
+            kinds={offerPush.kinds}
+            pitch={offerPush.pitch}
+            offerTitle="Notifications for your crew?"
+            action={myAccountPushAction}
+            hidden={{}}
+          >
+            <PushOffer />
+          </PushProvider>
+        )}
       </div>
 
       <div className="flex flex-col gap-2.5 px-5 pt-6 pb-2.5">
@@ -195,16 +220,6 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
       </div>
     </CrewScope>
   );
-}
-
-/** Where to act on each item: lineups, the charge's money page, or the event. */
-function attentionHref(a: AttentionView): string {
-  const base = a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId}`;
-  if (a.kind === "no_lineup" && a.eventId) return `${base}/lineups`;
-  if (a.kind === "unpaid" || a.kind === "charge_not_finalized" || a.kind === "payment_claimed") return `${base}/money`;
-  if (a.kind === "game_soon" || a.kind === "maybes_pending") return `${base}#update`;
-  if (a.kind === "recap_ready") return `${base}#recap`;
-  return base;
 }
 
 /** First run: what to set up, in order. Disappears once there are people and events. */

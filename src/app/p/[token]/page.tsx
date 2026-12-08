@@ -7,10 +7,12 @@ import { Skeleton } from "@/app/_ui/ui";
 import { execute, getPlayerView } from "@/core/commands";
 import { DEAD_LINK, playerSession } from "@/lib/player";
 import { clientIp, overLimit } from "@/lib/rate-limit";
+import { manifestFor } from "@/lib/app-home";
 import { publicOrigin } from "@/lib/link-preview";
 import { read } from "@/lib/run";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
-import { PushToggle } from "@/app/_ui/PushToggle";
+import { PushProvider, PushToggle } from "@/app/_ui/PushToggle";
+import { pushPitch } from "@/app/_ui/voice";
 import { PUSH_KIND_LABELS, pushConfig } from "@/core/push";
 import { playerCalendarAction, playerClaimAction, playerPushAction, playerRsvpAction } from "../actions";
 
@@ -30,11 +32,9 @@ export async function generateMetadata({ params }: PageProps<"/p/[token]">): Pro
     ...(origin ? { metadataBase: origin } : {}),
     referrer: "no-referrer",
     robots: { index: false, follow: false },
-    // Installing from here opens this link (src/app/p/[token]/manifest.webmanifest).
-    manifest: `/p/${encodeURIComponent(token)}/manifest.webmanifest`,
-    appleWebApp: { capable: true, title: "My games" },
-    // iOS ignores the manifest's icons: the crew's own for "Add to Home Screen".
-    icons: { apple: `/p/${encodeURIComponent(token)}/icon/apple` },
+    // Installing from here gives the one ocaptain app, starting at this link while there's no account
+    // (src/lib/app-home.ts).
+    manifest: manifestFor(`/p/${token}`),
   };
 }
 
@@ -58,7 +58,7 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
   if (!session) return <Notice title="Link not working">{DEAD_LINK}</Notice>;
   const v = await read(session.ctx, getPlayerView, { days: 14 });
   const push = pushConfig();
-  return (
+  const content = (
     <div {...crewColorAttr(v.look.color)} className="flex flex-1 flex-col">
       <LinkHero look={v.look} crewName={v.crewName} title={`Hey ${v.person.greeting}`}>
         <p className="text-sm text-ink-2">
@@ -75,14 +75,7 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
 
         <CalendarSubscribe feed={v.calendarFeed ?? null} action={playerCalendarAction} hidden={{ token }} />
 
-        {push && v.pushKinds.length > 0 && (
-          <PushToggle
-            vapidPublicKey={push.publicKey}
-            kinds={v.pushKinds.map((k) => PUSH_KIND_LABELS[k])}
-            action={playerPushAction}
-            hidden={{ token }}
-          />
-        )}
+        <PushToggle />
 
         <div className="flex flex-col items-center">
           <a
@@ -94,6 +87,20 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
         </div>
       </div>
     </div>
+  );
+  // Notifications: the settings card, and an offer under a game right after an In or Maybe (ADR 0016).
+  return push && v.pushKinds.length > 0 ? (
+    <PushProvider
+      vapidPublicKey={push.publicKey}
+      kinds={v.pushKinds.map((k) => PUSH_KIND_LABELS[k])}
+      pitch={pushPitch(v.pushKinds)}
+      action={playerPushAction}
+      hidden={{ token }}
+    >
+      {content}
+    </PushProvider>
+  ) : (
+    content
   );
 }
 

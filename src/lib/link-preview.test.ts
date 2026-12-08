@@ -42,6 +42,7 @@ const view = (over: Partial<RsvpLinkView> = {}): RsvpLinkView => ({
   people: [],
   me: null,
   open: true,
+  pushKinds: [],
   ...over,
 });
 
