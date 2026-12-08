@@ -24,7 +24,13 @@ import { btn, Card, Chevron, Empty, Field, inputClass, SectionTitle, selectClass
 import { PushProvider, PushToggle } from "@/app/_ui/PushToggle";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import { getCrew, getRsvpLink, listActivity, listVenues } from "@/core/commands";
-import { CAPTAIN_PUSH_KIND_LABELS, CAPTAIN_PUSH_KINDS, captainPushKinds, PUSH_KIND_LABELS, PUSH_KINDS } from "@/core/push";
+import {
+  CAPTAIN_PUSH_KIND_LABELS,
+  CAPTAIN_PUSH_KINDS,
+  captainPushKinds,
+  PUSH_KIND_LABELS,
+  PUSH_KINDS,
+} from "@/core/push";
 import { db } from "@/db/client";
 import { captainPushOffer } from "@/lib/push";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
@@ -146,8 +152,8 @@ async function SettingsContent() {
         <Card aria-labelledby="to-you" className="flex flex-col gap-3 text-sm">
           <SectionTitle id="to-you">Notifications to you</SectionTitle>
           <p className="text-ink-2">
-            As a captain of {crew.name}, on your own devices once you turn them on below. Each goes once. Your co-captains
-            choose their own.
+            As a captain of {crew.name}, on your own devices once you turn them on below. Each goes once. Your
+            co-captains choose their own.
           </p>
           <ActionForm action={updateCaptainPushAction}>
             {CAPTAIN_PUSH_KINDS.map((k) => (

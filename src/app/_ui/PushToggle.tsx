@@ -238,7 +238,10 @@ export function PushToggle() {
   if (!p) return null;
   const { can, needsInstall, status, message, kinds, who } = p;
   return (
-    <section aria-labelledby="push-device" className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4">
+    <section
+      aria-labelledby="push-device"
+      className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4"
+    >
       <h2 id="push-device" className="font-display text-lg font-bold">
         Notifications
       </h2>

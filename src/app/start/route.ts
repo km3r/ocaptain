@@ -20,7 +20,9 @@ async function linkWorks(home: string): Promise<boolean> {
 
 export async function GET(req: Request) {
   const go = (path: string) =>
-    NextResponse.redirect(new URL(path, req.url), { headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+    NextResponse.redirect(new URL(path, req.url), {
+      headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    });
   const user = await getSessionUser();
   if (user) {
     const [crews, plays] = await Promise.all([listMemberships(db(), user.id), myPlayers(user.id)]);
