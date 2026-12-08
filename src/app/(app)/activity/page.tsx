@@ -2,15 +2,17 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ActivityLine } from "@/app/_ui/ActivityLine";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { MarkSeen } from "@/app/_ui/MarkSeen";
 import { timeAgo } from "@/app/_ui/time";
 import { Card, Empty, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { listActivity } from "@/core/commands";
+import { COOKIES } from "@/lib/cookie-names";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Activity" };
 
-/** Every change, by people and agents, with Undo (Home's "Recent changes and undo"). */
+/** Every change, by people and agents, with Undo (Settings → Activity, and Home's "new changes" banner). */
 export default function Activity() {
   return (
     <>
@@ -27,6 +29,7 @@ async function ActivityContent() {
   const activity = await read(session.ctx, listActivity, { limit: 100 });
   return (
     <CrewScope session={session} tag="below">
+      <MarkSeen cookie={COOKIES.seen} crewId={session.crew.crewId} cursor={activity.cursor} />
       <div className="px-4">
         <Card className="flex flex-col gap-2">
           {activity.entries.length ? (

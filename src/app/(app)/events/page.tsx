@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { NewMenu } from "@/app/_ui/NewMenu";
 import { TabHeader } from "@/app/_ui/TabHeader";
 import { EventCard } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
@@ -18,14 +19,7 @@ const DAY = 86_400_000;
 export default function Events({ searchParams }: PageProps<"/events">) {
   return (
     <>
-      <TabHeader
-        title="Events"
-        actions={
-          <Link href="/events/new" className={cx(btn.primary, "flex-none")}>
-            New event
-          </Link>
-        }
-      />
+      <TabHeader title="Events" actions={<NewMenu />} />
       <Suspense fallback={<Skeleton heading={false} />}>
         <EventsContent searchParams={searchParams} />
       </Suspense>
@@ -140,7 +134,7 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
             </Link>
           ))}
         </nav>
-        <KindFilter kind={kind} hrefFor={(k) => query(k, past)} />
+        <KindFilter kind={kind} hrefFor={(k) => query(k, past)} inset={4} />
         <div className="flex flex-col gap-5">
           {weeks.length ? (
             weeks.map((w) => (

@@ -6,16 +6,20 @@ import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
 import { CrewLine, EmojiTile } from "@/app/_ui/look";
 import { EventCard, hasEnded } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
+import { MarkSeen } from "@/app/_ui/MarkSeen";
+import { NewMenu } from "@/app/_ui/NewMenu";
 import { PushOffer, PushProvider } from "@/app/_ui/PushToggle";
 import { TabHeader } from "@/app/_ui/TabHeader";
-import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
+import { Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { draftChatUpdate, getAttention, getCrew, listEvents } from "@/core/commands";
 import { PUSH_KINDS } from "@/db/schema";
 import { attentionPath } from "@/domain/attention";
 import { localDate } from "@/domain/time";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
+import { COOKIES } from "@/lib/cookie-names";
 import { read } from "@/lib/run";
 import { captainPushOffer } from "@/lib/push";
+import { newChanges } from "@/lib/seen";
 import { requireCrew } from "@/lib/session";
 
 export default function Home({ searchParams }: PageProps<"/">) {
@@ -36,11 +40,12 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
   const date = new Date();
   const now = date.getTime();
   const today = localDate(date, crew.timezone);
-  const [attention, events, info, lately] = await Promise.all([
+  const [attention, events, info, lately, changes] = await Promise.all([
     read(ctx, getAttention, {}),
     read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
     read(ctx, getCrew, {}),
     read(ctx, listEvents, { from: toIsoDate(parseIsoDate(today) - 86_400_000), to: today }),
+    newChanges(ctx),
   ]);
   // The day after a one-off game: offer to run it back (ideation review M4).
   const runBack = lately.filter(
@@ -158,14 +163,19 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
         {settingUp ? (
           <SetUp people={info.people} organizers={info.organizers.length} />
         ) : (
-          <Link
-            href="/activity"
-            className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 text-sm font-semibold text-accent-ink"
-          >
-            Recent changes and undo
-            <Chevron />
-          </Link>
+          // Only what others (people, agents, links, your other devices) changed since this device last looked.
+          changes.count > 0 && (
+            <Link
+              href="/activity"
+              className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 text-sm font-semibold text-accent-ink"
+            >
+              {changes.more ? `${changes.count}+` : changes.count} new{" "}
+              {changes.count === 1 && !changes.more ? "change" : "changes"} since you last looked
+              <Chevron />
+            </Link>
+          )
         )}
+        <MarkSeen cookie={COOKIES.seen} crewId={crew.crewId} cursor={changes.cursor} />
 
         {offerPush && (
           <PushProvider
@@ -209,42 +219,6 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
         )}
       </div>
     </CrewScope>
-  );
-}
-
-/** "+ New": an event or a series. */
-function NewMenu() {
-  return (
-    <details className="relative flex-none">
-      <summary className={cx(btn.primary, "list-none [&::-webkit-details-marker]:hidden")}>
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          aria-hidden="true"
-        >
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-        New
-      </summary>
-      <div className="absolute right-0 z-20 mt-1 flex w-48 flex-col rounded-xl border border-line bg-surface p-1 shadow-lg">
-        <Link
-          href="/events/new"
-          className="flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold hover:bg-ground"
-        >
-          Event
-        </Link>
-        <Link
-          href="/series/new"
-          className="flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold hover:bg-ground"
-        >
-          Series (league, weekly)
-        </Link>
-      </div>
-    </details>
   );
 }
 
