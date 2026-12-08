@@ -102,9 +102,7 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
           <input type="hidden" name="lineupId" value={l.id} />
           <button className={btn.quiet}>Delete this option</button>
         </form>
-        <p className="text-center text-xs text-muted">
-          Deleting can be undone in Activity (Home → Recent changes and undo).
-        </p>
+        <p className="text-center text-xs text-muted">Deleting can be undone in Activity (Settings → Activity).</p>
       </div>
     </CrewScope>
   );

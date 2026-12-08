@@ -16,6 +16,7 @@ import {
 } from "@/core/commands";
 import type { InputOf, OutputOf } from "@/core/commands/execute";
 import { flushPushSoon } from "./push";
+import { rememberOwnWrite } from "./seen";
 import { actingCrew } from "./session";
 
 /** Why a write was refused before it ran: the page's crew isn't this account's anymore. */
@@ -51,6 +52,8 @@ export async function write<C extends AnyCommand>(
   const r = await execute(ctx, cmd, input, opts);
   if (r.ok && r.status === "done") {
     revalidatePath("/", "layout");
+    // Home's "new changes" counts other people's and devices' changes, not this one's.
+    if (r.activityId && !r.replayed) await rememberOwnWrite(ctx.crewId, r.activityId);
     // set_rsvps may have queued "you moved up" (ADR 0016); invite_player an invite notice (ADR 0017).
     if (cmd.name === "set_rsvps" || cmd.name === "invite_player") flushPushSoon(ctx.crewId);
   }

@@ -272,7 +272,7 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 - `issue_player_link` and `revoke_player_link` take `unlinkAccount`. Replacing or turning off a link also stops the calendar feed made from it. Player and RSVP link changes can't be undone: making a link again is one tap. The UI makes a first link in one tap; replacing and turning off keep the preview.
 - `update_crew` takes `timezone`. Events keep their moment in time, so local times shift.
 - `get_person` adds `recentGames` (the last 60 days and the next 14, with the answer) and `owes`. Coverage positions list `flex` names. Charge shares are ordered by name, so a row doesn't move when it's marked paid, and carry `markedBy`.
-- Activity has its own page, `/activity` (Home's "Recent changes and undo"); Settings shows the last five. On desktop the tab bar becomes a left rail.
+- Activity has its own page, `/activity`; Settings shows the last five and links to it. Home shows "N new changes since you last looked" only when others (co-captains, agents, player and RSVP links, or your other devices) changed something since this device last opened Home or Activity. A cookie per device keeps the newest entry seen and this device's own writes (`src/lib/seen-cookie.ts`); it's UI state, not crew data, so it has no command. On desktop the tab bar becomes a left rail.
 
 **Crew look** ([ADR 0015](decisions/0015-crew-look.md)): `update_crew` takes `emoji` and `color` (sand, sky, clay, chalk); `create_series`, `update_series`, `create_event` and `update_event` take `coverEmoji` (one emoji; null or "" inherits). Events carry a resolved `cover`, and player and RSVP link views a `look`.
 

@@ -8,12 +8,22 @@ export const KINDS: EventSummary["kind"][] = ["league", "tournament", "pickup", 
 export function KindFilter({
   kind,
   hrefFor,
+  inset = 5,
 }: {
   kind: EventSummary["kind"] | undefined;
   hrefFor: (k: EventSummary["kind"] | undefined) => string;
+  /**
+   * The container's right padding (Tailwind units). The row scrolls out to the
+   * screen edge by exactly that much; more would widen the page, and phones then
+   * zoom out and drop the fixed tab bar.
+   */
+  inset?: 4 | 5;
 }) {
   return (
-    <nav aria-label="Filter by kind" className="pill-row -mr-5 flex gap-1.5 overflow-x-auto pr-5">
+    <nav
+      aria-label="Filter by kind"
+      className={cx("pill-row flex gap-1.5 overflow-x-auto", inset === 4 ? "-mr-4 pr-4" : "-mr-5 pr-5")}
+    >
       {[undefined, ...KINDS].map((k) => {
         const on = k === kind;
         return (

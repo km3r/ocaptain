@@ -19,15 +19,19 @@ export interface CookieNames {
   crew: string;
   /** Who someone picked on a crew's shared RSVP links (ADR 0014): signed, one name per crew, path /r. */
   rsvpPicks: string;
+  /** What this device has seen of each crew's activity (src/lib/seen-cookie.ts), for Home's "new changes". */
+  seen: string;
 }
 
 export function cookieNames(production: boolean, checkout: string): CookieNames {
-  if (production) return { authPrefix: undefined, crew: "ocaptain_crew", rsvpPicks: "ocaptain_rsvp_picks" };
+  if (production)
+    return { authPrefix: undefined, crew: "ocaptain_crew", rsvpPicks: "ocaptain_rsvp_picks", seen: "ocaptain_seen" };
   const tag = createHash("sha256").update(checkout).digest("hex").slice(0, 8);
   return {
     authPrefix: `ocaptain-dev-${tag}`,
     crew: `ocaptain_crew_dev_${tag}`,
     rsvpPicks: `ocaptain_rsvp_picks_dev_${tag}`,
+    seen: `ocaptain_seen_dev_${tag}`,
   };
 }
 
