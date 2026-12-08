@@ -26,6 +26,12 @@ const createdAt = () =>
 /** Push notifications players can opt in to (ADR 0016). */
 export const PUSH_KINDS = ["game_reminder", "moved_up", "rsvp_closing"] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
+/**
+ * Push notifications to captains, on their account's devices (ADR 0016 addendum 2026-12-08): an urgent
+ * "Needs attention" item, a spot opening on a full game, a new name added on a shared link.
+ */
+export const CAPTAIN_PUSH_KINDS = ["attention_urgent", "waitlist_spot", "new_name"] as const;
+export type CaptainPushKind = (typeof CAPTAIN_PUSH_KINDS)[number];
 
 export const SERIES_KINDS = ["league", "tournament", "pickup", "open_gym"] as const;
 export type SeriesKind = (typeof SERIES_KINDS)[number];
@@ -358,6 +364,8 @@ export const crewMembers = sqliteTable(
     role: text("role", { enum: ["owner", "organizer"] })
       .notNull()
       .default("organizer"),
+    /** Captain notifications this captain turned off for this crew (ADR 0016 addendum 2026-12-08). */
+    pushOff: text("push_off", { mode: "json" }).$type<CaptainPushKind[]>().notNull().default([]),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.crewId, t.userId] }), index("crew_members_user_idx").on(t.userId)],
@@ -751,12 +759,21 @@ export const pushSubscriptions = sqliteTable(
     endpoint: text("endpoint").notNull().unique(),
     p256dh: text("p256dh").notNull(),
     auth: text("auth").notNull(),
-    /** Where tapping a notification opens: their player link, or My games. */
-    via: text("via", { enum: ["link", "account"] }).notNull(),
+    /**
+     * How it was turned on, and where tapping a notification opens: their player link, My games, or a shared
+     * RSVP link (as whoever picked the name there; ADR 0016 addendum 2026-12-07).
+     */
+    via: text("via", { enum: ["link", "account", "shared"] }).notNull(),
+    /** For `shared`: the link it came through. Replacing or turning off that link stops this device. */
+    rsvpLinkKind: text("rsvp_link_kind", { enum: ["event", "series", "crew"] }),
+    rsvpLinkNonce: text("rsvp_link_nonce"),
     createdAt: createdAt(),
     lastSentAt: integer("last_sent_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("push_subscriptions_person_idx").on(t.personId)],
+  (t) => [
+    index("push_subscriptions_person_idx").on(t.personId),
+    index("push_subscriptions_rsvp_link_idx").on(t.rsvpLinkNonce),
+  ],
 );
 
 /**
@@ -785,6 +802,36 @@ export const pushDeliveries = sqliteTable(
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
   },
   (t) => [index("push_deliveries_pending_idx").on(t.sentAt, t.createdAt)],
+);
+
+/**
+ * Notifications to captains (ADR 0016 addendum 2026-12-08), to their account's devices. Same queue rules as
+ * `push_deliveries`: once per dedupe key ("<kind>:<item>:<user>"), claimed before sending, retried, dropped
+ * after a day.
+ */
+export const captainPushDeliveries = sqliteTable(
+  "captain_push_deliveries",
+  {
+    id: id(),
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    eventId: text("event_id").references(() => events.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: CAPTAIN_PUSH_KINDS }).notNull(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    /** Where tapping it opens, a path in the captain's app ("/events/<id>"). */
+    url: text("url").notNull(),
+    createdAt: createdAt(),
+    sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+    attempts: integer("attempts").notNull().default(0),
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("captain_push_deliveries_pending_idx").on(t.sentAt, t.createdAt)],
 );
 
 // ── Community (ADR 0017) ──

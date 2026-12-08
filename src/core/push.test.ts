@@ -6,9 +6,21 @@ import { execute } from "./commands/execute";
 import { updateCrew, getCrew } from "./commands/crew";
 import { cancelEvent, updateEvent } from "./commands/events";
 import { issuePlayerLink } from "./commands/players";
+import { issueRsvpLink, revokeRsvpLink } from "./commands/rsvp-links";
 import { setRsvps } from "./commands/rsvps";
-import { LINK_SECRET, NOW, setup } from "./commands/testing";
-import { deliverPending, MAX_DEVICES, planScheduled, PushError, savePushSubscription } from "./push";
+import { LINK_SECRET, MAYA_USER, NOW, setup } from "./commands/testing";
+import { playerLinkToken, rsvpLinkPath, rsvpLinkToken } from "./player-links";
+import {
+  deliverPending,
+  MAX_DEVICES,
+  MAX_SHARED_DEVICES,
+  planScheduled,
+  PushError,
+  saveAccountPushSubscription,
+  savePushSubscription,
+  saveSharedPushSubscription,
+  tapUrl,
+} from "./push";
 import { generateVapidKeys, type VapidKeys } from "./webpush";
 
 let t: Awaited<ReturnType<typeof setup>>;
@@ -174,5 +186,111 @@ describe("delivery", () => {
     expect(await t.db.select().from(s.pushSubscriptions)).toHaveLength(1);
     vi.stubEnv("PLAYER_LINK_SECRET", LINK_SECRET);
     expect(await deliverPending(t.db, keys, NOW, { fetchImpl })).toMatchObject({ sent: 1 });
+  });
+});
+
+describe("shared RSVP links (ADR 0016 addendum 2026-12-07)", () => {
+  /** The pickup's shared link, as the page resolves it. */
+  const pickupLink = async () => {
+    const ev = await t.db.query.events.findFirst({ where: eq(s.events.id, t.seeded.pickupId) });
+    if (!ev?.rsvpLinkToken) throw new Error("the demo pickup has a shared link");
+    return { kind: "event" as const, nonce: ev.rsvpLinkToken };
+  };
+  const shared = async (personId: string, sub = device()) =>
+    saveSharedPushSubscription(t.db, { crewId: t.seeded.crewId, personId, link: await pickupLink() }, sub);
+  const rows = () => t.db.select().from(s.pushSubscriptions);
+  const confirmed = async <I extends Record<string, unknown>>(
+    cmd: typeof issueRsvpLink | typeof revokeRsvpLink,
+    input: I,
+  ) => {
+    const p = await execute(t.ctx(), cmd, input as never);
+    if (!p.ok || p.status !== "preview") throw new Error("expected a preview");
+    await t.ok(t.ctx(), cmd, input as never, { confirmToken: p.confirmToken });
+  };
+
+  it("saves for the picked name, a few per person, never pushing out their own devices", async () => {
+    await subscribe(t.seeded.people.jordan, "link");
+    for (let i = 1; i <= MAX_SHARED_DEVICES + 2; i++)
+      expect(await shared(t.seeded.people.jordan, device(i))).toBe("saved");
+    const mine = await rows();
+    expect(mine.filter((x) => x.via === "link")).toHaveLength(1);
+    expect(mine.filter((x) => x.via === "shared")).toHaveLength(MAX_SHARED_DEVICES);
+    await expect(shared(t.seeded.people.jordan, { ...device(), endpoint: "https://evil.test/x" })).rejects.toThrow(
+      PushError,
+    );
+  });
+
+  it("leaves someone's own device alone, and follows whoever is picked on a shared one", async () => {
+    const own = device(1);
+    await savePushSubscription(t.db, { crewId: t.seeded.crewId, personId: t.seeded.people.jordan, via: "link" }, own);
+    expect(await shared(t.seeded.people.sam, own)).toBe("own");
+    const acct = device(2);
+    await saveAccountPushSubscription(t.db, MAYA_USER, acct);
+    expect(await shared(t.seeded.people.sam, acct)).toBe("own");
+
+    const phone = device(3);
+    await shared(t.seeded.people.jordan, phone);
+    await shared(t.seeded.people.sam, phone);
+    const onPhone = (await rows()).filter((x) => x.endpoint === phone.endpoint);
+    expect(onPhone).toEqual([expect.objectContaining({ personId: t.seeded.people.sam, via: "shared" })]);
+    expect((await rows()).find((x) => x.endpoint === own.endpoint)).toMatchObject({
+      personId: t.seeded.people.jordan,
+      via: "link",
+    });
+
+    // Turning it on for themselves (their own link) makes it theirs: no longer the shared link's.
+    await savePushSubscription(t.db, { crewId: t.seeded.crewId, personId: t.seeded.people.sam, via: "link" }, phone);
+    expect((await rows()).find((x) => x.endpoint === phone.endpoint)).toMatchObject({
+      via: "link",
+      rsvpLinkKind: null,
+      rsvpLinkNonce: null,
+    });
+  });
+
+  it("delivers while the link works; replacing or turning it off stops those devices", async () => {
+    await shared(t.seeded.people.ren);
+    await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "waitlist" }] });
+    await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "in" }] });
+    expect(await deliverPending(t.db, keys, NOW, { fetchImpl: ok201() })).toMatchObject({ sent: 1 });
+
+    await confirmed(issueRsvpLink, { eventId: t.seeded.pickupId });
+    expect(await rows()).toEqual([]);
+
+    await shared(t.seeded.people.ren);
+    await confirmed(revokeRsvpLink, { eventId: t.seeded.pickupId });
+    expect(await rows()).toEqual([]);
+  });
+
+  it("won't send through a link that stopped working, even if the device is still stored", async () => {
+    await t.db.insert(s.pushSubscriptions).values({
+      crewId: t.seeded.crewId,
+      personId: t.seeded.people.ren,
+      via: "shared",
+      rsvpLinkKind: "series",
+      rsvpLinkNonce: "an-old-nonce",
+      ...device(),
+    });
+    await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "waitlist" }] });
+    await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "in" }] });
+    const fetchImpl = ok201();
+    expect(await deliverPending(t.db, keys, NOW, { fetchImpl })).toMatchObject({ sent: 0 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await rows()).toEqual([]);
+  });
+
+  it("opens the game's own shared link, else the link it came through", () => {
+    const link = { kind: "series" as const, nonce: "series-nonce" };
+    const sub = { via: "shared" as const, link };
+    expect(tapUrl(sub, { rsvpLinkToken: "event-nonce" }, null, LINK_SECRET)).toBe(
+      rsvpLinkPath(rsvpLinkToken(LINK_SECRET, "event", "event-nonce")),
+    );
+    expect(tapUrl(sub, { rsvpLinkToken: null }, null, LINK_SECRET)).toBe(
+      rsvpLinkPath(rsvpLinkToken(LINK_SECRET, "series", "series-nonce")),
+    );
+    expect(tapUrl({ via: "link", link: null }, undefined, "pt", LINK_SECRET)).toBe(
+      `/p/${playerLinkToken(LINK_SECRET, "pt")}`,
+    );
+    expect(tapUrl({ via: "account", link: null }, undefined, null, null)).toBe("/me");
+    expect(tapUrl(sub, undefined, null, null)).toBeNull();
   });
 });

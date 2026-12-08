@@ -9,10 +9,13 @@ import { answered as answeredOne, answeredAll } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { answerByLink, execute, getRsvpLinkView, joinByLink } from "@/core/commands";
 import { rsvpLinkPath } from "@/core/player-links";
+import { PushError, removePushSubscription, saveSharedPushSubscription } from "@/core/push";
+import { db } from "@/db/client";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import { str, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
+import { flushPushSoon } from "@/lib/push";
 import { failMessage } from "@/lib/run";
 
 /** Pick a name from the list: remembered on this device for every link of this crew (ADR 0014). */
@@ -45,6 +48,8 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
   if (r.status !== "done") return null;
   await rememberPick(session.target.crewId, r.result.person.id);
   revalidatePath(rsvpLinkPath(token));
+  // join_by_link queued "new name" for captains who turned it on.
+  if (r.result.created) flushPushSoon(session.target.crewId);
   return {
     ok: r.result.created ? `Added ${r.result.person.name}. Now answer below.` : `Found you, ${r.result.person.name}.`,
   };
@@ -72,6 +77,7 @@ export async function answerAllAction(_prev: FormState, fd: FormData): Promise<F
     if (r.status === "done" && r.result.waitlisted) waitlisted++;
   }
   revalidatePath(rsvpLinkPath(token));
+  flushPushSoon(session.target.crewId, { captains: true });
   return {
     ok: answeredAll(status, answered, waitlisted),
   };
@@ -95,5 +101,43 @@ export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<Fo
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath(rsvpLinkPath(token));
   if (r.status !== "done") return null;
+  flushPushSoon(session.target.crewId, { captains: true });
   return { ok: answeredOne((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
+}
+
+/**
+ * Notifications on this device for the picked name (ADR 0016 addendum 2026-12-07). Also sent quietly when the
+ * page opens on a device that's already on, so a shared phone follows whoever is answering on it.
+ */
+export async function linkPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const token = str(fd, "token") ?? "";
+  const ip = await clientIp();
+  const ipLimited = await overLimit(["linkIp", ip], ["linkWrite", ip]);
+  if (ipLimited) return { error: ipLimited };
+  const session = await linkSession(token);
+  if (!session) return { error: DEAD_RSVP_LINK };
+  const view = await execute(session.ctx, getRsvpLinkView, { person: str(fd, "personId") ?? "" });
+  if (!view.ok) return { error: failMessage(view) };
+  if (view.status !== "done" || !view.result.me) return { error: "Pick your name first." };
+  if (!view.result.pushKinds.length) return { error: "Your crew doesn’t send notifications." };
+  const endpoint = str(fd, "endpoint") ?? "";
+  if (str(fd, "op") === "off") {
+    await removePushSubscription(db(), view.result.me.id, endpoint);
+    return { ok: "Notifications off on this device." };
+  }
+  try {
+    await saveSharedPushSubscription(
+      db(),
+      {
+        crewId: session.target.crewId,
+        personId: view.result.me.id,
+        link: { kind: session.target.kind, nonce: session.target.nonce },
+      },
+      { endpoint, p256dh: str(fd, "p256dh") ?? "", auth: str(fd, "auth") ?? "" },
+    );
+  } catch (e) {
+    if (e instanceof PushError) return { error: e.message };
+    throw e;
+  }
+  return { ok: "Notifications on." };
 }

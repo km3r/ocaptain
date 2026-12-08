@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeAttention, type EventSnapshot } from "./attention";
+import { attentionPath, computeAttention, type EventSnapshot } from "./attention";
 import { FORMATS } from "./formats";
 import type { Attendee } from "./types";
 
@@ -241,5 +241,14 @@ describe("reminder drafts (M5)", () => {
     expect(kinds(computeAttention(now, [base({ ...past, startsAt: h(-60), endsAt: h(-58), hasAlbum: true })]))).toEqual(
       [],
     );
+  });
+});
+
+describe("attentionPath", () => {
+  it("opens where a captain acts on the item", () => {
+    expect(attentionPath({ kind: "no_lineup", eventId: "e" })).toBe("/events/e/lineups");
+    expect(attentionPath({ kind: "unpaid", eventId: null, seriesId: "s" })).toBe("/series/s/money");
+    expect(attentionPath({ kind: "maybes_pending", eventId: "e" })).toBe("/events/e#update");
+    expect(attentionPath({ kind: "short_positions", eventId: "e" })).toBe("/events/e");
   });
 });

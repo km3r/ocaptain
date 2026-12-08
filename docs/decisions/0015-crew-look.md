@@ -15,7 +15,7 @@ The owner compared three directions on real screens ([canvas](https://claude.ai/
 
 - **Links** (`/p`, `/r`): a full-width header band in the crew colour with the crew emoji and name; the event's cover in a big tile on an event link; a cover tile on each game card; a spots meter when there's a cap; a check on the chosen answer.
 - **App**: Home's header takes the crew colour, with the emoji by the crew name. Nothing else. Cover tiles on captain cards were tried and dropped (owner, 2026-12-05): with no cover of its own, every card repeated the crew emoji.
-- **Installed player links** get the crew's icon (`/p/<token>/icon/<size>`): its emoji on its colour.
+- **Installed player links** get the crew's icon (`/p/<token>/icon/<size>`): its emoji on its colour. Superseded 2026-12-08: one generic ocaptain app for everyone ([ADR 0016](0016-web-push.md), last addendum).
 - **Link previews**: `CoverMark` (`src/app/_ui/brand.tsx`) and `CREW_PALETTE` are there for the Open Graph card (ideation Q1, built on its own branch).
 
 **The crew colour is decorative only** (owner's choice). It paints header bands, emoji tiles, preview cards and icons. Never buttons, chips, links, or anything that shows status. Four light shades, owner-approved: **Sand** (default, the court colour), **Sky**, **Clay**, **Chalk**. All keep ink and secondary text at 4.5:1 or better, and none repeats a status shade; `src/domain/look.test.ts` checks both. Sky sits near the "covered" blue, but tiles are squares with an emoji and never carry text, while status chips are pills with text and an icon (owner kept Sky).

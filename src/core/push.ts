@@ -2,7 +2,8 @@
  * Opt-in push notifications for players (ADR 0016; ideation review B2, approved by the owner). The one
  * place where ocaptain sends anything itself, and only to people who turned it on, on their own device.
  *
- * - Players subscribe a browser on their player link or at /me (savePushSubscription). Like claiming a
+ * - Players subscribe a browser on their player link, at /me, or as the name they picked on a shared RSVP
+ *   link (saveSharedPushSubscription). Like claiming a
  *   link (src/core/account.ts), it's about a device, not crew data, so it isn't a command; the crew-facing
  *   side is: update_crew's pushKinds, get_crew's push counts.
  * - "You moved up" is queued by set_rsvps in its own transaction and delivered right after the response
@@ -16,11 +17,19 @@ import { resolveRsvpMode } from "@/domain/selfRsvp";
 import { formatWhen } from "@/domain/time";
 import * as s from "@/db/schema";
 import type { Crew, Queryable } from "./commands/core";
-import { playerLinkPath, playerLinkSecret, playerLinkToken } from "./player-links";
+import {
+  playerLinkPath,
+  playerLinkSecret,
+  playerLinkToken,
+  rsvpLinkPath,
+  rsvpLinkToken,
+  type RsvpLinkKind,
+} from "./player-links";
 import { isPushEndpoint, sendPush, validKeys, type PushSubscriptionKeys, type VapidKeys } from "./webpush";
 
-export type { PushKind } from "@/db/schema";
+export type { CaptainPushKind, PushKind } from "@/db/schema";
 export const PUSH_KINDS = s.PUSH_KINDS;
+export const CAPTAIN_PUSH_KINDS = s.CAPTAIN_PUSH_KINDS;
 
 /** What each kind is, for Settings and agents. */
 export const PUSH_KIND_LABELS: Record<s.PushKind, string> = {
@@ -29,9 +38,22 @@ export const PUSH_KIND_LABELS: Record<s.PushKind, string> = {
   rsvp_closing: "“RSVPs close soon”, 2 hours before, to people who haven’t answered or said maybe",
 };
 
+/** What each captain kind is (ADR 0016 addendum 2026-12-08), for Settings. */
+export const CAPTAIN_PUSH_KIND_LABELS: Record<s.CaptainPushKind, string> = {
+  attention_urgent:
+    "Urgent “Needs attention” items: a game soon that’s short a position or has no lineup, RSVPs about to close with people unanswered",
+  waitlist_spot: "A spot opened on a full game and someone is on the waitlist",
+  new_name: "Someone new added their name on a shared RSVP link",
+};
+
 const HOUR = 3_600_000;
 /** Devices per person; the oldest goes when a new one subscribes. */
 export const MAX_DEVICES = 10;
+/**
+ * Devices per person through shared RSVP links, where anyone can pick any name: the oldest of these goes, and
+ * they never push out a device the person turned on through their own link or account.
+ */
+export const MAX_SHARED_DEVICES = 3;
 /** Queued notifications older than this are dropped rather than sent late. */
 const STALE_MS = 24 * HOUR;
 const MAX_ATTEMPTS = 3;
@@ -61,7 +83,14 @@ export async function savePushSubscription(
     .values({ ...who, endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth })
     .onConflictDoUpdate({
       target: s.pushSubscriptions.endpoint,
-      set: { ...who, p256dh: sub.p256dh, auth: sub.auth, createdAt: new Date() },
+      set: {
+        ...who,
+        p256dh: sub.p256dh,
+        auth: sub.auth,
+        rsvpLinkKind: null,
+        rsvpLinkNonce: null,
+        createdAt: new Date(),
+      },
     });
   const mine = await db
     .select({ id: s.pushSubscriptions.id })
@@ -72,6 +101,74 @@ export async function savePushSubscription(
   if (extra.length) await db.delete(s.pushSubscriptions).where(inArray(s.pushSubscriptions.id, extra));
 }
 
+/**
+ * Turn on notifications for this browser for the name picked on a shared RSVP link (ADR 0016 addendum
+ * 2026-12-07). The links are an honor system (ADR 0014), so this is held to less than a person's own link:
+ *
+ * - A browser already on through a player link or an account stays as it is (it's someone's own device).
+ * - Saving again moves the browser to whoever is picked now, so a shared phone follows the name in use.
+ * - At most MAX_SHARED_DEVICES per person, the oldest going first, never touching their own devices.
+ * - It belongs to the link it came through: replacing or turning off that link stops it.
+ */
+export async function saveSharedPushSubscription(
+  db: Queryable,
+  who: { crewId: string; personId: string; link: { kind: RsvpLinkKind; nonce: string } },
+  sub: PushSubscriptionKeys,
+): Promise<"saved" | "own"> {
+  if (!isPushEndpoint(sub.endpoint)) throw new PushError("This browser's push service isn't one we know.");
+  if (!validKeys(sub)) throw new PushError("That subscription doesn't look right. Try again.");
+  const [[own], [acct]] = await Promise.all([
+    db
+      .select({ via: s.pushSubscriptions.via })
+      .from(s.pushSubscriptions)
+      .where(eq(s.pushSubscriptions.endpoint, sub.endpoint)),
+    db
+      .select({ id: s.accountPushSubscriptions.id })
+      .from(s.accountPushSubscriptions)
+      .where(eq(s.accountPushSubscriptions.endpoint, sub.endpoint)),
+  ]);
+  if (acct || (own && own.via !== "shared")) return "own";
+  const row = {
+    crewId: who.crewId,
+    personId: who.personId,
+    via: "shared" as const,
+    rsvpLinkKind: who.link.kind,
+    rsvpLinkNonce: who.link.nonce,
+    p256dh: sub.p256dh,
+    auth: sub.auth,
+  };
+  await db
+    .insert(s.pushSubscriptions)
+    .values({ ...row, endpoint: sub.endpoint })
+    .onConflictDoUpdate({
+      target: s.pushSubscriptions.endpoint,
+      set: { ...row, createdAt: new Date() },
+      // Only a shared row moves; one that became someone's own in the meantime stays theirs.
+      setWhere: eq(s.pushSubscriptions.via, "shared"),
+    });
+  const shared = await db
+    .select({ id: s.pushSubscriptions.id })
+    .from(s.pushSubscriptions)
+    .where(and(eq(s.pushSubscriptions.personId, who.personId), eq(s.pushSubscriptions.via, "shared")))
+    .orderBy(asc(s.pushSubscriptions.createdAt));
+  const extra = shared.slice(0, Math.max(0, shared.length - MAX_SHARED_DEVICES)).map((r) => r.id);
+  if (extra.length) await db.delete(s.pushSubscriptions).where(inArray(s.pushSubscriptions.id, extra));
+  return "saved";
+}
+
+/** A shared link was replaced or turned off: the devices that came through it stop. */
+export async function dropSharedLinkSubscriptions(db: Queryable, kind: RsvpLinkKind, nonce: string) {
+  await db
+    .delete(s.pushSubscriptions)
+    .where(
+      and(
+        eq(s.pushSubscriptions.via, "shared"),
+        eq(s.pushSubscriptions.rsvpLinkKind, kind),
+        eq(s.pushSubscriptions.rsvpLinkNonce, nonce),
+      ),
+    );
+}
+
 /** Turn off notifications for this browser (only this person's). */
 export async function removePushSubscription(db: Queryable, personId: string, endpoint: string) {
   await db
@@ -80,7 +177,7 @@ export async function removePushSubscription(db: Queryable, personId: string, en
 }
 
 /** Stop pushes that came through a player link (replaced or turned off) or an account (unlinked). */
-export async function dropPushSubscriptions(db: Queryable, personId: string, via: "link" | "account") {
+export async function dropPushSubscriptions(db: Queryable, personId: string, via: "link" | "account" | "shared") {
   await db
     .delete(s.pushSubscriptions)
     .where(and(eq(s.pushSubscriptions.personId, personId), eq(s.pushSubscriptions.via, via)));
@@ -100,9 +197,12 @@ export async function saveAccountPushSubscription(db: Queryable, userId: string,
       target: s.accountPushSubscriptions.endpoint,
       set: { userId, p256dh: sub.p256dh, auth: sub.auth, createdAt: new Date() },
     });
+  // This browser is the account's now: its per-person /me rows and any shared-link row give way.
   await db
     .delete(s.pushSubscriptions)
-    .where(and(eq(s.pushSubscriptions.endpoint, sub.endpoint), eq(s.pushSubscriptions.via, "account")));
+    .where(
+      and(eq(s.pushSubscriptions.endpoint, sub.endpoint), inArray(s.pushSubscriptions.via, ["account", "shared"])),
+    );
   const mine = await db
     .select({ id: s.accountPushSubscriptions.id })
     .from(s.accountPushSubscriptions)
@@ -131,14 +231,16 @@ export async function removeAccountPushSubscription(db: Queryable, userId: strin
     );
 }
 
-/** A device a notification for a person can go to: theirs (a link or /me), or their account's. */
-interface Device {
+/** A device a notification for a person can go to: theirs (a link, /me or a shared link), or their account's. */
+export interface Device {
   id: string;
   table: "person" | "account";
   endpoint: string;
   p256dh: string;
   auth: string;
-  via: "link" | "account";
+  via: "link" | "account" | "shared";
+  /** For `shared`: the link it came through. */
+  link: { kind: RsvpLinkKind; nonce: string } | null;
 }
 
 /** Each person's devices: their own rows, plus their account's (if linked and active). One per endpoint. */
@@ -158,11 +260,65 @@ async function devicesOf(db: Queryable, personIds: readonly string[]): Promise<M
     const list = out.get(personId) ?? [];
     if (!list.some((x) => x.endpoint === d.endpoint)) out.set(personId, [...list, d]);
   };
-  for (const r of own)
-    add(r.personId, { id: r.id, table: "person", endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth, via: r.via });
+  // Their own devices first, so a browser that is also on through a shared link opens their own page.
+  const ordered = [...own].sort((a, z) => Number(a.via === "shared") - Number(z.via === "shared"));
+  for (const r of ordered)
+    add(r.personId, {
+      id: r.id,
+      table: "person",
+      endpoint: r.endpoint,
+      p256dh: r.p256dh,
+      auth: r.auth,
+      via: r.via,
+      link:
+        r.via === "shared" && r.rsvpLinkKind && r.rsvpLinkNonce
+          ? { kind: r.rsvpLinkKind, nonce: r.rsvpLinkNonce }
+          : null,
+    });
   for (const { personId, d } of linked)
-    add(personId, { id: d.id, table: "account", endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, via: "account" });
+    add(personId, {
+      id: d.id,
+      table: "account",
+      endpoint: d.endpoint,
+      p256dh: d.p256dh,
+      auth: d.auth,
+      via: "account",
+      link: null,
+    });
   return out;
+}
+
+const linkKey = (l: { kind: RsvpLinkKind; nonce: string }) => `${l.kind}:${l.nonce}`;
+
+/** Which of these devices' shared links still work (not replaced, not turned off, series not archived). */
+async function liveSharedLinks(db: Queryable, devices: Iterable<Device>): Promise<Set<string>> {
+  const nonces: Record<RsvpLinkKind, Set<string>> = { event: new Set(), series: new Set(), crew: new Set() };
+  for (const d of devices) if (d.link) nonces[d.link.kind].add(d.link.nonce);
+  const [events, series, crews] = await Promise.all([
+    nonces.event.size
+      ? db
+          .select({ n: s.events.rsvpLinkToken })
+          .from(s.events)
+          .where(inArray(s.events.rsvpLinkToken, [...nonces.event]))
+      : [],
+    nonces.series.size
+      ? db
+          .select({ n: s.series.rsvpLinkToken })
+          .from(s.series)
+          .where(and(inArray(s.series.rsvpLinkToken, [...nonces.series]), isNull(s.series.archivedAt)))
+      : [],
+    nonces.crew.size
+      ? db
+          .select({ n: s.crews.rsvpLinkToken })
+          .from(s.crews)
+          .where(inArray(s.crews.rsvpLinkToken, [...nonces.crew]))
+      : [],
+  ]);
+  return new Set([
+    ...events.flatMap((r) => (r.n ? [`event:${r.n}`] : [])),
+    ...series.flatMap((r) => (r.n ? [`series:${r.n}`] : [])),
+    ...crews.flatMap((r) => (r.n ? [`crew:${r.n}`] : [])),
+  ]);
 }
 
 async function forgetDevice(db: Queryable, d: Pick<Device, "id" | "table">) {
@@ -377,6 +533,30 @@ function linkSecret(): string | null {
 }
 
 /**
+ * Where tapping a notification opens, on our origin: My games for an account; the player link for a device
+ * turned on there; for a shared-link device, the game's own shared link if it has one, else the link it came
+ * through. Null when that needs the link secret and it isn't set (the device waits).
+ */
+export function tapUrl(
+  sub: Pick<Device, "via" | "link">,
+  ev: { rsvpLinkToken: string | null } | undefined,
+  playerToken: string | null | undefined,
+  secret: string | null,
+): string | null {
+  if (sub.via === "account") return "/me";
+  if (!secret) return null;
+  if (sub.via === "shared")
+    return sub.link
+      ? rsvpLinkPath(
+          ev?.rsvpLinkToken
+            ? rsvpLinkToken(secret, "event", ev.rsvpLinkToken)
+            : rsvpLinkToken(secret, sub.link.kind, sub.link.nonce),
+        )
+      : null;
+  return playerToken ? playerLinkPath(playerLinkToken(secret, playerToken)) : null;
+}
+
+/**
  * Send what's queued (optionally one crew's). Each run claims a notification before sending it (a short
  * lease), so a scheduled run and a send right after a response never both send it. A notification is done
  * once any of the person's devices took it; devices the push service says are gone are deleted. Dropped
@@ -422,6 +602,7 @@ export async function deliverPending(
   const personById = new Map(people.map((p) => [p.id, p]));
   const eventById = new Map(events.map((e) => [e.id, e]));
   const secret = linkSecret();
+  const live = await liveSharedLinks(db, [...devices.values()].flat());
 
   for (const d of pending) {
     if (d.eventId && !stillTrue(d, eventById.get(d.eventId), now)) {
@@ -445,12 +626,12 @@ export async function deliverPending(
         await forgetDevice(db, sub);
         continue;
       }
-      const url =
-        sub.via === "account"
-          ? "/me"
-          : person?.playerToken && secret
-            ? playerLinkPath(playerLinkToken(secret, person.playerToken))
-            : null;
+      // Through a shared link: only while that link works. It opens the game's own link if it has one.
+      if (sub.via === "shared" && (!sub.link || !live.has(linkKey(sub.link)))) {
+        await forgetDevice(db, sub);
+        continue;
+      }
+      const url = tapUrl(sub, d.eventId ? eventById.get(d.eventId) : undefined, person?.playerToken, secret);
       if (!url) continue;
       const outcome = await sendPush(
         sub,
@@ -555,25 +736,175 @@ export async function deliverInviteNotices(
   return report;
 }
 
-/** /api/push: plan, then send. */
+// ── Captains (ADR 0016 addendum 2026-12-08) ──────────────────────────────
+// Captains get their own few kinds on their account's devices (the same switch as at /me): an urgent
+// "Needs attention" item, a spot opening on a full game, a new name on a shared link. Each captain turns
+// kinds off per crew (crew_members.push_off). Account-side, not commands, like account push itself.
+
+/** The captain kinds this account gets for this crew; [] when it isn't a captain there. */
+export async function captainPushKinds(db: Queryable, userId: string, crewId: string): Promise<s.CaptainPushKind[]> {
+  const [m] = await db
+    .select({ off: s.crewMembers.pushOff })
+    .from(s.crewMembers)
+    .where(and(eq(s.crewMembers.userId, userId), eq(s.crewMembers.crewId, crewId)));
+  return m ? s.CAPTAIN_PUSH_KINDS.filter((k) => !m.off.includes(k)) : [];
+}
+
+/** Settings → Your notifications: which captain kinds this account gets for this crew. */
+export async function setCaptainPushKinds(
+  db: Queryable,
+  userId: string,
+  crewId: string,
+  kinds: readonly s.CaptainPushKind[],
+) {
+  await db
+    .update(s.crewMembers)
+    .set({ pushOff: s.CAPTAIN_PUSH_KINDS.filter((k) => !kinds.includes(k)) })
+    .where(and(eq(s.crewMembers.userId, userId), eq(s.crewMembers.crewId, crewId)));
+}
+
+/**
+ * Queue a notification for each captain of the crew who has a device and hasn't turned this kind off, once
+ * per captain (`key` + user). Returns how many were queued.
+ */
+export async function queueCaptains(
+  db: Queryable,
+  crewId: string,
+  d: {
+    kind: s.CaptainPushKind;
+    key: string;
+    title: string;
+    body: string;
+    url: string;
+    eventId: string | null;
+  },
+  now: Date,
+): Promise<number> {
+  const captains = await db
+    .selectDistinct({ userId: s.crewMembers.userId, off: s.crewMembers.pushOff })
+    .from(s.crewMembers)
+    .innerJoin(s.accountPushSubscriptions, eq(s.accountPushSubscriptions.userId, s.crewMembers.userId))
+    .where(eq(s.crewMembers.crewId, crewId));
+  let queued = 0;
+  for (const c of captains) {
+    if (c.off.includes(d.kind)) continue;
+    const r = await db
+      .insert(s.captainPushDeliveries)
+      .values({
+        crewId,
+        userId: c.userId,
+        eventId: d.eventId,
+        kind: d.kind,
+        dedupeKey: `${d.key}:${c.userId}`,
+        title: d.title,
+        body: d.body,
+        url: d.url,
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .returning({ id: s.captainPushDeliveries.id });
+    queued += r.length;
+  }
+  return queued;
+}
+
+/**
+ * Send captains' queued notifications (optionally one crew's), with the same claim, retry and drop rules as
+ * deliverPending. Dropped when the account is no longer a captain there or turned the kind off since, or the
+ * game was cancelled or has started.
+ */
+export async function deliverCaptainPending(
+  db: Queryable,
+  keys: VapidKeys,
+  now: Date,
+  { crewId, fetchImpl }: { crewId?: string; fetchImpl?: typeof fetch } = {},
+): Promise<Omit<DeliveryReport, "queued">> {
+  const report = { sent: 0, failed: 0, gone: 0, dropped: 0 };
+  const q = s.captainPushDeliveries;
+  const inCrew = crewId ? [eq(q.crewId, crewId)] : [];
+  const stale = await db
+    .delete(q)
+    .where(and(isNull(q.sentAt), lt(q.createdAt, new Date(now.getTime() - STALE_MS)), ...inCrew))
+    .returning({ id: q.id });
+  report.dropped = stale.length;
+  const unclaimed = or(isNull(q.claimedAt), lt(q.claimedAt, new Date(now.getTime() - LEASE_MS)));
+  const pending = await db
+    .select()
+    .from(q)
+    .where(and(isNull(q.sentAt), lt(q.attempts, MAX_ATTEMPTS), unclaimed, ...inCrew))
+    .orderBy(asc(q.createdAt))
+    .limit(200);
+  if (!pending.length) return report;
+  const userIds = [...new Set(pending.map((d) => d.userId))];
+  const eventIds = [...new Set(pending.flatMap((d) => (d.eventId ? [d.eventId] : [])))];
+  const [members, devices, events] = await Promise.all([
+    db.select().from(s.crewMembers).where(inArray(s.crewMembers.userId, userIds)),
+    db.select().from(s.accountPushSubscriptions).where(inArray(s.accountPushSubscriptions.userId, userIds)),
+    eventIds.length ? db.select().from(s.events).where(inArray(s.events.id, eventIds)) : [],
+  ]);
+  const eventById = new Map(events.map((e) => [e.id, e]));
+
+  for (const d of pending) {
+    const member = members.find((m) => m.userId === d.userId && m.crewId === d.crewId);
+    const ev = d.eventId ? eventById.get(d.eventId) : undefined;
+    const holds = d.eventId ? !!ev && ev.status === "scheduled" && ev.startsAt > now : true;
+    if (!member || member.pushOff.includes(d.kind) || !holds) {
+      await db.delete(q).where(eq(q.id, d.id));
+      report.dropped++;
+      continue;
+    }
+    const [claimed] = await db
+      .update(q)
+      .set({ claimedAt: now, attempts: sql`${q.attempts} + 1` })
+      .where(and(eq(q.id, d.id), isNull(q.sentAt), unclaimed))
+      .returning({ id: q.id });
+    if (!claimed) continue;
+    let delivered = false;
+    for (const sub of devices.filter((x) => x.userId === d.userId)) {
+      const outcome = await sendPush(
+        sub,
+        { title: d.title, body: d.body, url: d.url, tag: `${d.kind}:${d.eventId ?? d.id}` },
+        keys,
+        { topic: `c${d.kind}${d.eventId ?? ""}`.slice(0, 32), ...(fetchImpl ? { fetchImpl } : {}) },
+      );
+      if (outcome === "sent") {
+        delivered = true;
+        report.sent++;
+        await markSent(db, { id: sub.id, table: "account" }, now);
+      } else if (outcome === "gone") {
+        report.gone++;
+        await forgetDevice(db, { id: sub.id, table: "account" });
+      } else report.failed++;
+    }
+    await db
+      .update(q)
+      .set(delivered ? { sentAt: now } : { claimedAt: null })
+      .where(eq(q.id, d.id));
+  }
+  return report;
+}
+
+/** /api/push: plan, then send (captains' "Needs attention" is planned in captain-push.ts, before this). */
 export async function runPush(db: Queryable, keys: VapidKeys, now = new Date()): Promise<DeliveryReport> {
   const queued = await planScheduled(db, now);
   const games = await deliverPending(db, keys, now);
   const invites = await deliverInviteNotices(db, keys, now);
-  return {
-    queued,
-    sent: games.sent + invites.sent,
-    failed: games.failed + invites.failed,
-    gone: games.gone + invites.gone,
-    dropped: games.dropped + invites.dropped,
-  };
+  const captains = await deliverCaptainPending(db, keys, now);
+  const all = [games, invites, captains];
+  const sum = (k: keyof Omit<DeliveryReport, "queued">) => all.reduce((n, r) => n + r[k], 0);
+  return { queued, sent: sum("sent"), failed: sum("failed"), gone: sum("gone"), dropped: sum("dropped") };
 }
 
 /** Sent notifications are kept a week (dedupe), then pruned with the daily housekeeping. */
 export async function prunePushDeliveries(db: Queryable, now = new Date()): Promise<number> {
+  const weekAgo = new Date(now.getTime() - 7 * 24 * HOUR);
   const r = await db
     .delete(s.pushDeliveries)
-    .where(lt(s.pushDeliveries.createdAt, new Date(now.getTime() - 7 * 24 * HOUR)))
+    .where(lt(s.pushDeliveries.createdAt, weekAgo))
     .returning({ id: s.pushDeliveries.id });
-  return r.length;
+  const c = await db
+    .delete(s.captainPushDeliveries)
+    .where(lt(s.captainPushDeliveries.createdAt, weekAgo))
+    .returning({ id: s.captainPushDeliveries.id });
+  return r.length + c.length;
 }
