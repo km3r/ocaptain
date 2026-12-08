@@ -4,8 +4,10 @@ import { Suspense } from "react";
 import {
   changePasswordAction,
   createVenueAction,
+  myAccountPushAction,
   signOutAction,
   revokePlayerInviteAction,
+  updateCaptainPushAction,
   updateCrewAction,
   updatePlayedWithAction,
   updatePushKindsAction,
@@ -19,9 +21,18 @@ import { TimezoneField } from "@/app/_ui/TimezoneField";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { timeAgo } from "@/app/_ui/time";
 import { btn, Card, Chevron, Empty, Field, inputClass, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
+import { PushProvider, PushToggle } from "@/app/_ui/PushToggle";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import { getCrew, getRsvpLink, listActivity, listVenues } from "@/core/commands";
-import { PUSH_KIND_LABELS, PUSH_KINDS } from "@/core/push";
+import {
+  CAPTAIN_PUSH_KIND_LABELS,
+  CAPTAIN_PUSH_KINDS,
+  captainPushKinds,
+  PUSH_KIND_LABELS,
+  PUSH_KINDS,
+} from "@/core/push";
+import { db } from "@/db/client";
+import { captainPushOffer } from "@/lib/push";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-config";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -43,12 +54,18 @@ export default function Settings() {
 async function SettingsContent() {
   const session = await requireCrew();
   const { ctx, user, crew } = session;
-  const [venues, activity, info, crewLink] = await Promise.all([
+  const [venues, activity, info, crewLink, myKinds] = await Promise.all([
     read(ctx, listVenues, {}),
     read(ctx, listActivity, { limit: 5 }),
     read(ctx, getCrew, {}),
     read(ctx, getRsvpLink, { crew: true }),
+    captainPushKinds(db(), user.id, crew.crewId),
   ]);
+  const offer = await captainPushOffer(
+    user.id,
+    crew.crewId,
+    PUSH_KINDS.filter((k) => info.push.kinds[k]),
+  );
   return (
     <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-4 px-4">
@@ -131,6 +148,41 @@ async function SettingsContent() {
             <SubmitButton className={btn.secondary}>Save notifications</SubmitButton>
           </ActionForm>
         </Card>
+
+        <Card aria-labelledby="to-you" className="flex flex-col gap-3 text-sm">
+          <SectionTitle id="to-you">Notifications to you</SectionTitle>
+          <p className="text-ink-2">
+            As a captain of {crew.name}, on your own devices once you turn them on below. Each goes once. Your
+            co-captains choose their own.
+          </p>
+          <ActionForm action={updateCaptainPushAction}>
+            {CAPTAIN_PUSH_KINDS.map((k) => (
+              <label key={k} className="flex min-h-11 items-start gap-2">
+                <input
+                  type="checkbox"
+                  name="captainKinds"
+                  value={k}
+                  defaultChecked={myKinds.includes(k)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
+                />
+                {CAPTAIN_PUSH_KIND_LABELS[k]}
+              </label>
+            ))}
+            <SubmitButton className={btn.secondary}>Save</SubmitButton>
+          </ActionForm>
+        </Card>
+        {offer && (
+          <PushProvider
+            vapidPublicKey={offer.vapidPublicKey}
+            kinds={offer.kinds}
+            pitch={offer.pitch}
+            action={myAccountPushAction}
+            hidden={{}}
+            who="You get"
+          >
+            <PushToggle />
+          </PushProvider>
+        )}
 
         <Card aria-labelledby="played-with" className="flex flex-col gap-3 text-sm">
           <SectionTitle id="played-with">People you’ve played with</SectionTitle>

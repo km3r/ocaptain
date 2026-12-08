@@ -68,7 +68,13 @@ import {
   type InviteAnswer,
 } from "@/core/community";
 import { playerLinkSecret } from "@/core/player-links";
-import { PushError, removeAccountPushSubscription, saveAccountPushSubscription } from "@/core/push";
+import {
+  CAPTAIN_PUSH_KINDS,
+  PushError,
+  removeAccountPushSubscription,
+  saveAccountPushSubscription,
+  setCaptainPushKinds,
+} from "@/core/push";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { isCrewColor, type CrewColor } from "@/domain/look";
@@ -80,8 +86,9 @@ import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
 import { all, bool, int, intOrNull, safeNext, str, strOrNull, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
+import { flushPushSoon } from "@/lib/push";
 import { failMessage, write } from "@/lib/run";
-import { rememberCrew, requireCrew, requirePlayer, requireUser } from "@/lib/session";
+import { actingCrew, rememberCrew, requireCrew, requirePlayer, requireUser } from "@/lib/session";
 
 // ── Account ──────────────────────────────────────────────────────────────
 
@@ -834,6 +841,26 @@ export async function updatePushKindsAction(_prev: FormState, fd: FormData): Pro
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
+/**
+ * Settings → Notifications to you: which captain notifications this account gets for the page's crew (ADR 0016
+ * addendum 2026-12-08). The captain's own preference, like account push: not a command.
+ */
+export async function updateCaptainPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const session = await actingCrew(fd);
+  if (!session) return { error: "You’re not a captain of that crew anymore." };
+  const limited = await overLimit(["accountWrite", session.user.id]);
+  if (limited) return { error: limited };
+  const chosen = all(fd, "captainKinds");
+  await setCaptainPushKinds(
+    db(),
+    session.user.id,
+    session.crew.crewId,
+    CAPTAIN_PUSH_KINDS.filter((k) => chosen.includes(k)),
+  );
+  revalidatePath("/settings");
+  return { ok: "Saved." };
+}
+
 export async function updateSeriesAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateSeries, {
     seriesId: str(fd, "seriesId") ?? "",
@@ -1086,6 +1113,7 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/me");
   if (r.status !== "done") return null;
+  flushPushSoon(player.crewId, { captains: true });
   return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 

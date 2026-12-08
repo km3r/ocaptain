@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
-import { PushToggle } from "@/app/_ui/PushToggle";
+import { PushProvider, PushToggle } from "@/app/_ui/PushToggle";
+import { pushPitch } from "@/app/_ui/voice";
 import { PUSH_KIND_LABELS, pushConfig } from "@/core/push";
 import {
   myAccountCalendarAction,
@@ -101,11 +102,11 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
   const money = views
     .filter(({ p }) => !only || p.crewId === only)
     .flatMap(({ p, v }) => v.money.lines.map((l) => ({ l, personId: p.personId, crew: crewOf(p.crewId, p.crewName) })));
-  const kinds = [...new Set(views.flatMap(({ v }) => v.pushKinds))].map((k) => PUSH_KIND_LABELS[k]);
+  const pushKinds = [...new Set(views.flatMap(({ v }) => v.pushKinds))];
   const push = pushConfig();
   const first = profile.displayName.split(/\s+/)[0] || profile.displayName;
 
-  return (
+  const content = (
     <>
       <header className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
@@ -187,15 +188,7 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
       {players.length > 0 && (
         <>
           <CalendarSubscribe feed={feedFrom(feedUrl)} action={myAccountCalendarAction} hidden={{}} />
-          {push && kinds.length > 0 && (
-            <PushToggle
-              vapidPublicKey={push.publicKey}
-              kinds={kinds}
-              action={myAccountPushAction}
-              hidden={{}}
-              who={several ? "Your crews send" : "Your crew sends"}
-            />
-          )}
+          <PushToggle />
         </>
       )}
 
@@ -231,6 +224,21 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
         <button className={btn.quiet}>Sign out</button>
       </form>
     </>
+  );
+  // One switch for every crew (ADR 0016 addendum), and the offer under a game right after an In or Maybe.
+  return push && pushKinds.length > 0 ? (
+    <PushProvider
+      vapidPublicKey={push.publicKey}
+      kinds={pushKinds.map((k) => PUSH_KIND_LABELS[k])}
+      pitch={pushPitch(pushKinds)}
+      action={myAccountPushAction}
+      hidden={{}}
+      who={several ? "Your crews send" : "Your crew sends"}
+    >
+      {content}
+    </PushProvider>
+  ) : (
+    content
   );
 }
 

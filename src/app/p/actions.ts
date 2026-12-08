@@ -12,6 +12,7 @@ import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import { bool, str, strOrNull, type FormState } from "@/lib/forms";
 import { DEAD_LINK, playerSession } from "@/lib/player";
 import { clientIp, overLimit } from "@/lib/rate-limit";
+import { flushPushSoon } from "@/lib/push";
 import { failMessage } from "@/lib/run";
 
 export async function playerRsvpAction(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -31,6 +32,8 @@ export async function playerRsvpAction(_prev: FormState, fd: FormData): Promise<
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath(`/p/${token}`);
   if (r.status !== "done") return null;
+  // A drop may have opened a spot: tell captains who turned that on (ADR 0016 addendum 2026-12-08).
+  flushPushSoon(session.person.crewId, { captains: true });
   return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 

@@ -25,6 +25,7 @@ import {
 } from "@/domain/selfRsvp";
 import * as s from "@/db/schema";
 import { linkVersion, newLinkNonce, playerLinkSecret, rsvpLinkUrl, type RsvpLinkKind } from "../player-links";
+import { dropSharedLinkSubscriptions, queueCaptains } from "../push";
 import {
   CommandError,
   defineConsequential,
@@ -164,7 +165,10 @@ export const getRsvpLink = defineRead({
   },
 });
 
-/** Compare-and-set the link nonce, so two organizers replacing at once can't both win. */
+/**
+ * Compare-and-set the link nonce, so two organizers replacing at once can't both win. The old link's
+ * notification devices stop with it (ADR 0016 addendum 2026-12-07).
+ */
 async function setNonce(
   ctx: RunContext,
   t: Pick<Target, "kind" | "id" | "title">,
@@ -183,6 +187,7 @@ async function setNonce(
       )
       .returning({ id: s.crews.id });
     if (!r.length) throw new CommandError("conflict", "The crew's link changed just now. Reload and try again.");
+    if (from !== null && from !== to) await dropSharedLinkSubscriptions(ctx.db, "crew", from);
     return;
   }
   const table = t.kind === "event" ? s.events : s.series;
@@ -198,6 +203,7 @@ async function setNonce(
     )
     .returning({ id: table.id });
   if (!r.length) throw new CommandError("conflict", `The link for ${t.title} changed just now. Reload and try again.`);
+  if (from !== null && from !== to) await dropSharedLinkSubscriptions(ctx.db, t.kind, from);
 }
 
 const whereLinks = (t: Target) =>
@@ -295,6 +301,11 @@ export interface RsvpLinkView {
   me: { id: string; name: string; greeting: string } | null;
   /** Someone can answer at least one event here right now (so a name can be added). */
   open: boolean;
+  /**
+   * Push notification kinds the crew allows (ADR 0016): whoever picked a name can turn them on for this device,
+   * for that name.
+   */
+  pushKinds: s.PushKind[];
 }
 
 /**
@@ -376,6 +387,7 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
     people,
     me: me ? { id: me.id, name: me.name, greeting: me.nickname ?? me.name.split(/\s+/)[0] ?? me.name } : null,
     open: events.some((e) => e.canRsvp),
+    pushKinds: s.PUSH_KINDS.filter((k) => !ctx.crew.pushOff.includes(k)),
   };
 }
 
@@ -548,6 +560,20 @@ export const joinByLink = defineWrite({
 
     const [p] = await ctx.db.insert(s.people).values({ crewId: ctx.crewId, name, positions: [] }).returning();
     if (!p) throw new Error("insert returned no row");
+    // Captains who turned it on hear about a newcomer (ADR 0016 addendum 2026-12-08); sent after the response.
+    await queueCaptains(
+      ctx.db,
+      ctx.crewId,
+      {
+        kind: "new_name",
+        key: `new_name:${p.id}`,
+        title: `${p.name} added their name`,
+        body: `On ${link.kind === "crew" ? "the crew’s RSVP link" : `the link for ${t.title}`}. Check it’s someone you know.`,
+        url: `/people/${p.id}`,
+        eventId: null,
+      },
+      ctx.now,
+    );
     return {
       result: { person: { id: p.id, name: p.name }, created: true },
       summary:

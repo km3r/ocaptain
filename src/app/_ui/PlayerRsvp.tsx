@@ -6,6 +6,7 @@
  */
 import { startTransition, useActionState, useOptimistic } from "react";
 import { Message } from "@/app/_ui/forms";
+import { PushNudge, usePushAnswered } from "@/app/_ui/PushToggle";
 import { cx, inputClass } from "@/app/_ui/ui";
 import type { RsvpStatus } from "@/domain/types";
 import type { FormState } from "@/lib/forms";
@@ -38,7 +39,13 @@ export function PlayerRsvp({
   /** 1 = next in when a spot opens. */
   waitlistPlace?: number | null;
 }) {
-  const [state, action, pending] = useActionState(rsvp.action, null);
+  const pushAnswered = usePushAnswered();
+  // After an In or Maybe is saved, this card offers notifications (once per page; ADR 0016).
+  const [state, action, pending] = useActionState(async (prev: FormState, fd: FormData) => {
+    const r = await rsvp.action(prev, fd);
+    if (r?.ok && fd.get("status") !== "out") pushAnswered?.(eventId);
+    return r;
+  }, null);
   const [shown, setShown] = useOptimistic(status);
   return (
     <form
@@ -117,6 +124,7 @@ export function PlayerRsvp({
         />
       </details>
       <Message state={state} />
+      <PushNudge eventId={eventId} />
     </form>
   );
 }

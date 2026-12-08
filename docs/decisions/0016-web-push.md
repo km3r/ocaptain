@@ -47,3 +47,45 @@ Constraints: no SMS or email (cost, carrier rules, and a phone number or email a
 
 - At `/me`, "Turn on notifications" now subscribes the browser for the **account** (`account_push_subscriptions`), not one person: a notification for any person linked to the account goes to its devices, crews joined later included. Each crew's kinds still apply to its own games. Per-person rows (player links, and `/me` before this) keep working; saving an account subscription replaces the same browser's per-person `/me` rows, and a person's devices are deduplicated by endpoint when sending. Unlinking a person stops it at once (the link between person and account is what's followed).
 - A fourth thing can be sent, only to someone who turned it on in their profile: "Maya invited you to Thursday Crew" (ADR 0017). The invite row is its own queue (`crew_player_invites.notified_at`, claimed before sending), sent right after `invite_player` like `moved_up`, or by the next scheduled run; not announced if more than a day old. It names the inviter and the crew, nothing else.
+
+## Addendum (2026-12-07): offering notifications at the right moment
+
+The settings card sat at the bottom of the page, where few people found it. Now ocaptain offers notifications twice, each time with a "Not now" that this device remembers (`localStorage`, one key for both). The settings card stays either way.
+
+- **Right after an answer.** On a player link or at /me, an In or Maybe that saves shows a small offer under that game: what this crew sends, in one sentence (`pushPitch` in `src/app/_ui/voice.ts`), with Turn on and Not now. It appears on the latest answer only, never after a Can't, and not when this device is already on or has blocked notifications. On an iPhone in a Safari tab it explains Add to Home Screen instead, with "Got it".
+- **A captain who plays.** On Home, a captain who is also a player in the current crew (a new crew with "I play too", or added later) sees the same offer. It turns on the account's switch, the same one as at /me. Captains who don't play aren't asked: nothing would be sent to them.
+- **On shared RSVP links too**, once someone has picked their name: the same offer under a game, and the settings card at the bottom. See below.
+
+One client provider per page (`PushProvider` in `src/app/_ui/PushToggle.tsx`) keeps this device's state, so the offer and the settings card always agree. Without push set up, or with every kind off, neither shows.
+
+### Shared RSVP links can turn notifications on (owner's call, 2026-12-07)
+
+This reverses "Shared RSVP links can't subscribe: they aren't a person". Most players answer on the group chat's link, never on a player link, so without this the offer reached few of them. A shared link is an honor system (ADR 0014): anyone with it can pick any name. Notifications follow the same honor system, with limits so it can't be used against someone:
+
+- **For the picked name, on this device** (`saveSharedPushSubscription`, `via = "shared"`). They get the same kinds as on a player link. What a notification says is no more than the link already shows about that person (a game, a time, their own answer), though it can name a game of theirs that isn't on that particular link (an event link only shows one game).
+- **Someone's own device is never taken over.** A browser already on through a player link or an account stays theirs; turning on through their own link or account later makes a shared row theirs.
+- **At most 3 devices per person through shared links**, the oldest going first, never counting or pushing out their own devices. Someone picking another's name can at worst push out that person's other shared-link devices, not their player link or account.
+- **The device follows whoever is picked.** When a shared link opens on a device that's already on, it saves the device again for the name picked now (rate limited like other link writes), so a phone several people answer on doesn't keep notifying the first one.
+- **It belongs to the link it came through** (`rsvp_link_kind`, `rsvp_link_nonce`). Replacing or turning off that link deletes those devices at once, and delivery checks again and drops any whose link no longer works. A notification opens the game's own shared link if it has one, else the link it came through.
+- **On iPhone**, notifications need the app on the Home Screen; installing from a shared link starts at that crew's link (see the next addendum). The name has to be picked again there: the installed app has its own cookies.
+
+## Addendum (2026-12-08): one app for everyone, and notifications to captains (owner's call)
+
+**One installable app.** "Add to Home Screen" from any page installs the same "ocaptain" app (one manifest, `id: "/"`, the app icon), replacing the per-link apps ("My games" with the crew's emoji, ADR 0015). It opens `/start` (`src/app/start/route.ts`), which sends each person to their place:
+
+- signed in and a captain of a crew: that crew's Home;
+- signed in and only a player: My games;
+- no account: the link the app was installed from, if it still works: their player link, or for a shared link the crew's link (all their games) when the crew has one, else that link;
+- otherwise: sign in.
+
+A Home Screen app on iPhone doesn't share Safari's cookies, so a player without an account can't be recognised by a cookie. Player and shared link pages link the manifest as `/manifest.webmanifest?home=<their link>`, and the manifest puts it in the start URL (`/start?home=…`). It's the same credential as the page's own URL; `/start` only accepts a player or shared link path (`src/lib/app-home.ts`) and checks it still works, so it can't redirect anywhere else.
+
+**Captains get their own notifications**, on their account's devices (the same switch as at /me, now also in Settings and offered on Home to every captain, not only those who play). The owner chose three kinds (`CAPTAIN_PUSH_KINDS`), all on by default; each captain turns them off per crew in Settings → Notifications to you (`crew_members.push_off`):
+
+- `attention_urgent`: a "Needs attention" item turned urgent: a game soon that's short a position or has no lineup, RSVPs about to close with people unanswered, maybes pending (`URGENT_ATTENTION` in `src/core/captain-push.ts`). Not money items: "a player says they paid" was offered and not chosen.
+- `waitlist_spot`: a spot opened on a full game and someone is on the waitlist.
+- `new_name`: someone new added their name on a shared RSVP link (queued by `join_by_link`, like `set_rsvps` queues "you moved up").
+
+The first two come from the same brief as Home's attention card and `get_attention` (read as one of the crew's captains), planned by the scheduled run and right after a player answers (`flushPushSoon(crewId, { captains: true })`), so a drop that opens a spot doesn't wait 15 minutes. Each goes once per captain and item (`captain_push_deliveries`, same claim, retry and one-day drop rules as players'), and is dropped if the game was cancelled or started, the account is no longer a captain there, or it turned that kind off since. Tapping opens where Home's item would (`attentionPath`), or the new person.
+
+Choosing kinds is the captain's own preference about their devices, so like account push it isn't a command; agents can't change it.
