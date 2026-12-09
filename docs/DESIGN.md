@@ -117,7 +117,9 @@ Crew ──< Person ──< PersonPosition
 
 ### 5.1 Single-middle "typewriter" (house rule)
 
-Some rec leagues let a team with **one middle** keep that player at the net the whole match. It's off by default and enabled per series (`allowTypewriter`), or per event for a one-off event with no series (`events.allowTypewriter`, set in New/Edit event or `create_event` / `update_event`). Series events always follow their series. Lineups can then pick system `typewriter`. Supported on `6s_5-1` and `6s_6-2`.
+Some rec leagues let a team with **one middle** keep that player at the net the whole match. It's off by default and set per series (`allowTypewriter`) and per event (`events.allowTypewriter`): a checkbox right under Format on New/Edit event and New series, whenever the format has it, and `create_event` / `update_event` / `update_series`. A series event follows its series unless it says otherwise; the event's checkbox starts at the series' rule, and a value equal to the series' is stored as "follow the series" (null). Lineups can then pick system `typewriter`. Supported on `6s_5-1` and `6s_6-2`.
+
+- **Who's coming**: with the rule on and no lineup yet, coverage tries both systems and uses the one that leaves fewer slots open, so one middle in reads as covered ("· single middle"), not "short 1 MB". The attention feed does the same. Once there's a lineup, its system decides.
 
 - **Slots**: the format's `MB1` becomes the **locked middle** (shown "Stays front"). `MB2` becomes **FLEX**, which takes anyone and never raises an off-position warning.
 - **The middle's path**: zone **4 → 3 → 2 → back to 4** (carriage return), one step per rotation. The middle never reaches the back row and so **never serves**.
@@ -171,7 +173,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
 
-**New and edit event** ([complexity review](reviews/2026-12-09-complexity-review.md) §2) ask only the essentials: series (or one-off), title, kind, format, the one-off's single-middle rule, date, start time and venue. Picking a series fills in its kind, format and venue (a one-off starts as Pickup; format is always asked). The venue picker has "+ New venue…", which adds one inline (name, address) and picks it. Length, court, opponent, capacity, RSVP close, notes, chat and album links, cover and "Keep off the crew link" wait in a collapsed **More options**, which says in one muted line what's set inside ("Court 2 · cap 12 · GroupMe"). The new-series form and the series settings fold keep their chat, album, cover and crew-link options there too; single middle stays visible.
+**New and edit event** ([complexity review](reviews/2026-12-09-complexity-review.md) §2) ask only the essentials: series (or one-off), title, kind, format with the single-middle checkbox under it, date, start time and venue. Picking a series fills in its kind, format and venue (a one-off starts as Pickup; format is always asked). The venue picker has "+ New venue…", which adds one inline (name, address) and picks it. Length, court, opponent, capacity, RSVP close, notes, chat and album links, cover and "Keep off the crew link" wait in a collapsed **More options**, which says in one muted line what's set inside ("Court 2 · cap 12 · GroupMe"). The new-series form and the series settings fold keep their chat, album, cover and crew-link options there too; single middle stays visible.
 
 Settings works like a phone's: rows that open sub-pages, each sub-page with a back link to Settings, and the Settings tab stays active on them. A card explains itself in one line; anything longer goes in a "How this works" fold (complexity review 2026-12-09 §5.4).
 

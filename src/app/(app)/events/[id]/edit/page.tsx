@@ -36,8 +36,7 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
           <EditEventFields
             title={e.title}
             format={e.format}
-            allowTypewriter={e.houseRules.allowTypewriterOverride ?? false}
-            inSeries={e.series !== null}
+            allowTypewriter={e.houseRules.allowTypewriter}
             lineupCount={e.lineupCount}
             date={e.localDate}
             time={e.localTime}
