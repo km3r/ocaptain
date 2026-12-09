@@ -137,9 +137,9 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 ```
 /                       Home: upcoming events, needs-attention, quick add
 /events                 List/calendar, filter by kind
-/events/[id]            Event: header · RSVPs · Lineups · Money
+/events/[id]            Event: header · Who's coming (count, coverage chips; details and subs folded) · Lineups · Money · Share
 /events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
-/series/[id]            Series: schedule, roster, settings, season charges
+/series/[id]            Series: next games (rest folded), roster (folded), share, settings, season charges
 /people                 Roster pool: positions, balance (attendance % later)
 /people/[id]            Person detail, history, owed
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)

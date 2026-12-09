@@ -499,6 +499,8 @@ test("a sub the captain played with: asked from a short game, joins at My games,
       .first()
       .getAttribute("href")) ?? "/",
   );
+  // Short a middle: the line under the coverage chips offers the subs, in the coverage fold.
+  await maya.getByText(/Ask a sub \(1\)/).click();
   const subs = maya.getByRole("region", { name: "Subs you’ve played with" });
   await expect(subs).toContainText("Noa Brooks");
   await expect(subs).toContainText("Played together 3 times");
