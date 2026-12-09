@@ -59,7 +59,7 @@ Crew ──< Person ──< PersonPosition
   - Pickup events can live without a series (ad-hoc).
 - **Event**: one occurrence. Start/end, venue, opponent/court (league), notes, **chat link override**, capacity, RSVP deadline, status (`scheduled | cancelled`). Inherits format, chat and venue from its series. A one-off event (no series) picks its own format and can carry its own single-middle house rule (§5.1). The format can change only while the event has no lineups.
 - **Rsvp**: (event, person) → `in | maybe | out | invited | waitlist`, plus a note ("late, 7:30"), who set it (organizer/self) and when.
-- **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to any event in that series as a new option (people since archived are left out).
+- **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to any event in that series as a new option (people since archived are left out). The UI says "plan" for an option, "★ (using this one)" for the primary, and "starting lineup for the season" for a template; code and tools keep the domain names.
 - **LineupSlot**: (lineup, slot key, person). Slot keys come from the format (e.g. `S`, `OH1`, `MB2`, `L`, `BENCH*`). Order matters for rotation.
 - **Charge**: money attached to an event _or_ a series. Total amount, label ("court rental", "league fee"), split rule, who collects (a person), status `draft | final`.
 - **ChargeShare**: (charge, person) → amount owed (cents), `paid_at`, method note, `marked_by` (audit and undo). Shares are **materialised**, so changing the attendee list prompts "re-split?" instead of silently changing what people owe.
@@ -67,7 +67,8 @@ Crew ──< Person ──< PersonPosition
 ### Money rules
 
 - All amounts are integer cents. Currency per crew (default USD).
-- Split rules: `even_attendees` (people with RSVP `in` when finalised), `even_roster` (series roster), `per_head` (fixed amount × attendees), `custom`.
+- Split rules: `even_attendees` (people with RSVP `in` when finalised), `even_roster` (series roster), `per_head` (fixed amount × attendees), `custom`. In the UI an event's cost always splits over who's in and a series fee over the roster; the only choice is whether the amount is the total or per person ([complexity review](reviews/2026-12-09-complexity-review.md) 2.7). `add_charge` keeps every rule for agents.
+- UI words (review 5.3): a draft is an **estimate**, finalising is **Lock amounts**, a re-split is **Change the split**, and the collector is **Who collects** (whoever paid the venue). Commands, tool fields and stored values keep `draft`, `finalize`, `resplit` and `collector`. Who collects defaults to the signed-in captain when they're on the crew's list.
 - Rounding: remainder cents go to the collector's own share (or the first shares) so the total always reconciles exactly. Covered by unit tests.
 - A charge is **draft** until finalised. Finalising locks the shares, and any re-split later is explicit.
 - Draft charges store **no shares**. Estimates are computed live from current RSVPs (total ÷ current attendees for `even`) and labelled as such to players ("Est. $12 · final when RSVPs close"). Only finalised shares count as owed.
@@ -142,7 +143,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /people                 Roster pool: positions, balance (attendance % later)
 /people/[id]            Person detail, history, owed
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
-/events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
+/events/[id]/money      Event money: collected, charges with shares, mark paid, change the split, who-owes text
 /series/[id]/money      Series charges (season fee over the roster)
 /settings               Crew, captains and invites, player links, defaults
 /settings/agents        Connected agents and tokens, with scopes and Disconnect
@@ -221,7 +222,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 
 ### 11.1 Principles
 
-1. **Parity by construction.** Every UI action is a command, and every command is an MCP tool. No "agent-only" or "UI-only" behaviour.
+1. **Parity by construction.** Every UI action is a command, and every command is an MCP tool. No "agent-only" or "UI-only" behaviour. A UI form may offer fewer choices than its tool to stay simple (an event cost always splits over who's in, §3), but never a behaviour the tool lacks.
 2. **Same rules for everyone.** Agents hit the same validation, crew scoping, privacy rules and domain checks as the UI. They are not a privileged backdoor.
 3. **Preview, then commit** for anything consequential, so the agent can show the user exactly what will happen (Duet's approval moment) before it happens.
 4. **Everything is attributable and undoable** where it can be: the activity log records the actor ("Maya via Claude").
@@ -325,7 +326,7 @@ MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint
 
 ### 11.5 Attention feed (what Duet surfaces proactively)
 
-`get_attention` returns items sorted by urgency, each with a human sentence, the event, and the tools that resolve it:
+`get_attention` returns items sorted by urgency, each with a human sentence, the event, and the tools that resolve it. Titles and details are plain words people and agents read as-is, and never contradict each other: "Week 4 vs Net Results: short a middle", then "7 are in, but only Sam plays middle first (Diego can cover)." (coverage counts first choices, so a full court can still be short).
 
 | Kind                   | When                                                                                                                                                          | Suggested tools                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
