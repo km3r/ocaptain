@@ -164,7 +164,7 @@ export function describeWarning(w: LineupWarning, { nameOf, format, system = "st
     case "system_unsupported":
       return `${format.label} doesn't support single-middle lineups.`;
     case "system_not_allowed":
-      return "Single middle isn't allowed here. Turn on the house rule (in the series, or on the event if it's a one-off), or switch to standard.";
+      return "Single middle isn't allowed here. Turn it on for the event (Edit, under Format) or switch to standard.";
     case "empty_slot":
       return w.optional
         ? `No ${label(w.slot) === "L" ? "libero" : label(w.slot)} (optional).`
