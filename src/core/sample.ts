@@ -46,7 +46,16 @@ export async function startSample(
     const had = await mySample(tx, userId);
     if (had) return { crewId: had.crewId, created: false };
     const demo = await seedDemo(tx, now, { timezone, sampleUntil: new Date(now.getTime() + SAMPLE_DAYS * DAY) });
-    await tx.insert(s.crewMembers).values({ crewId: demo.crewId, userId, role: "owner" });
+    // Nothing in a sample buzzes a phone: its games are made up, and "Week 4 is short" would read as real.
+    // Settings can turn them on, as in any crew, for a captain who wants to see what they look like.
+    // Nor do its games count as having played with anyone (ADR 0017).
+    await tx
+      .update(s.crews)
+      .set({ pushOff: [...s.PUSH_KINDS], playedWithSuggestions: false })
+      .where(eq(s.crews.id, demo.crewId));
+    await tx
+      .insert(s.crewMembers)
+      .values({ crewId: demo.crewId, userId, role: "owner", pushOff: [...s.CAPTAIN_PUSH_KINDS] });
     // A few lines in Activity, so that page isn't empty either. Not undoable: nothing real happened.
     const ago = (h: number) => new Date(now.getTime() - h * 3600_000);
     const entry = { crewId: demo.crewId, input: {}, undo: null };

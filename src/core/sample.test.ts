@@ -33,8 +33,11 @@ describe("sample crew", () => {
     expect(crew).toMatchObject({ name: "Thursday Crew", timezone: "Europe/Berlin" });
     expect(crew?.sampleUntil).toEqual(new Date(NOW.getTime() + SAMPLE_DAYS * DAY));
     expect(await db.select().from(s.crewMembers).where(eq(s.crewMembers.crewId, crewId))).toMatchObject([
-      { userId: "u1", role: "owner" },
+      { userId: "u1", role: "owner", pushOff: [...s.CAPTAIN_PUSH_KINDS] },
     ]);
+    // Nothing in it sends a notification.
+    expect(crew?.pushOff).toEqual([...s.PUSH_KINDS]);
+    expect(crew?.playedWithSuggestions).toBe(false);
     // No other accounts, and nobody in it is anybody's account.
     expect((await db.select().from(s.user)).map((u) => u.id).sort()).toEqual(["u1", "u2"]);
     expect((await db.select().from(s.people).where(eq(s.people.crewId, crewId))).every((p) => !p.userId)).toBe(true);
