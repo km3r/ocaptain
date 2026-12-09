@@ -228,7 +228,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                         <span className="flex flex-col">
                           <span className="font-semibold">
                             {l.name}
-                            {l.isPrimary && <span className="text-accent"> ★ primary</span>}
+                            {l.isPrimary && <span className="text-accent"> ★ (using this one)</span>}
                           </span>
                           <span className="text-[13px] text-muted">
                             {l.system === "typewriter" ? "Single middle" : "Standard"}
@@ -250,7 +250,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
               <form action={newLineupAction} className="flex flex-wrap gap-2">
                 <input type="hidden" name="eventId" value={e.id} />
                 <button className={e.lineups.length ? btn.secondary : btn.primary}>
-                  {e.lineups.length ? "+ New option" : "Suggest a lineup"}
+                  {e.lineups.length ? "+ Another plan" : "Suggest a lineup"}
                 </button>
               </form>
             )}

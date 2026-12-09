@@ -2,7 +2,7 @@ import { applyLineupTemplateAction } from "@/app/actions";
 import type { LineupTemplateView } from "@/core/commands";
 import { btn } from "./ui";
 
-/** "From a template": one button per series lineup template; each makes a new option for this event. */
+/** One button per series lineup template ("starting lineup" in the UI); each makes a new plan for this event. */
 export function TemplatePicker({
   eventId,
   seriesName,
@@ -15,7 +15,7 @@ export function TemplatePicker({
   if (!templates.length) return null;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm text-ink-2">From a {seriesName} template:</p>
+      <p className="text-sm text-ink-2">New plan from a {seriesName} starting lineup:</p>
       <div className="flex flex-wrap gap-2">
         {templates.map((t) => (
           <form key={t.id} action={applyLineupTemplateAction}>

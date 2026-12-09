@@ -249,8 +249,8 @@ export function LineupBuilder(props: Props) {
 
   return (
     <div className="flex flex-col gap-4 px-4">
-      {/* Options */}
-      <nav aria-label="Lineup options" className="pill-row -mx-4 flex gap-1.5 overflow-x-auto px-4">
+      {/* Plans (lineup options) */}
+      <nav aria-label="Plans" className="pill-row -mx-4 flex gap-1.5 overflow-x-auto px-4">
         {props.options.map((o) => {
           const on = o.id === lineup.id;
           return (
@@ -267,7 +267,7 @@ export function LineupBuilder(props: Props) {
               )}
             >
               {o.name}
-              {o.isPrimary && <span aria-label="primary"> ★</span>}
+              {o.isPrimary && <span aria-label="(using this one)"> ★</span>}
             </Link>
           );
         })}
