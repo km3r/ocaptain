@@ -2,7 +2,7 @@
  * "Needs attention": the shared feed behind Home's attention card and the
  * agent tool `get_attention` (DESIGN §11.5). Pure: callers pass snapshots.
  */
-import { computeCoverage, type Coverage } from "./coverage";
+import { coverageFor, type Coverage } from "./coverage";
 import { POSITION_LABELS, type FormatDef, type LineupSystem } from "./formats";
 import { formatCents, summarizeShares, type ShareState } from "./money";
 import type { Attendee } from "./types";
@@ -33,6 +33,8 @@ export interface EventSnapshot {
   format: FormatDef;
   /** System of the primary lineup, if any. */
   system?: LineupSystem;
+  /** The single-middle house rule: without a lineup, coverage then also tries a single middle (DESIGN §5.1). */
+  allowTypewriter?: boolean;
   attendees: readonly Attendee[];
   lineupCount: number;
   /**
@@ -216,12 +218,13 @@ export function computeAttention(
     const sev = (urgent: boolean): Severity => (urgent ? "high" : "medium");
 
     if (upcoming && ev.format.onCourt > 0) {
-      const cov = computeCoverage(ev.format, ev.attendees, ev.system);
+      const rule = { system: ev.system, allowTypewriter: ev.allowTypewriter ?? false };
+      const cov = coverageFor(ev.format, ev.attendees, rule).coverage;
       // Further out than 3 days, only flag a definite shortage: still short even
       // if everyone who hasn't answered says yes. "Nobody's answered yet" isn't short.
       const soon = within(3 * DAY);
       const allCome = ev.attendees.map((a) => (a.status === "invited" ? { ...a, status: "in" as const } : a));
-      const ifAllCome = computeCoverage(ev.format, allCome, ev.system);
+      const ifAllCome = coverageFor(ev.format, allCome, rule).coverage;
       if (cov.short && (soon || ifAllCome.short)) {
         const short = soon ? shortWords(cov, ev.attendees) : shortWords(ifAllCome, allCome);
         items.push({
