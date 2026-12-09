@@ -1,29 +1,22 @@
-/** Fields shared by the new-event and edit-event forms. */
-import type { EventDetail, VenueView } from "@/core/commands";
+/**
+ * "More options" of the new-event and edit-event forms (complexity review
+ * 2.1): everything a game can do without. Collapsed; when closed it says
+ * what's set inside. The always-visible fields are in EventFormatFields.tsx.
+ */
+import type { EventDetail } from "@/core/commands";
 import { localDate, localTime } from "@/domain/time";
 import { EmojiField } from "./LookFields";
-import { Field, inputClass, selectClass } from "./ui";
+import { MoreOptions } from "./MoreOptions";
+import { DEFAULT_LENGTH_MINUTES } from "./options-summary";
+import { Field, inputClass } from "./ui";
 
-export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: EventDetail; timeZone: string }) {
+export function EventFields({ e, timeZone }: { e?: EventDetail; timeZone: string }) {
   const deadline = e?.rsvpDeadline ? new Date(e.rsvpDeadline) : null;
-  const duration = e?.endsAt ? Math.round((Date.parse(e.endsAt) - Date.parse(e.startsAt)) / 60_000) : 120;
+  const duration = e?.endsAt
+    ? Math.round((Date.parse(e.endsAt) - Date.parse(e.startsAt)) / 60_000)
+    : DEFAULT_LENGTH_MINUTES;
   return (
-    <>
-      <EmojiField
-        name="coverEmoji"
-        label="Cover"
-        hint="Shows on links, link previews and the event card. Empty = the series' cover, or the crew emoji."
-        defaultValue={e?.coverOverride ?? null}
-        placeholder={e && !e.coverOverride ? e.cover : "🏐"}
-      />
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Date">
-          <input name="date" type="date" required defaultValue={e?.localDate} className={inputClass} />
-        </Field>
-        <Field label="Start time">
-          <input name="time" type="time" required defaultValue={e?.localTime ?? "19:00"} className={inputClass} />
-        </Field>
-      </div>
+    <MoreOptions>
       <Field label="Length (minutes)">
         <input
           name="durationMinutes"
@@ -35,16 +28,6 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
           className={inputClass}
         />
       </Field>
-      <Field label="Venue">
-        <select name="venue" defaultValue={e?.venue?.id ?? ""} className={selectClass}>
-          <option value="">{e ? "None" : "From series (or none)"}</option>
-          {venues.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </select>
-      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Court">
           <input name="court" defaultValue={e?.court ?? ""} placeholder="Court 2" className={inputClass} />
@@ -53,8 +36,39 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
           <input name="opponent" defaultValue={e?.opponent ?? ""} className={inputClass} />
         </Field>
       </div>
+      <Field label="Capacity" hint="Leave empty for no limit.">
+        <input
+          name="capacity"
+          type="number"
+          min={1}
+          max={500}
+          defaultValue={e?.capacity ?? ""}
+          className={inputClass}
+        />
+      </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Chat link" hint="Overrides the series link.">
+        <Field label="RSVPs close" hint="Players can’t change after.">
+          <input
+            name="rsvpDeadlineDate"
+            type="date"
+            defaultValue={deadline ? localDate(deadline, timeZone) : ""}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="At">
+          <input
+            name="rsvpDeadlineTime"
+            type="time"
+            defaultValue={deadline ? localTime(deadline, timeZone) : "18:00"}
+            className={inputClass}
+          />
+        </Field>
+      </div>
+      <Field label="Notes">
+        <textarea name="notes" rows={3} defaultValue={e?.notes ?? ""} className={`${inputClass} py-2`} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Chat link" hint="Instead of the series’ one.">
           <input
             name="chatUrl"
             type="url"
@@ -73,7 +87,7 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
         </Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Photo album link" hint="Shared photos, for the recap. Overrides the series one.">
+        <Field label="Photo album link" hint="For the recap.">
           <input
             name="albumUrl"
             type="url"
@@ -91,69 +105,28 @@ export function EventFields({ venues, e, timeZone }: { venues: VenueView[]; e?: 
           />
         </Field>
       </div>
-      <Field label="Capacity" hint="Leave empty for no limit.">
+      <EmojiField
+        name="coverEmoji"
+        label="Cover"
+        hint="Shows on its links. Empty = the series’ or crew’s."
+        defaultValue={e?.coverOverride ?? null}
+        placeholder={e && !e.coverOverride ? e.cover : "🏐"}
+      />
+      <label className="flex min-h-11 items-start gap-2 text-sm">
+        <input type="hidden" name="hideFromCrewLinkShown" value="1" />
         <input
-          name="capacity"
-          type="number"
-          min={1}
-          max={500}
-          defaultValue={e?.capacity ?? ""}
-          className={inputClass}
+          type="checkbox"
+          name="hideFromCrewLink"
+          defaultChecked={e?.hideFromCrewLink.own ?? false}
+          className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
         />
-      </Field>
-      <fieldset className="flex flex-col gap-3">
-        <legend className="mb-1 text-sm font-semibold">RSVPs</legend>
-        <Field
-          label="Who answers RSVPs"
-          hint="Players answer on their player link or a shared RSVP link; organizers can always set anyone."
-        >
-          <select name="rsvpMode" defaultValue={e?.rsvpModeOverride ?? ""} className={selectClass}>
-            <option value="">
-              Same as the series or crew{e ? ` (${e.rsvpMode === "players" ? "players" : "organizers"})` : ""}
-            </option>
-            <option value="organizer">Organizers record RSVPs</option>
-            <option value="players">Players answer (own link or shared link)</option>
-          </select>
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="RSVPs close" hint="Players can't change after.">
-            <input
-              name="rsvpDeadlineDate"
-              type="date"
-              defaultValue={deadline ? localDate(deadline, timeZone) : ""}
-              className={inputClass}
-            />
-          </Field>
-          <Field label="At">
-            <input
-              name="rsvpDeadlineTime"
-              type="time"
-              defaultValue={deadline ? localTime(deadline, timeZone) : "18:00"}
-              className={inputClass}
-            />
-          </Field>
-        </div>
-        <label className="flex min-h-11 items-start gap-2 text-sm">
-          <input type="hidden" name="hideFromCrewLinkShown" value="1" />
-          <input
-            type="checkbox"
-            name="hideFromCrewLink"
-            defaultChecked={e?.hideFromCrewLink.own ?? false}
-            className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
-          />
-          <span>
-            Keep off the crew link
-            <span className="block text-muted">
-              {e?.hideFromCrewLink.bySeries
-                ? "Its series is already kept off the crew’s RSVP link."
-                : "It won’t show on the crew’s RSVP link. Its own link and player links still work."}
-            </span>
+        <span>
+          Keep off the crew link
+          <span className="block text-muted">
+            {e?.hideFromCrewLink.bySeries ? "Its series is already kept off it." : "Its own link still works."}
           </span>
-        </label>
-      </fieldset>
-      <Field label="Notes">
-        <textarea name="notes" rows={3} defaultValue={e?.notes ?? ""} className={`${inputClass} py-2`} />
-      </Field>
-    </>
+        </span>
+      </label>
+    </MoreOptions>
   );
 }
