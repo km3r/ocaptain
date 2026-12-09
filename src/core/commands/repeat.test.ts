@@ -22,7 +22,6 @@ describe("repeat_event (M4: run it back)", () => {
       kind: "pickup",
       format: orig.format,
       capacity: 8,
-      rsvpMode: "players",
       localTime: orig.localTime,
       chat: orig.chat,
     });
@@ -31,7 +30,8 @@ describe("repeat_event (M4: run it back)", () => {
     expect(r.event.rsvps.every((x) => x.status === "invited")).toBe(true);
     expect(r.charges).toEqual(["Court rental"]);
     expect(r.event.charges).toEqual([expect.objectContaining({ label: "Court rental", status: "draft" })]);
-    expect(r.rsvpUrl).toBeNull();
+    // Every event has its link (ADR 0018), readable in the URL.
+    expect(r.rsvpUrl).toMatch(/\/r\/saturday-4s-[a-z]{3}-\d{1,2}\//);
     // The deadline moves with it.
     expect(Date.parse(r.event.rsvpDeadline ?? "") - Date.parse(orig.rsvpDeadline ?? "")).toBe(7 * 86_400_000);
   });
@@ -43,7 +43,7 @@ describe("repeat_event (M4: run it back)", () => {
     expect(copy?.coverEmoji).toBe("🏐");
   });
 
-  it("can ask everyone who answered, or nobody, on a chosen date, and make the RSVP link", async () => {
+  it("can ask everyone who answered, or nobody, on a chosen date", async () => {
     await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Sam", status: "out" }] });
     const all = await t.ok(t.ctx(), repeatEvent, {
       eventId: t.seeded.pickupId,
@@ -57,11 +57,12 @@ describe("repeat_event (M4: run it back)", () => {
     expect(all.rsvpUrl).toMatch(/\/r\//);
     const none = await t.ok(t.ctx(), repeatEvent, { eventId: t.seeded.pickupId, invite: "none" });
     expect(none.invited).toEqual([]);
-    // The link needs admin; the rest only schedule.
-    expect(
-      (await t.err(t.agent(["read", "schedule"]), repeatEvent, { eventId: t.seeded.pickupId, rsvpLink: true })).code,
-    ).toBe("forbidden");
-    await t.ok(t.agent(["read", "schedule"]), repeatEvent, { eventId: t.seeded.pickupId });
+    // Without admin it still works (rsvpLink is deprecated and ignored), but leaves the link out.
+    const agent = await t.ok(t.agent(["read", "schedule"]), repeatEvent, {
+      eventId: t.seeded.pickupId,
+      rsvpLink: true,
+    });
+    expect(agent.rsvpUrl).toBeNull();
   });
 
   it("refuses series events and dates in the past", async () => {

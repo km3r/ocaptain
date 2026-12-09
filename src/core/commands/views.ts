@@ -21,7 +21,6 @@ import {
 import { checkLineup, describeWarning, type Assignments } from "@/domain/lineup";
 import { resolveCover } from "@/domain/look";
 import { summarizeShares, formatCents } from "@/domain/money";
-import { resolveRsvpMode } from "@/domain/selfRsvp";
 import { formatWhen, localDate, localTime } from "@/domain/time";
 import type { EventSnapshot } from "@/domain/attention";
 import { RSVP_STATUSES, type Attendee, type RsvpStatus } from "@/domain/types";
@@ -387,9 +386,9 @@ export interface EventDetail extends EventSummary {
   coverOverride: string | null;
   notes: string | null;
   rsvpDeadline: string | null;
-  /** Resolved: event, then series, then crew. */
+  /** @deprecated Always "players": anyone can answer on a link (ADR 0018). Dropped in a later release. */
   rsvpMode: s.RsvpMode;
-  /** The event's own setting (null = inherits), for edit forms. */
+  /** @deprecated Always null (ADR 0018). */
   rsvpModeOverride: s.RsvpMode | null;
   /** Kept off the crew's RSVP link (ADR 0014): `own` is the event's setting, `bySeries` its series'. */
   hideFromCrewLink: { own: boolean; bySeries: boolean };
@@ -441,8 +440,8 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     coverOverride: ev.coverEmoji,
     notes: ev.notes,
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
-    rsvpMode: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode),
-    rsvpModeOverride: ev.rsvpMode,
+    rsvpMode: "players",
+    rsvpModeOverride: null,
     hideFromCrewLink: { own: ev.hideFromCrewLink, bySeries: series?.hideFromCrewLink ?? false },
     album: ev.albumUrl
       ? { url: ev.albumUrl, label: ev.albumLabel ?? "Photos" }

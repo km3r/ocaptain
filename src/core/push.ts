@@ -13,7 +13,6 @@
  *   encrypted for the browser (src/core/webpush.ts).
  */
 import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { resolveRsvpMode } from "@/domain/selfRsvp";
 import { formatWhen } from "@/domain/time";
 import * as s from "@/db/schema";
 import type { Crew, Queryable } from "./commands/core";
@@ -419,9 +418,8 @@ export async function planScheduled(db: Queryable, now: Date): Promise<number> {
   const ids = [...new Set(events.map((e) => e.id))];
   const seriesIds = [...new Set(closing.flatMap((e) => (e.seriesId ? [e.seriesId] : [])))];
   const crewIds = [...new Set(events.map((e) => e.crewId))];
-  const [rsvps, seriesRows, roster, crewRows] = await Promise.all([
+  const [rsvps, roster, crewRows] = await Promise.all([
     db.select().from(s.rsvps).where(inArray(s.rsvps.eventId, ids)),
-    seriesIds.length ? db.select().from(s.series).where(inArray(s.series.id, seriesIds)) : [],
     seriesIds.length ? db.select().from(s.seriesRoster).where(inArray(s.seriesRoster.seriesId, seriesIds)) : [],
     db.select().from(s.crews).where(inArray(s.crews.id, crewIds)),
   ]);
@@ -439,7 +437,6 @@ export async function planScheduled(db: Queryable, now: Date): Promise<number> {
     ).map((p) => p.id),
   );
   const crews = new Map(crewRows.map((c) => [c.id, c]));
-  const seriesById = new Map(seriesRows.map((x) => [x.id, x]));
   let queued = 0;
 
   for (const ev of soon) {
@@ -469,9 +466,8 @@ export async function planScheduled(db: Queryable, now: Date): Promise<number> {
 
   for (const ev of closing) {
     const crew = crews.get(ev.crewId);
-    const series = ev.seriesId ? seriesById.get(ev.seriesId) : undefined;
+    // Everyone can answer on a link now (ADR 0018), so every game with a deadline counts.
     if (!crew || !kindOn(crew, "rsvp_closing") || !ev.rsvpDeadline) continue;
-    if (resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, crew.rsvpMode) !== "players") continue;
     const answers = rsvps.filter((x) => x.eventId === ev.id);
     const answered = new Set(answers.map((x) => x.personId));
     const asked = [

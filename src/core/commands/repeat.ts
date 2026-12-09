@@ -8,10 +8,11 @@ import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { localDate, localTime as toLocalTime, zonedToUtc } from "@/domain/time";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
-import { newLinkNonce, playerLinkSecret, rsvpLinkUrl } from "../player-links";
-import { CommandError, defineWrite, requireScope } from "./core";
+import { newLinkNonce } from "../player-links";
+import { CommandError, defineWrite } from "./core";
 import { eventDetailById } from "./events";
 import { loadEvent } from "./resolve";
+import { eventRsvpUrl } from "./rsvp-links";
 import { eventId, isoDate, localTime } from "./schemas";
 import type { EventDetail } from "./views";
 
@@ -30,7 +31,7 @@ export interface RepeatResult {
   invited: string[];
   /** Draft charges copied (label and total; drafts store no shares). */
   charges: string[];
-  /** The new event's shared RSVP link, when asked for (admin). */
+  /** The new event's shared RSVP link (ADR 0018: every event has one). Admin only, like get_rsvp_link. */
   rsvpUrl: string | null;
 }
 
@@ -38,7 +39,7 @@ export const repeatEvent = defineWrite({
   name: "repeat_event",
   title: "Run it back",
   description:
-    'Make the same one-off event again ("run it back"): a copy a week later (or on `date`, at the same time unless `time`), with the same venue, court, format, capacity, RSVP mode, chat link, cover and house rules. Who was in last time (invite: "in", the default), everyone who answered ("answered") or nobody ("none") is marked invited. Its charges come along as drafts (label and total; nobody owes anything until you finalize). rsvpLink: true also makes the new event\'s shared RSVP link (needs admin). Series events come from their series instead. Undo deletes the copy while nobody has touched it.',
+    'Make the same one-off event again ("run it back"): a copy a week later (or on `date`, at the same time unless `time`), with the same venue, court, format, capacity, chat link, cover and house rules. Who was in last time (invite: "in", the default), everyone who answered ("answered") or nobody ("none") is marked invited. Its charges come along as drafts (label and total; nobody owes anything until you finalize). With the admin scope, rsvpUrl is the new event\'s shared RSVP link (every event has one; rsvpLink is deprecated and ignored). Series events come from their series instead. Undo deletes the copy while nobody has touched it.',
   scope: "schedule",
   idempotent: false,
   destructive: false,
@@ -47,7 +48,10 @@ export const repeatEvent = defineWrite({
     date: isoDate.optional().describe("Crew-local date of the copy (default: 7 days after the original)"),
     time: localTime.optional().describe("Crew-local start time (default: the original's)"),
     invite: z.enum(["in", "answered", "none"]).default("in"),
-    rsvpLink: z.boolean().default(false).describe("Also make the copy's shared RSVP link (needs admin)"),
+    rsvpLink: z
+      .boolean()
+      .optional()
+      .describe("Deprecated and ignored: every event has its shared RSVP link (ADR 0018)"),
   }),
   async run(ctx, input) {
     const ev = await loadEvent(ctx.db, ctx.crewId, input.eventId);
@@ -58,7 +62,6 @@ export const repeatEvent = defineWrite({
         undefined,
         "Use create_event with seriesId to add one more game to the series.",
       );
-    if (input.rsvpLink) requireScope(ctx, "admin", "Making an RSVP link");
     const tz = ctx.crew.timezone;
     const date = input.date ?? toIsoDate(parseIsoDate(localDate(ev.startsAt, tz)) + 7 * DAY);
     const startsAt = zonedToUtc(date, input.time ?? toLocalTime(ev.startsAt, tz), tz);
@@ -84,11 +87,10 @@ export const repeatEvent = defineWrite({
         capacity: ev.capacity,
         // A deadline already gone would close RSVPs at once; leave it off then.
         rsvpDeadline: deadline && deadline > ctx.now ? deadline : null,
-        rsvpMode: ev.rsvpMode,
         allowTypewriter: ev.allowTypewriter,
         coverEmoji: ev.coverEmoji,
         hideFromCrewLink: ev.hideFromCrewLink,
-        rsvpLinkToken: input.rsvpLink ? newLinkNonce() : null,
+        rsvpLinkToken: newLinkNonce(),
       })
       .returning();
     if (!copy) throw new Error("insert returned no row");
@@ -155,9 +157,7 @@ export const repeatEvent = defineWrite({
         event: detail,
         invited: invited.map((a) => a.name),
         charges: charges.map((c) => c.label),
-        rsvpUrl: copy.rsvpLinkToken
-          ? rsvpLinkUrl(playerLinkSecret(ctx.playerLinkSecret), "event", copy.rsvpLinkToken)
-          : null,
+        rsvpUrl: ctx.scopes.has("admin") ? await eventRsvpUrl(ctx, copy) : null,
       } satisfies RepeatResult,
       summary: `Ran it back: ${detail.title} on ${detail.when}${invited.length ? ` (${invited.length} invited)` : ""}`,
       undo: { eventId: copy.id, version: copy.version, invited: invited.length, charges: charges.length },

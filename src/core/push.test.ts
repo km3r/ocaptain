@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { execute } from "./commands/execute";
 import { updateCrew, getCrew } from "./commands/crew";
-import { cancelEvent, updateEvent } from "./commands/events";
+import { cancelEvent } from "./commands/events";
 import { issuePlayerLink } from "./commands/players";
 import { issueRsvpLink, revokeRsvpLink } from "./commands/rsvp-links";
 import { setRsvps } from "./commands/rsvps";
@@ -124,12 +124,17 @@ describe("the scheduled run", () => {
     expect(closing[0]?.body).toMatch(/^You haven’t answered yet\. Answer by /);
   });
 
-  it("skips organizer-mode events for RSVP reminders, and drops devices the push service says are gone", async () => {
-    await t.ok(t.ctx(), updateEvent, { eventId: t.seeded.pickupId, rsvpMode: "organizer" });
+  it("sends RSVP reminders whatever RSVP mode an event still has stored (ADR 0018)", async () => {
+    await t.db.update(s.events).set({ rsvpMode: "organizer" }).where(eq(s.events.id, t.seeded.pickupId));
     await subscribe(t.seeded.people.sam);
     const deadline = (await t.db.query.events.findFirst({ where: eq(s.events.id, t.seeded.pickupId) }))?.rsvpDeadline;
-    expect(await planScheduled(t.db, new Date((deadline?.getTime() ?? 0) - HOUR))).toBe(0);
+    await planScheduled(t.db, new Date((deadline?.getTime() ?? 0) - HOUR));
+    expect((await deliveries()).filter((d) => d.kind === "rsvp_closing")).toEqual([
+      expect.objectContaining({ personId: t.seeded.people.sam }),
+    ]);
+  });
 
+  it("drops devices the push service says are gone", async () => {
     await subscribe(t.seeded.people.jordan, "account", 1);
     await planScheduled(t.db, new Date((await pickupStart()) - 20 * HOUR));
     const gone = vi.fn(async () => new Response(null, { status: 410 }));
@@ -247,7 +252,7 @@ describe("shared RSVP links (ADR 0016 addendum 2026-12-07)", () => {
     });
   });
 
-  it("delivers while the link works; replacing or turning it off stops those devices", async () => {
+  it("delivers while the link works; replacing it stops those devices", async () => {
     await shared(t.seeded.people.ren);
     await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "waitlist" }] });
     await t.ok(t.ctx(), setRsvps, { eventId: t.seeded.pickupId, rsvps: [{ person: "Ren", status: "in" }] });
@@ -256,6 +261,7 @@ describe("shared RSVP links (ADR 0016 addendum 2026-12-07)", () => {
     await confirmed(issueRsvpLink, { eventId: t.seeded.pickupId });
     expect(await rows()).toEqual([]);
 
+    // revoke_rsvp_link is deprecated and replaces the link too (ADR 0018).
     await shared(t.seeded.people.ren);
     await confirmed(revokeRsvpLink, { eventId: t.seeded.pickupId });
     expect(await rows()).toEqual([]);

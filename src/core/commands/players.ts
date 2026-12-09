@@ -1,7 +1,7 @@
 /**
  * Player links (DESIGN §4, ADR 0008): each person can get a private URL
- * that shows their games and what they owe, and, where the RSVP mode is
- * "players", lets them answer for themselves. No login.
+ * that shows their games and what they owe, and lets them answer for
+ * themselves until a game starts or its RSVPs close (ADR 0018). No login.
  *
  * Organizer side (admin): issue_player_link (also rotates), revoke_player_link,
  * get_player_link. Both sides: get_player_view (an organizer previews exactly
@@ -17,14 +17,7 @@ import { z } from "zod";
 import { describeNeeds } from "@/domain/chatUpdate";
 import { crewLook, resolveCover, type CrewLook } from "@/domain/look";
 import { formatCents, paymentLink } from "@/domain/money";
-import {
-  describeSelfRsvpBlock,
-  resolveRsvpMode,
-  SELF_RSVP_CHOICES,
-  selfRsvpBlock,
-  selfRsvpStatus,
-  type RsvpMode,
-} from "@/domain/selfRsvp";
+import { describeSelfRsvpBlock, SELF_RSVP_CHOICES, selfRsvpBlock, selfRsvpStatus } from "@/domain/selfRsvp";
 import { formatWhen } from "@/domain/time";
 import type { RsvpStatus } from "@/domain/types";
 import * as s from "@/db/schema";
@@ -238,7 +231,6 @@ export interface PlayerEvent {
   opponent: string | null;
   chat: { url: string; label: string } | null;
   cancelled: boolean;
-  rsvpMode: RsvpMode;
   /** The player can answer here. */
   canRsvp: boolean;
   /** Why not, in words (null when they can). */
@@ -333,12 +325,11 @@ async function candidateEvents(ctx: RunContext, me: PersonRow, q: { days: number
     const mine = b.rsvps.find((r) => r.personId === me.id);
     const seriesRoster = roster.filter((r) => r.seriesId === b.ev.seriesId);
     const rosterRole = seriesRoster.find((r) => r.personId === me.id)?.role;
-    const mode = resolveRsvpMode(b.ev.rsvpMode, b.series?.rsvpMode, ctx.crew.rsvpMode);
-    // Theirs if they answered, they're on the roster, or it's a players-mode event with no roster (open to the crew).
-    const openToAll = mode === "players" && seriesRoster.length === 0;
+    // Theirs if they answered, they're on the roster, or it has no roster (open to the crew).
+    const openToAll = seriesRoster.length === 0;
     if (!mine && !rosterRole && !openToAll) return [];
     if (b.ev.status === "cancelled" && !(mine && mine.status !== "out")) return [];
-    return [{ b, mine, rosterRole, mode }];
+    return [{ b, mine, rosterRole }];
   });
 }
 
@@ -430,7 +421,7 @@ async function playerView(
   });
   const owedCents = lines.filter((l) => l.kind === "owed").reduce((n, l) => n + l.amountCents, 0);
 
-  const events = candidates.map((c) => playerEvent(ctx, c.b, me, c.mode, c.mine, c.rosterRole));
+  const events = candidates.map((c) => playerEvent(ctx, c.b, me, c.mine, c.rosterRole));
 
   return {
     crewName: ctx.crew.name,
@@ -461,17 +452,13 @@ export function playerEvent(
   ctx: RunContext,
   b: EventBundle,
   me: PersonRow | null,
-  mode: RsvpMode,
   mine: EventBundle["rsvps"][number] | undefined,
   rosterRole: "regular" | "sub" | undefined,
   { ownShares = true }: { ownShares?: boolean } = {},
 ): PlayerEvent {
   const { ev } = b;
   const money = (n: number) => formatCents(n, ctx.crew.currency);
-  const block = selfRsvpBlock(
-    { mode, status: ev.status, startsAt: ev.startsAt, rsvpDeadline: ev.rsvpDeadline },
-    ctx.now,
-  );
+  const block = selfRsvpBlock({ status: ev.status, startsAt: ev.startsAt, rsvpDeadline: ev.rsvpDeadline }, ctx.now);
   const count = (st: RsvpStatus) => b.rsvps.filter((r) => r.status === st).length;
   const chatUrl = ev.chatUrl ?? b.series?.chatUrl ?? null;
 
@@ -503,7 +490,6 @@ export function playerEvent(
     opponent: ev.opponent,
     chat: chatUrl ? { url: chatUrl, label: ev.chatLabel ?? b.series?.chatLabel ?? "Chat" } : null,
     cancelled: ev.status === "cancelled",
-    rsvpMode: mode,
     canRsvp: block === null,
     blocked: block ? describeSelfRsvpBlock(block) : null,
     myStatus: mine?.status ?? (rosterRole === "regular" ? "invited" : null),
@@ -550,7 +536,7 @@ export const getPlayerView = defineRead({
   name: "get_player_view",
   title: "See a player's view",
   description:
-    "Exactly what a person sees on their player link: their games in the next `days` (whether they can RSVP there, or the organizer tracks it), who's in by name, and what they owe or will owe (estimates say 'Est.'). Use it to answer \"what does Jordan see?\" or to check before sending someone their link.",
+    "Exactly what a person sees on their player link: their games in the next `days` (whether they can still answer there), who's in by name, and what they owe or will owe (estimates say 'Est.'). Use it to answer \"what does Jordan see?\" or to check before sending someone their link.",
   scope: "read",
   forPlayers: true,
   input: z.object({
@@ -568,7 +554,7 @@ export const setMyRsvp = defineWrite({
   name: "set_my_rsvp",
   title: "Answer for myself",
   description:
-    "A player answers in, maybe or out for one event on their own link, where the RSVP mode is players. 'In' on a full event joins the waitlist. Player links only; organizers and agents use set_rsvps.",
+    "A player answers in, maybe or out for one event on their own link, until it starts or its RSVPs close. 'In' on a full event joins the waitlist. Player links only; organizers and agents use set_rsvps.",
   scope: "rsvp",
   forPlayers: true,
   idempotent: true,
@@ -585,9 +571,9 @@ export const setMyRsvp = defineWrite({
     const me = await resolvePerson(ctx.db, ctx.crewId, actor.personId);
     const [c] = await candidateEvents(ctx, me, { eventId: input.eventId });
     if (!c) throw notFound("Event");
-    const { b, mode } = c;
+    const { b } = c;
     const block = selfRsvpBlock(
-      { mode, status: b.ev.status, startsAt: b.ev.startsAt, rsvpDeadline: b.ev.rsvpDeadline },
+      { status: b.ev.status, startsAt: b.ev.startsAt, rsvpDeadline: b.ev.rsvpDeadline },
       ctx.now,
     );
     if (block) throw new CommandError("rejected", describeSelfRsvpBlock(block));

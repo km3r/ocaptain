@@ -8,7 +8,6 @@
 import { answered as answeredOne, answeredAll } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { answerByLink, execute, getRsvpLinkView, joinByLink } from "@/core/commands";
-import { rsvpLinkPath } from "@/core/player-links";
 import { PushError, removePushSubscription, saveSharedPushSubscription } from "@/core/push";
 import { db } from "@/db/client";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
@@ -17,6 +16,12 @@ import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
 import { flushPushSoon } from "@/lib/push";
 import { failMessage } from "@/lib/run";
+
+/**
+ * Refresh the link page, whichever URL it was opened at: /r/<token> or /r/<slug>/<token> (ADR 0018). Link pages
+ * render per request, so this only re-renders the page the action came from.
+ */
+const refreshLinks = () => revalidatePath("/r/[ref]", "layout");
 
 /** Pick a name from the list: remembered on this device for every link of this crew (ADR 0014). */
 export async function pickNameAction(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -29,7 +34,7 @@ export async function pickNameAction(_prev: FormState, fd: FormData): Promise<Fo
   if (!r.ok) return { error: failMessage(r) };
   if (r.status !== "done" || !r.result.me) return { error: "That name isn't in the crew anymore. Pick again." };
   await rememberPick(session.target.crewId, r.result.me.id);
-  revalidatePath(rsvpLinkPath(token));
+  refreshLinks();
   return null;
 }
 
@@ -47,7 +52,7 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
   if (!r.ok) return { error: failMessage(r) };
   if (r.status !== "done") return null;
   await rememberPick(session.target.crewId, r.result.person.id);
-  revalidatePath(rsvpLinkPath(token));
+  refreshLinks();
   // join_by_link queued "new name" for captains who turned it on.
   if (r.result.created) flushPushSoon(session.target.crewId);
   return {
@@ -76,7 +81,7 @@ export async function answerAllAction(_prev: FormState, fd: FormData): Promise<F
     answered++;
     if (r.status === "done" && r.result.waitlisted) waitlisted++;
   }
-  revalidatePath(rsvpLinkPath(token));
+  refreshLinks();
   flushPushSoon(session.target.crewId, { captains: true });
   return {
     ok: answeredAll(status, answered, waitlisted),
@@ -99,7 +104,7 @@ export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<Fo
     ...(note ? { note } : {}),
   });
   if (!r.ok) return { error: failMessage(r) };
-  revalidatePath(rsvpLinkPath(token));
+  refreshLinks();
   if (r.status !== "done") return null;
   flushPushSoon(session.target.crewId, { captains: true });
   return { ok: answeredOne((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };

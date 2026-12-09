@@ -39,7 +39,6 @@ import {
   unlinkAccount,
   markPaid,
   revokePlayerLink,
-  revokeRsvpLink,
   updateCrew,
   updateSeries,
   resplitCharge,
@@ -79,7 +78,6 @@ import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { isCrewColor, type CrewColor } from "@/domain/look";
 import { parseCents } from "@/domain/money";
-import type { RsvpMode } from "@/domain/selfRsvp";
 import type { RsvpStatus } from "@/domain/types";
 import type { PushKind } from "@/db/schema";
 import { db } from "@/db/client";
@@ -322,10 +320,8 @@ function eventFields(fd: FormData, clearable: boolean) {
   const t = (k: string) => (clearable ? strOrNull(fd, k) : str(fd, k));
   const deadlineDate = str(fd, "rsvpDeadlineDate");
   const deadlineTime = str(fd, "rsvpDeadlineTime");
-  const m = str(fd, "rsvpMode");
-  const mode: RsvpMode | undefined = m === "organizer" || m === "players" ? m : undefined;
+  // A posted rsvpMode is ignored: anyone can answer on a link (ADR 0018).
   return {
-    rsvpMode: mode ?? (clearable && fd.has("rsvpMode") ? null : undefined),
     venue: t("venue"),
     court: t("court"),
     opponent: t("opponent"),
@@ -379,14 +375,13 @@ export async function updateEventAction(_prev: FormState, fd: FormData): Promise
   redirect(`/events/${eventId}`);
 }
 
-/** "Run it back" (repeat_event): the copy opens next, with its RSVP link ready to share if one was made. */
+/** "Run it back" (repeat_event): the copy opens next, with its RSVP link ready to share (ADR 0018). */
 export async function repeatEventAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const invite = str(fd, "invite");
   const r = await write(fd, repeatEvent, {
     eventId: str(fd, "eventId") ?? "",
     date: str(fd, "date"),
     invite: invite === "answered" || invite === "none" ? invite : "in",
-    rsvpLink: bool(fd, "rsvpLink"),
   });
   if (!r.ok) return { error: failMessage(r) };
   redirect(r.status === "done" ? `/events/${r.result.event.id}` : "/events");
@@ -475,7 +470,6 @@ export async function createSeriesAction(_prev: FormState, fd: FormData): Promis
     chatLabel: str(fd, "chatLabel"),
     coverEmoji: str(fd, "coverEmoji"),
     allowTypewriter: bool(fd, "allowTypewriter"),
-    rsvpMode: modeOf(fd) ?? undefined,
     roster: [...fd.entries()].flatMap(([k, v]) =>
       k.startsWith("role:") && (v === "regular" || v === "sub")
         ? [{ person: k.slice(5), role: v as "regular" | "sub" }]
@@ -770,7 +764,7 @@ async function playerLinkStep(fd: FormData, cmd: typeof issuePlayerLink | typeof
   return { ok: r.summary };
 }
 
-// ── Shared RSVP links (ADR 0013) ──────────────────────────────────────────
+// ── Shared RSVP links (ADR 0013, always on: ADR 0018) ─────────────────────
 
 const linkTarget = (fd: FormData) => {
   const eventId = str(fd, "eventId");
@@ -779,44 +773,13 @@ const linkTarget = (fd: FormData) => {
   return eventId ? { eventId } : { seriesId: seriesId ?? "" };
 };
 
-/**
- * Make, or replace, a shared RSVP link. Making the first one is one tap (`oneStep`), and where
- * organizers record RSVPs, `letPlayers` first switches the event or series to players answering, so
- * the link isn't a dead end (UX review 2026-12-05 #12). Replacing keeps the preview.
- */
+/** Replace a shared RSVP link (one that leaked): preview, then confirm. Links are always on, so there's no "make". */
 export async function issueRsvpLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const target = linkTarget(fd);
-  if (str(fd, "letPlayers") === "1" && str(fd, "crew") !== "1") {
-    const eventId = str(fd, "eventId");
-    const m = eventId
-      ? await write(fd, updateEvent, { eventId, rsvpMode: "players" })
-      : await write(fd, updateSeries, { seriesId: str(fd, "seriesId") ?? "", rsvpMode: "players" });
-    if (!m.ok) return { error: failMessage(m) };
-  }
-  const run = (confirmToken?: string) => write(fd, issueRsvpLink, target, { confirmToken });
-  const r = await run(str(fd, "confirmToken"));
-  if (!r.ok) return { error: failMessage(r) };
-  if (r.status === "preview") {
-    if (str(fd, "oneStep") === "1" && (r.changes as { replaces?: boolean }).replaces === false) {
-      const done = await run(r.confirmToken);
-      return done.ok ? { ok: done.summary } : { error: failMessage(done) };
-    }
-    return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
-  }
-  return { ok: r.summary };
-}
-
-export async function revokeRsvpLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = await write(fd, revokeRsvpLink, linkTarget(fd), { confirmToken: str(fd, "confirmToken") });
+  const r = await write(fd, issueRsvpLink, linkTarget(fd), { confirmToken: str(fd, "confirmToken") });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status === "preview") return { preview: { summary: r.summary, token: r.confirmToken, echo: {} } };
   return { ok: r.summary };
 }
-
-const modeOf = (fd: FormData): RsvpMode | null => {
-  const m = str(fd, "rsvpMode");
-  return m === "organizer" || m === "players" ? m : null;
-};
 
 const crewColorOf = (fd: FormData): CrewColor | undefined => {
   const c = str(fd, "color");
@@ -826,7 +789,6 @@ const crewColorOf = (fd: FormData): CrewColor | undefined => {
 export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateCrew, {
     name: str(fd, "name"),
-    rsvpMode: modeOf(fd) ?? undefined,
     timezone: str(fd, "timezone"),
     // An empty box clears the emoji (back to the default).
     emoji: fd.has("emoji") ? (str(fd, "emoji") ?? "") : undefined,
@@ -869,7 +831,6 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     chatLabel: strOrNull(fd, "chatLabel"),
     coverEmoji: strOrNull(fd, "coverEmoji"),
     ...(fd.has("albumUrl") ? { albumUrl: strOrNull(fd, "albumUrl"), albumLabel: strOrNull(fd, "albumLabel") } : {}),
-    rsvpMode: modeOf(fd),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
     ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     expectedVersion: int(fd, "version"),

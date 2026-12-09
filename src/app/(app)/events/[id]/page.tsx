@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { addRsvpsAction, newLineupAction, repeatEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { CopyText, UpdateText } from "@/app/_ui/CopyText";
+import { CopyText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
@@ -55,10 +55,11 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
   const { id } = await params;
   const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
-  const [e, update, quietUpdate, people, rsvpLink] = await Promise.all([
+  const [e, update, quietUpdate, shortUpdate, people, rsvpLink] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, draftChatUpdate, { eventId: id }),
     read(ctx, draftChatUpdate, { eventId: id, nudge: false }),
+    read(ctx, draftChatUpdate, { eventId: id, details: false }),
     read(ctx, listPeople, {}),
     read(ctx, getRsvpLink, { eventId: id }),
   ]);
@@ -311,19 +312,14 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           </Card>
         )}
 
-        <Card aria-labelledby="update" className="flex flex-col gap-3">
-          <SectionTitle id="update">Update for {e.chat?.label ?? "the chat"}</SectionTitle>
-          <UpdateText
-            withNames={update.text}
-            withoutNames={quietUpdate.text}
-            chat={update.chat}
-            shareUrl={update.rsvpUrl}
-          />
-        </Card>
+        {/* One share card (ADR 0018): the event's link, and the message for the chat. */}
+        <RsvpLinkCard
+          info={rsvpLink}
+          messages={{ withNames: update.text, withoutNames: quietUpdate.text, short: shortUpdate.text }}
+          chat={update.chat}
+        />
 
-        {(e.status === "scheduled" || rsvpLink.url) && <RsvpLinkCard info={rsvpLink} />}
-
-        {!e.series && <RunItBack e={e} hasLink={!!rsvpLink.url} now={now} timeZone={crew.timezone} />}
+        {!e.series && <RunItBack e={e} now={now} timeZone={crew.timezone} />}
       </div>
     </CrewScope>
   );
@@ -422,7 +418,7 @@ function CoverageCard({ coverage, format }: { coverage: CoverageView; format: st
  * "Run it back" (ideation review M4): the same one-off game a week later, with the same people asked.
  * Open by default once the game is over.
  */
-function RunItBack({ e, hasLink, now, timeZone }: { e: EventDetail; hasLink: boolean; now: Date; timeZone: string }) {
+function RunItBack({ e, now, timeZone }: { e: EventDetail; now: Date; timeZone: string }) {
   const nextWeek = toIsoDate(parseIsoDate(e.localDate) + 7 * 86_400_000);
   const today = localDate(now, timeZone);
   const over = Date.parse(e.endsAt ?? e.startsAt) < now.getTime();
@@ -457,15 +453,6 @@ function RunItBack({ e, hasLink, now, timeZone }: { e: EventDetail; hasLink: boo
               <option value="none">Nobody yet</option>
             </select>
           </Field>
-          <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              name="rsvpLink"
-              defaultChecked={hasLink || e.rsvpMode === "players"}
-              className="h-5 w-5 accent-accent"
-            />
-            Make an RSVP link for the chat
-          </label>
           <SubmitButton>Run it back</SubmitButton>
         </ActionForm>
       </details>

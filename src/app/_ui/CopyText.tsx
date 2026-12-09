@@ -140,36 +140,120 @@ export function ShareButton({
   );
 }
 
-/**
- * The event's chat update with a switch for naming who hasn't answered (ideation review Q7): some groups find
- * it pushy. Both texts come from draft_chat_update (nudge on and off).
- */
-export function UpdateText({
-  withNames,
-  withoutNames,
-  chat,
-  shareUrl,
-}: {
+/** The three versions of an event's message, all from draft_chat_update. */
+export interface ShareMessages {
+  /** Game details, naming who hasn't answered (nudge on). */
   withNames: string;
+  /** Game details, no names (nudge: false; ideation review Q7: some groups find naming pushy). */
   withoutNames: string;
-  chat: { url: string; label: string } | null;
-  shareUrl: string | null;
+  /** One short line and the link (details: false). */
+  short: string;
+}
+
+/**
+ * The share part of a link card (ADR 0018, complexity review 3.2): the link, and Copy / Share / Open GroupMe.
+ * With `messages` (an event), what's copied is a message ending in the link: "Include game details" picks the
+ * full update or one short line, and, when it's on, "Name who hasn't answered" picks which full one.
+ */
+export function ShareLink({
+  url,
+  label,
+  messages = null,
+  chat = null,
+}: {
+  url: string;
+  /** Accessible name of the link box, e.g. "RSVP link for Saturday 4s". */
+  label: string;
+  messages?: ShareMessages | null;
+  chat?: { url: string; label: string } | null;
 }) {
+  const [details, setDetails] = useState(true);
   const [names, setNames] = useState(true);
+  const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const share = useSyncExternalStore(noSubscribe, canShare, () => false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const link = useRef<HTMLInputElement>(null);
+  const text = messages ? (details ? (names ? messages.withNames : messages.withoutNames) : messages.short) : url;
+  const box = messages ? area : link;
   return (
-    <div className="flex flex-col gap-2">
-      {withNames !== withoutNames && (
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={names}
-            onChange={(e) => setNames(e.target.checked)}
-            className="h-5 w-5 accent-accent"
+    <div className="flex flex-col gap-3">
+      <input
+        ref={link}
+        readOnly
+        value={url}
+        aria-label={label}
+        className="min-h-11 w-full truncate rounded-xl border border-line-strong bg-ground px-3 font-mono text-[13px]"
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      {messages && (
+        <>
+          <div className="flex flex-col">
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={details}
+                onChange={(e) => setDetails(e.target.checked)}
+                className="h-5 w-5 accent-accent"
+              />
+              Include game details
+            </label>
+            {details && messages.withNames !== messages.withoutNames && (
+              <label className="ml-7 flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={names}
+                  onChange={(e) => setNames(e.target.checked)}
+                  className="h-5 w-5 accent-accent"
+                />
+                Name who hasn’t answered
+              </label>
+            )}
+          </div>
+          <textarea
+            ref={area}
+            readOnly
+            value={text}
+            rows={Math.min(8, Math.max(4, text.split("\n").length + 1))}
+            aria-label="Message for the chat"
+            className="w-full resize-none rounded-xl border border-line-strong bg-ground p-3 font-mono text-[13px] leading-relaxed"
+            onFocus={(e) => e.currentTarget.select()}
           />
-          Name who hasn’t answered
-        </label>
+        </>
       )}
-      <CopyText text={names ? withNames : withoutNames} chat={chat} shareUrl={shareUrl} />
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={btn.primary}
+          onClick={async () => {
+            if (await copyText(text)) {
+              setState("copied");
+              setTimeout(() => setState("idle"), 2000);
+            } else {
+              box.current?.focus();
+              box.current?.select();
+              setState("manual");
+            }
+          }}
+        >
+          {state === "copied" ? "Copied" : "Copy"}
+        </button>
+        {share && (
+          <button type="button" className={btn.secondary} onClick={() => void shareText(text, { url })}>
+            Share
+          </button>
+        )}
+        {chat && (
+          <a href={chat.url} target="_blank" rel="noreferrer" className={btn.secondary}>
+            Open {chat.label}
+          </a>
+        )}
+      </div>
+      {state === "manual" && (
+        <p className="text-[13px] text-ink-2">Couldn’t copy here. The text is selected: press and hold it to copy.</p>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {state === "copied" ? "Copied to clipboard" : ""}
+      </p>
     </div>
   );
 }

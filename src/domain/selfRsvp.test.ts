@@ -1,26 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { describeSelfRsvpBlock, resolveRsvpMode, selfRsvpBlock, selfRsvpStatus } from "./selfRsvp";
+import { describeSelfRsvpBlock, selfRsvpBlock, selfRsvpStatus } from "./selfRsvp";
 
 const now = new Date("2026-12-02T18:00:00Z");
 const later = new Date("2026-12-05T16:00:00Z");
-const open = { mode: "players" as const, status: "scheduled" as const, startsAt: later, rsvpDeadline: null };
-
-describe("resolveRsvpMode", () => {
-  it("prefers the event, then the series, then the crew", () => {
-    expect(resolveRsvpMode("players", "organizer", "organizer")).toBe("players");
-    expect(resolveRsvpMode(null, "players", "organizer")).toBe("players");
-    expect(resolveRsvpMode(undefined, null, "players")).toBe("players");
-    expect(resolveRsvpMode(null, null, "organizer")).toBe("organizer");
-  });
-});
+const open = { status: "scheduled" as const, startsAt: later, rsvpDeadline: null };
 
 describe("selfRsvpBlock", () => {
-  it("allows an upcoming players-mode event", () => {
+  it("allows any upcoming event (ADR 0018: no RSVP mode)", () => {
     expect(selfRsvpBlock(open, now)).toBeNull();
-  });
-
-  it("leaves organizer-mode events to the organizer", () => {
-    expect(selfRsvpBlock({ ...open, mode: "organizer" }, now)).toBe("organizer_tracks");
   });
 
   it("blocks cancelled and started events", () => {
@@ -34,7 +21,7 @@ describe("selfRsvpBlock", () => {
   });
 
   it("explains every block in words", () => {
-    for (const b of ["organizer_tracks", "cancelled", "started", "closed"] as const)
+    for (const b of ["cancelled", "started", "closed"] as const)
       expect(describeSelfRsvpBlock(b).length).toBeGreaterThan(10);
   });
 });

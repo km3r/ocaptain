@@ -1,108 +1,101 @@
 /**
- * The shared RSVP link of an event, a series (ADR 0013) or the crew (ADR 0014), for organizers:
- * copy it into the group chat, replace it, or turn it off.
+ * The one share card (ADR 0018, complexity review 3.2) for an event's, a series' (ADR 0013) or the crew's
+ * (ADR 0014) shared RSVP link. Links are always on: the card shows the link with Copy and Share, and, for an
+ * event, the message for the chat with "Include game details" and "Name who hasn't answered". "More" holds
+ * Replace link, for a link that leaked. There's no "Turn off": not sharing a link is how you don't use it.
+ *
+ * Self-contained on purpose: give it get_rsvp_link's result (and, for an event, the three messages from
+ * draft_chat_update), wherever the link belongs.
  */
-import { issueRsvpLinkAction, revokeRsvpLinkAction } from "@/app/actions";
+import { issueRsvpLinkAction } from "@/app/actions";
 import type { RsvpLinkInfo } from "@/core/commands";
 import { ConfirmForm } from "./ConfirmForm";
-import { CopyText } from "./CopyText";
+import { ShareLink, type ShareMessages } from "./CopyText";
 import { Card, SectionTitle } from "./ui";
 
-export function RsvpLinkCard({ info }: { info: RsvpLinkInfo }) {
-  const crew = info.kind === "crew";
-  const hidden: Record<string, string> = crew
-    ? { crew: "1" }
-    : { [info.kind === "event" ? "eventId" : "seriesId"]: info.id };
-  const what =
-    info.kind === "event"
-      ? "this event"
-      : info.kind === "series"
-        ? "every upcoming event in this series"
-        : "every game in the next 30 days where players answer";
+const TITLE = { event: "Share", series: "Share", crew: "Crew link" } as const;
+
+/** One line on what the link is for; the rest waits in "How this works" (one line per card, CLAUDE.md). */
+const LINE = {
+  event: "Post it in your group chat: people tap their name and answer.",
+  series: "One link for every upcoming game in this series.",
+  crew: "One link for all your games in the next 30 days. Pin it in your group chat.",
+} as const;
+
+export function RsvpLinkCard({
+  info,
+  messages = null,
+  chat = null,
+}: {
+  info: RsvpLinkInfo;
+  /** An event's message for the chat (draft_chat_update with and without names, and details: false). */
+  messages?: ShareMessages | null;
+  /** The chat link, for "Open GroupMe". */
+  chat?: { url: string; label: string } | null;
+}) {
+  const id = `share-${info.kind}`;
+  const hidden: Record<string, string> =
+    info.kind === "crew" ? { crew: "1" } : { [info.kind === "event" ? "eventId" : "seriesId"]: info.id };
   return (
-    <Card aria-labelledby="rsvp-link" className="flex flex-col gap-3">
-      <SectionTitle id="rsvp-link" aside={info.url ? "On" : "Off"}>
-        {crew ? "Crew RSVP link: “our games”" : "RSVP link for the chat"}
-      </SectionTitle>
-      <p className="text-sm text-ink-2">
-        One link for {what}. Whoever opens it picks their name, or adds it, and answers. No login. Anyone with it can
-        answer for anyone, so post it where only your group sees it.
-        {crew &&
-          " Pin it in the group chat: it always shows what’s on. To keep an event or series off it, use “Keep off the crew link” on its edit page."}
-      </p>
-      {crew && !info.playersAnswer && (
-        <p className="rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn-ink">
-          Your crew’s default is “Organizers record RSVPs”, so it lists only events and series set to “Players answer”.
-        </p>
-      )}
-      {!crew && !info.playersAnswer && info.url && (
-        <p className="rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn-ink">
-          Organizers record RSVPs here, so people can only see who’s in. Set “Who answers RSVPs” to “Players answer” to
-          let them answer.
-        </p>
-      )}
+    <Card aria-labelledby={id} className="flex flex-col gap-3">
+      <SectionTitle id={id}>{TITLE[info.kind]}</SectionTitle>
       {info.url ? (
         <>
-          <CopyText
-            text={info.url}
-            label={`RSVP link for ${info.title}`}
-            copyLabel="Copy link"
-            rows={2}
-            shareUrl={info.url}
-          />
-          <p className="text-sm">
-            <a
-              href={info.url}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-accent underline-offset-4 hover:underline"
-            >
-              Open the link
-            </a>
-          </p>
-          <details className="flex flex-col gap-3 border-t border-line pt-2">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
-              Replace or turn off
-            </summary>
-            <div className="flex flex-col gap-3">
-              <ConfirmForm
-                action={issueRsvpLinkAction}
-                hidden={hidden}
-                startLabel="Replace link…"
-                confirmLabel="Replace link"
-                note="Post the new one; ocaptain won’t message anyone."
-              />
-              <ConfirmForm
-                action={revokeRsvpLinkAction}
-                hidden={hidden}
-                startLabel="Turn off link…"
-                confirmLabel="Turn off link"
-                tone="warn"
-              />
-            </div>
-          </details>
+          <p className="text-sm text-ink-2">{LINE[info.kind]}</p>
+          <ShareLink url={info.url} label={`RSVP link for ${info.title}`} messages={messages} chat={chat} />
+          <div className="flex flex-col border-t border-line pt-1">
+            <details>
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
+                How this works
+              </summary>
+              <HowItWorks kind={info.kind} />
+            </details>
+            <details>
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">More</summary>
+              <div className="flex flex-col gap-2 pb-2">
+                <p className="text-[13px] text-ink-2">
+                  Link got out somewhere it shouldn’t? Replace it: the old one stops working at once.
+                </p>
+                <ConfirmForm
+                  action={issueRsvpLinkAction}
+                  hidden={hidden}
+                  startLabel="Replace link…"
+                  confirmLabel="Replace link"
+                  note="Post the new one; ocaptain won’t message anyone."
+                />
+              </div>
+            </details>
+          </div>
         </>
       ) : (
-        <ConfirmForm
-          action={issueRsvpLinkAction}
-          hidden={{ ...hidden, oneStep: "1", ...(info.playersAnswer || crew ? {} : { letPlayers: "1" }) }}
-          startLabel={
-            crew
-              ? "Make the crew link"
-              : info.playersAnswer
-                ? "Make an RSVP link"
-                : "Let players answer, and make the link"
-          }
-          confirmLabel="Make link"
-        >
-          {!info.playersAnswer && !crew && (
-            <p className="text-[13px] text-ink-2">
-              Organizers record RSVPs for {what} now. This switches it to “Players answer”, so people can answer on the
-              link (and on their player links).
-            </p>
-          )}
-        </ConfirmForm>
+        <p className="text-sm text-ink-2">This series is archived, so its link is off.</p>
       )}
     </Card>
+  );
+}
+
+function HowItWorks({ kind }: { kind: RsvpLinkInfo["kind"] }) {
+  return (
+    <div className="flex flex-col gap-2 pb-2 text-[13px] leading-snug text-ink-2">
+      <p>
+        Whoever opens the link picks their name, or adds it, and taps In, Maybe or Can’t. No login. They can answer
+        until the game starts or its RSVPs close, and you can always change anyone’s answer.
+      </p>
+      <p>
+        Anyone with the link can answer for anyone listed, so post it where only your group sees it. Every answer shows
+        in Activity as “Shared RSVP link”, with Undo.
+      </p>
+      {kind === "crew" ? (
+        <p>
+          It always shows what’s on, so people pick their name once. To keep a game or series off it, use “Keep off the
+          crew link” on its edit page.
+        </p>
+      ) : (
+        <p>
+          Every game and series has its own link, and the crew has one for everything. Never posting a link is fine too:
+          you can mark everyone’s answers yourself.
+        </p>
+      )}
+    </div>
   );
 }

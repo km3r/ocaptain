@@ -29,7 +29,13 @@ export const positions = z
 export const rsvpStatus = z.enum(RSVP_STATUSES);
 export const formatId = z.enum(FORMAT_IDS);
 export const seriesKind = z.enum(SERIES_KINDS);
-export const rsvpMode = z.enum(RSVP_MODES);
+/**
+ * The retired "who answers RSVPs" setting (ADR 0018): still accepted, so agents that pass it don't break, and
+ * ignored. Anyone can answer on a link until the game starts or RSVPs close; organizers can always set anyone.
+ */
+export const rsvpMode = z
+  .enum(RSVP_MODES)
+  .describe("Deprecated and ignored: anyone can answer on a link now (organizers can still set anyone)");
 export const expectedVersion = z
   .number()
   .int()

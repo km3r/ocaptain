@@ -16,16 +16,20 @@ import { DEAD_LINK_PREVIEW, linkPreview, publicOrigin } from "@/lib/link-preview
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, picked } from "@/lib/rsvp-link";
 import { read } from "@/lib/run";
-import { answerAllAction, joinAction, linkPushAction, linkRsvpAction, pickNameAction } from "../actions";
+import { answerAllAction, joinAction, linkPushAction, linkRsvpAction, pickNameAction } from "./actions";
 import { NameButtons } from "./NameButtons";
+
+/*
+ * A shared RSVP link's page, at /r/<token> (links pasted before ADR 0018) and /r/<slug>/<token> (the readable
+ * form). The slug is cosmetic: only the token is read, so a slug left stale by a rename still works.
+ */
 
 /**
  * The token is the credential: no indexing, no Referer (also set as headers in next.config). The title and
  * description are what a chat shows when the link is pasted (ideation review Q1): counts only, never names.
- * The card image is opengraph-image.tsx next to this page.
+ * The card image is opengraph-image.tsx next to each route (linkImage.tsx).
  */
-export async function generateMetadata({ params }: PageProps<"/r/[token]">): Promise<Metadata> {
-  const { token } = await params;
+export async function linkMetadata(token: string): Promise<Metadata> {
   await connection();
   const session = await linkSession(token);
   const r = session ? await execute(session.ctx, getRsvpLinkView, {}) : null;
@@ -48,14 +52,14 @@ export async function generateMetadata({ params }: PageProps<"/r/[token]">): Pro
 }
 
 /**
- * Shared RSVP link (ADR 0013): one event or a whole series, for the group
+ * Shared RSVP link (ADR 0013): one event, a whole series or the crew, for the group
  * chat. Pick your name (or add it), then answer. No login.
  */
-export default function SharedRsvpPage({ params }: PageProps<"/r/[token]">) {
+export function SharedRsvpPage({ token }: { token: Promise<string> }) {
   return (
     <main className="flex flex-1 flex-col">
       <Suspense fallback={<Skeleton rows={3} />}>
-        <SharedRsvpContent params={params} />
+        <SharedRsvpContent token={token} />
       </Suspense>
     </main>
   );
@@ -70,8 +74,8 @@ function Notice({ title, children }: { title: string; children: string }) {
   );
 }
 
-async function SharedRsvpContent({ params }: Pick<PageProps<"/r/[token]">, "params">) {
-  const { token } = await params;
+async function SharedRsvpContent({ token: tokenP }: { token: Promise<string> }) {
+  const token = await tokenP;
   await connection(); // Time-dependent and per-device: always render at request time.
   const limited = await overLimit(["linkIp", await clientIp()]);
   if (limited) return <Notice title="Slow down a little">{limited}</Notice>;
@@ -243,6 +247,6 @@ function closedReason(events: readonly { blocked: string | null }[]): string {
   const why =
     reasons.length === 1 && only
       ? `Nobody can answer here right now. ${only}`
-      : "Nobody can answer here right now: your organizer records RSVPs for these games, or RSVPs have closed.";
+      : "Nobody can answer here right now: these games have started, or RSVPs have closed.";
   return why.includes("chat") ? why : `${why} Say so in the chat if your plans change.`;
 }
