@@ -269,14 +269,14 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                     </span>
                     <span className="text-muted">
                       {c.status === "draft"
-                        ? "Draft: nothing owed yet"
+                        ? "Estimate: nothing owed yet"
                         : c.unpaid.length
                           ? `${c.paidCount}/${c.shareCount} paid · owes: ${c.unpaid.map((u) => u.name).join(", ")}`
                           : `All ${c.shareCount} paid`}
                     </span>
                   </span>
                   <Chip ok={c.status === "final" && c.unpaid.length === 0}>
-                    {c.status === "draft" ? "Draft" : c.unpaid.length ? `${c.unpaid.length} unpaid` : "Paid"}
+                    {c.status === "draft" ? "Estimate" : c.unpaid.length ? `${c.unpaid.length} unpaid` : "Paid"}
                   </Chip>
                 </li>
               ))}

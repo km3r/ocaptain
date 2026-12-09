@@ -2,6 +2,11 @@
  * Money UI (mockups "Event — money"): a collected summary, one card per
  * charge, and the add-charge form. Drafts always say "Est."; finalised
  * shares are locked and change only through an explicit re-split (ADR 0003).
+ *
+ * Words (complexity review 5.3): the UI says "estimate" for a draft, "Lock amounts" for finalize,
+ * "Change the split" for re-split and "Who collects" for the collector. Commands and stored values
+ * keep their names. Here an event's cost always splits over who's in (review 2.7) and a series fee
+ * over the roster; agents keep every split rule in add_charge.
  */
 import {
   addChargeAction,
@@ -14,6 +19,7 @@ import {
 import type { ChargeView } from "@/core/commands";
 import { ConfirmForm } from "./ConfirmForm";
 import { CopyText } from "./CopyText";
+import { HowThisWorks } from "./HowThisWorks";
 import { ActionForm, CancelButton, SubmitButton } from "./forms";
 import { btn, Card, cx, Field, inputClass, selectClass } from "./ui";
 
@@ -60,7 +66,7 @@ export function CollectedCard({
       </div>
       {collector && (
         <p className="text-[13px] text-on-dark-muted">
-          Collector: {collector.name}
+          {collector.name} collects
           {collector.paymentHandle ? ` · ${collector.paymentHandle}` : ""}
         </p>
       )}
@@ -118,7 +124,7 @@ export function ChargeCard({
             c.status === "final" ? "bg-accent-tint text-accent-ink" : "border border-line-strong text-ink-2",
           )}
         >
-          {c.status === "final" ? "Finalized" : "Draft"}
+          {c.status === "final" ? "Locked" : "Estimate"}
         </span>
       </div>
 
@@ -131,7 +137,7 @@ export function ChargeCard({
                 {sh.paid ? (
                   <span className="text-xs text-ink-2">
                     {sh.collector
-                      ? "Collector · paid the venue"
+                      ? "Paid the venue · collects"
                       : [
                           "Paid " + sh.amount,
                           sh.method,
@@ -197,21 +203,30 @@ export function ChargeCard({
       ) : (
         <div className="flex flex-col gap-3 border-t border-line px-4 py-3">
           <p className="text-sm text-ink-2">
-            Draft: nothing is owed yet.{" "}
+            Nothing is owed yet.{" "}
             {c.estimate?.participants
-              ? `If it were finalized now, ${c.estimate.participants} ${c.estimate.participants === 1 ? "person" : "people"} would pay ${c.estimate.each ?? "custom amounts"}${c.estimate.each ? " each" : ""}.`
-              : "Nobody is in yet to split it with."}{" "}
-            Finalize when the list is settled.
+              ? `Locked now, ${c.estimate.participants} ${c.estimate.participants === 1 ? "person" : "people"} would pay ${c.estimate.each ?? "custom amounts"}${c.estimate.each ? " each" : ""}.`
+              : "Nobody is in yet to split it with."}
           </p>
           {c.split !== "custom" && (
             <ConfirmForm
               action={finalizeChargeAction}
               hidden={{ chargeId: c.id }}
-              startLabel="Finalize…"
-              confirmLabel="Lock these shares"
-              note="Shares are locked after this. If people change, re-split on purpose."
+              startLabel="Lock amounts…"
+              confirmLabel="Lock these amounts"
+              note="After this, what each person owes stays put. If people change, change the split on purpose."
             />
           )}
+          <HowThisWorks>
+            <p>
+              An estimate follows who&apos;s {c.over === "roster" ? "on the roster" : "in"} as it changes. Lock the
+              amounts when the list is settled, usually after the game: then each person owes a fixed share.
+            </p>
+            <p>
+              Whoever collects paid the venue, so their own share counts as paid. ocaptain records payments; it never
+              moves money.
+            </p>
+          </HowThisWorks>
           <details className="text-sm">
             <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-2">Edit or delete</summary>
             <ActionForm action={updateChargeAction} draft={`charge:${c.id}`} className="pt-1">
@@ -233,7 +248,7 @@ export function ChargeCard({
               <CollectorSelect people={people} value={c.collector?.id ?? ""} />
               <div className="flex gap-2 *:flex-1">
                 <CancelButton />
-                <SubmitButton className={btn.secondary}>Save draft</SubmitButton>
+                <SubmitButton className={btn.secondary}>Save</SubmitButton>
               </div>
             </ActionForm>
             <form action={deleteChargeAction} className="pt-2">
@@ -259,10 +274,10 @@ export function ChargeCard({
             </div>
           )}
           <details className="text-sm">
-            <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-2">Re-split…</summary>
+            <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-2">Change the split…</summary>
             <div className="flex flex-col gap-2 rounded-xl border border-warn-line bg-warn-tint p-3">
               <p className="text-warn-ink">
-                <strong>Shares are locked.</strong> Re-splitting uses who&apos;s{" "}
+                <strong>The amounts are locked.</strong> A new split uses who&apos;s{" "}
                 {c.over === "roster" ? "on the roster" : "in"} now. Anyone who has paid keeps their share; the rest is
                 divided among those who haven&apos;t.
               </p>
@@ -270,8 +285,8 @@ export function ChargeCard({
                 action={resplitChargeAction}
                 hidden={{ chargeId: c.id }}
                 tone="warn"
-                startLabel="Preview re-split"
-                confirmLabel="Re-split"
+                startLabel="Preview the new split"
+                confirmLabel="Change the split"
               >
                 {c.split === "even" && (
                   <Field label="New total (optional)">
@@ -289,7 +304,7 @@ export function ChargeCard({
 
 function CollectorSelect({ people, value = "" }: { people: { id: string; name: string }[]; value?: string }) {
   return (
-    <Field label="Collector" hint="Who paid the venue. Their own share settles automatically.">
+    <Field label="Who collects">
       <select name="collector" defaultValue={value} className={selectClass}>
         <option value="">Nobody</option>
         {people.map((p) => (
@@ -302,18 +317,20 @@ function CollectorSelect({ people, value = "" }: { people: { id: string; name: s
   );
 }
 
+/**
+ * An event's cost splits over who's in, a series fee over the roster (review 2.7): the form sends no
+ * `over`, and add_charge defaults it the same way. Agents can still pick any split rule.
+ */
 export function AddChargeForm({
   owner,
   people,
-  canUseRoster,
   defaultCollector,
 }: {
   owner: { eventId?: string; seriesId?: string };
   people: { id: string; name: string }[];
-  /** Events in a series can split over its roster; series charges always do. */
-  canUseRoster: boolean;
   defaultCollector?: string;
 }) {
+  const over = owner.seriesId ? "the roster" : "who's in";
   return (
     <Card aria-labelledby="add-charge" className="flex flex-col gap-3">
       <h2 id="add-charge" className="font-display text-xl font-semibold">
@@ -343,23 +360,22 @@ export function AddChargeForm({
               <option value="per_head">Per person</option>
             </select>
           </Field>
-          {owner.eventId ? (
-            <Field label="Split over">
-              <select name="over" defaultValue="attendees" className={selectClass}>
-                <option value="attendees">who&apos;s in</option>
-                {canUseRoster && <option value="roster">the series roster</option>}
-              </select>
-            </Field>
-          ) : (
-            <input type="hidden" name="over" value="roster" />
-          )}
+          <CollectorSelect people={people} value={defaultCollector} />
         </div>
-        <CollectorSelect people={people} value={defaultCollector} />
-        <p className="text-xs text-muted">
-          Starts as a draft with a live estimate. Nothing is owed until you finalize. ocaptain never moves money.
-        </p>
+        <p className="text-xs text-muted">Splits over {over}. It&apos;s an estimate until you lock the amounts.</p>
         <SubmitButton>Add charge</SubmitButton>
       </ActionForm>
+      <HowThisWorks>
+        <p>
+          A total is shared evenly by {over}; a per-person amount is charged to each of them. Until you lock the
+          amounts, the estimate follows {owner.seriesId ? "the roster as it changes" : "RSVPs as they change"}, and
+          nobody owes anything.
+        </p>
+        <p>
+          Whoever collects paid the venue, so their own share counts as paid. ocaptain records who paid; it never moves
+          money.
+        </p>
+      </HowThisWorks>
     </Card>
   );
 }
