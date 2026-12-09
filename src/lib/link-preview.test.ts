@@ -17,7 +17,6 @@ const game = (over: Partial<PlayerEvent> = {}): PlayerEvent => ({
   opponent: null,
   chat: null,
   cancelled: false,
-  rsvpMode: "players",
   canRsvp: true,
   blocked: null,
   myStatus: null,

@@ -18,7 +18,6 @@ import {
 } from "./players";
 import { allCommands, getCommand, playerOnlyCommands } from "./registry";
 import { setRsvps } from "./rsvps";
-import { updateSeries } from "./series";
 import { LINK_SECRET, NOW, setup } from "./testing";
 import { undo } from "./undo";
 
@@ -48,17 +47,16 @@ describe("get_player_view", () => {
     expect(v.person).toMatchObject({ name: "Jordan", greeting: "Jordan" });
     const byTitle = new Map(v.events.map((e) => [e.title, e]));
 
-    // League: on the roster, organizer tracks RSVPs.
+    // League: on the roster, and anyone can answer on a link (ADR 0018), though the demo league still says "organizer".
     const league = v.events.find((e) => e.id === t.seeded.thursdayId);
-    expect(league).toMatchObject({ canRsvp: false, rsvpMode: "organizer" });
-    expect(league?.blocked).toMatch(/organizer tracks/);
+    expect(league).toMatchObject({ canRsvp: true, blocked: null });
     // Pickup: self-RSVP by link, Jordan is in.
     const sat = byTitle.get("Saturday 4s");
     expect(sat).toMatchObject({ canRsvp: true, myStatus: "in", capacity: 8, chat: { label: "WhatsApp" } });
     expect(sat?.counts.in).toBe(6);
     expect(sat?.whoIsIn).toContain("Priya");
     expect(sat?.cost).toBe("Est. $16 each");
-    // Open gym: players mode, no roster, so open to the crew.
+    // Open gym: no roster, so open to the crew.
     expect(byTitle.get("Lincoln HS open gym")).toMatchObject({ canRsvp: true, myStatus: null });
 
     // Money: the draft court rental is an estimate with Maya's opted-in handle. Entry fee already paid.
@@ -148,24 +146,18 @@ describe("set_my_rsvp", () => {
     expect(r).toMatchObject({ status: "waitlist", waitlisted: true });
   });
 
-  it("refuses where the organizer tracks RSVPs, and after RSVPs close", async () => {
-    expect(await t.err(jordan, setMyRsvp, { eventId: t.seeded.thursdayId, status: "in" })).toMatchObject({
-      code: "rejected",
-      message: expect.stringMatching(/organizer tracks/),
-    });
+  it("refuses after RSVPs close", async () => {
     const late = t.player(t.seeded.people.jordan, { now: new Date("2026-12-05T01:00:00Z") });
     expect((await t.err(late, setMyRsvp, { eventId: t.seeded.pickupId, status: "out" })).code).toBe("rejected");
   });
 
-  it("follows the series RSVP mode", async () => {
-    const league = (await t.db.query.series.findFirst({ where: eq(s.series.kind, "league") }))?.id ?? "";
-    await t.ok(t.ctx(), updateSeries, { seriesId: league, rsvpMode: "players" });
+  it("answers any game they're part of, whatever RSVP mode was stored (ADR 0018)", async () => {
     const r = await t.ok(jordan, setMyRsvp, { eventId: t.seeded.thursdayId, status: "maybe" });
     expect(r.event).toMatchObject({ canRsvp: true, myStatus: "maybe" });
   });
 
   it("hides events a player isn't part of", async () => {
-    // Snowball is organizer-tracked with a roster Ren isn't on.
+    // Snowball has a roster Ren isn't on.
     expect(
       (await t.err(t.player(t.seeded.people.ren), setMyRsvp, { eventId: t.seeded.tournamentId, status: "in" })).code,
     ).toBe("not_found");
@@ -277,15 +269,14 @@ describe("player links", () => {
 });
 
 describe("crew settings", () => {
-  it("changes the default RSVP mode, which events without their own follow", async () => {
-    expect((await t.ok(t.ctx(), getCrew, {})).rsvpMode).toBe("organizer");
-    const crew = await t.ok(t.ctx(), updateCrew, { rsvpMode: "players" });
+  it("no longer has an RSVP mode: rsvpMode is accepted, ignored, and always reads players (ADR 0018)", async () => {
+    // The demo crew is stored as "organizer"; that setting is retired.
+    expect((await t.ok(t.ctx(), getCrew, {})).rsvpMode).toBe("players");
+    const crew = await t.ok(t.ctx(), updateCrew, { rsvpMode: "organizer", name: "Thursday Crew!" });
     expect(crew).toMatchObject({ rsvpMode: "players", playerLinks: 12 });
-    // Snowball's series and event set no mode, so it now follows the crew.
     const v = await t.ok(jordan, getPlayerView, {});
     expect(v.events.find((e) => e.id === t.seeded.tournamentId)).toMatchObject({ canRsvp: true });
-    // The league says "organizer" itself, so it doesn't move.
-    expect(v.events.find((e) => e.id === t.seeded.thursdayId)).toMatchObject({ canRsvp: false });
+    expect(v.events.find((e) => e.id === t.seeded.thursdayId)).toMatchObject({ canRsvp: true });
   });
 
   it("is admin only, and shows organizer emails only to admin", async () => {

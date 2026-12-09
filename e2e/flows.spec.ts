@@ -240,12 +240,17 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   await maya.goto("/events");
   const series = maya.locator('a[href^="/series/"]', { hasText: "Lincoln HS open gym" }).first();
   await maya.goto((await series.getAttribute("href")) ?? "/events");
-  const card = maya.getByRole("region", { name: "RSVP link for the chat" });
-  // Making the first link is one tap (no preview): turning it off is one tap too.
-  await card.getByRole("button", { name: "Make an RSVP link" }).click();
-  const link = await maya.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
+  // Links are always on (ADR 0018): nothing to make, and the URL says which link it is.
+  const card = maya.getByRole("region", { name: "Share" });
+  await expect(card.getByRole("button", { name: /Make/ })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /Turn off/ })).toHaveCount(0);
+  const link = await card.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
+  expect(link).toMatch(/\/r\/lincoln-hs-open-gym\/[\w-]+\.[\w-]+$/);
 
   const page = await (await browser.newContext()).newPage();
+  // Links pasted before they had a name (/r/<token>) still open the same page.
+  await page.goto(link.replace(/\/r\/[a-z0-9-]+\//, "/r/"));
+  await expect(page.getByRole("heading", { name: "Lincoln HS open gym", level: 1 })).toBeVisible();
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible();
   const name = `Kai ${run}`;
@@ -283,6 +288,48 @@ test("a series RSVP link for the chat: someone adds their name and answers", asy
   // The captain sees who answered, through the link.
   await maya.goto("/activity");
   await expect(maya.getByText(`${name} added their name on the series link for Lincoln HS open gym`)).toBeVisible();
+});
+
+test("one share card on an event: game details or a short line, names optional, Replace under More", async ({
+  browser,
+}) => {
+  const maya = await captain(browser);
+  await maya.goto("/events");
+  const pickup = maya.locator('a[href^="/events/"]', { hasText: "Saturday 4s" }).first();
+  await maya.goto((await pickup.getAttribute("href")) ?? "/events");
+  const card = maya.getByRole("region", { name: "Share" });
+  // The two old cards are one now.
+  await expect(maya.getByRole("region", { name: /Update for|RSVP link for the chat/ })).toHaveCount(0);
+  const link = await card.getByLabel("RSVP link for Saturday 4s").inputValue();
+  const message = card.getByLabel("Message for the chat");
+  // The game details end with this event's link.
+  expect((await message.inputValue()).endsWith(`RSVP: ${link}`)).toBe(true);
+  await expect(card.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  await expect(card.getByRole("link", { name: "Open WhatsApp" })).toBeVisible();
+
+  // Off: one short line and the link; the names box goes with the details.
+  const details = card.getByLabel("Include game details");
+  await details.uncheck();
+  await expect(card.getByLabel("Name who hasn’t answered")).toHaveCount(0);
+  await expect(message).toHaveValue(/In or out\? Tap your name: /);
+  const short = (await message.inputValue()).split("\n");
+  expect(short).toEqual([expect.stringMatching(/^Saturday 4s · /), `In or out? Tap your name: ${link}`]);
+  await details.check();
+  await expect(card.getByLabel("Name who hasn’t answered")).toBeVisible();
+
+  // "More" holds Replace link, with a preview first; the old link stops working.
+  await card.getByText("More", { exact: true }).click();
+  await card.getByRole("button", { name: "Replace link…" }).click();
+  await card.getByRole("button", { name: "Replace link", exact: true }).click();
+  await expect(maya.getByText("Replaced the RSVP link for Saturday 4s")).toBeVisible();
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Link not working" })).toBeVisible();
+  await maya.reload();
+  const fresh = await maya.getByRole("region", { name: "Share" }).getByLabel("RSVP link for Saturday 4s").inputValue();
+  expect(fresh).not.toBe(link);
+  await page.goto(fresh);
+  await expect(page.getByRole("heading", { name: "Saturday 4s" })).toBeVisible();
 });
 
 test("editing a person: a clashing second save is refused, not lost; unsaved edits survive switching tabs", async ({
@@ -468,19 +515,15 @@ test("the crew link: pick a name once for every link of the crew, answer, add to
 }) => {
   const maya = await captain(browser);
   await maya.goto("/settings/links");
-  const card = maya.getByRole("region", { name: "Crew RSVP link: “our games”" });
-  await card.getByRole("button", { name: "Make the crew link" }).click();
   const crewLink = await maya.getByLabel("RSVP link for Thursday Crew").inputValue();
+  expect(crewLink).toMatch(/\/r\/thursday-crew\//);
 
-  // An open gym night's own link, made from its event page.
+  // An open gym night's own link, on its event page.
   await maya.goto("/events");
   const night = maya.locator('a[href^="/events/"]', { hasText: "Lincoln HS open gym" }).first();
   await maya.goto((await night.getAttribute("href")) ?? "/events");
-  await maya
-    .getByRole("region", { name: "RSVP link for the chat" })
-    .getByRole("button", { name: "Make an RSVP link" })
-    .click();
   const nightLink = await maya.getByLabel("RSVP link for Lincoln HS open gym").inputValue();
+  expect(nightLink).toMatch(/\/r\/lincoln-hs-open-gym-[a-z]{3}-\d{1,2}\//);
 
   const page = await (await browser.newContext()).newPage();
   await page.goto(crewLink);

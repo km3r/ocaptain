@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as s from "@/db/schema";
 import { playerLinkToken, resolveRsvpLink, rsvpLinkToken, verifyPlayerLinkToken } from "../player-links";
 import { LINK_SCOPES, type AnyCommand, type CommandContext } from "./core";
+import { updateCrew } from "./crew";
 import { getEvent, updateEvent } from "./events";
 import { execute, type InputOf, type OutputOf } from "./execute";
 import { draftChatUpdate, listActivity } from "./feed";
@@ -37,48 +38,74 @@ async function confirm<C extends AnyCommand>(c: CommandContext, cmd: C, input: I
 const onLink = (kind: "event" | "series", id: string) =>
   t.ctx({ actor: { kind: "link", link: { kind, id } }, scopes: LINK_SCOPES });
 
-const tokenFromUrl = (url: string | null) => url?.split("/r/")[1] ?? "";
+/** The token: the last segment of /r/<slug>/<token> (or of an old /r/<token>). */
+const tokenFromUrl = (url: string | null) => url?.split("/").at(-1) ?? "";
 
-describe("issuing and turning off", () => {
-  it("makes, replaces and turns off an event link; none of it can be undone", async () => {
-    // The demo pickup starts with a link; turn it off to start from none.
-    await confirm(t.ctx(), revokeRsvpLink, { eventId: t.seeded.pickupId });
-    const before = await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId });
-    expect(before).toMatchObject({ kind: "event", title: "Saturday 4s", url: null, playersAnswer: true });
+describe("always on (ADR 0018), and replacing", () => {
+  it("every event, series and the crew has a link, with a readable name, made the first time it's asked for", async () => {
+    // The demo league and crew have no nonce yet: asking makes one, and asking again gives the same link.
+    const [before] = await t.db.select().from(s.series).where(eq(s.series.id, leagueId));
+    expect(before?.rsvpLinkToken).toBeNull();
+    const league = await t.ok(t.ctx(), getRsvpLink, { seriesId: leagueId });
+    expect(league).toEqual({ kind: "series", id: leagueId, title: "Coed 6s Winter", url: expect.any(String) });
+    expect(league.url).toMatch(/\/r\/coed-6s-winter\/[\w-]+\.[\w-]+$/);
+    expect((await t.ok(t.ctx(), getRsvpLink, { seriesId: leagueId })).url).toBe(league.url);
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(league.url))).toMatchObject({
+      kind: "series",
+      id: leagueId,
+    });
 
-    const made = await confirm(t.ctx(), issueRsvpLink, { eventId: t.seeded.pickupId });
-    expect(made.preview.summary).toMatch(/^Make an RSVP link for Saturday 4s/);
+    const crew = await t.ok(t.ctx(), getRsvpLink, { crew: true });
+    expect(crew.url).toMatch(/\/r\/thursday-crew\/[\w-]+\.[\w-]+$/);
+    const ev = await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.thursdayId });
+    expect(ev.url).toMatch(/\/r\/week-\d+[\w-]*-[a-z]{3}-\d{1,2}\/[\w-]+\.[\w-]+$/);
+    // Making it isn't an edit: nothing in Activity.
+    expect((await t.ok(t.ctx(), listActivity, {})).entries.some((e) => e.command === "get_rsvp_link")).toBe(false);
+  });
+
+  it("keeps working under a stale name and without one", async () => {
+    const url = (await t.ok(t.ctx(), getRsvpLink, { seriesId: gymId })).url ?? "";
+    await t.ok(t.ctx(), updateSeries, { seriesId: gymId, name: "Tuesday open gym" });
+    const renamed = (await t.ok(t.ctx(), getRsvpLink, { seriesId: gymId })).url ?? "";
+    expect(renamed).toMatch(/\/r\/tuesday-open-gym\//);
+    // Same token, so the old URL (and the bare /r/<token> form) still open it.
+    expect(tokenFromUrl(renamed)).toBe(tokenFromUrl(url));
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(url))).toMatchObject({ id: gymId });
+  });
+
+  it("an archived series' link is off", async () => {
+    const url = (await t.ok(t.ctx(), getRsvpLink, { seriesId: gymId })).url;
+    await t.db.update(s.series).set({ archivedAt: NOW }).where(eq(s.series.id, gymId));
+    expect((await t.ok(t.ctx(), getRsvpLink, { seriesId: gymId })).url).toBeNull();
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(url))).toBeNull();
+  });
+
+  it("replaces a link that leaked; can't be undone", async () => {
     const first = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url;
-    expect(first).toMatch(/\/r\/[\w-]+\.[\w-]+$/);
-    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(first))).toMatchObject({
+    const made = await confirm(t.ctx(), issueRsvpLink, { eventId: t.seeded.pickupId });
+    expect(made.preview.summary).toMatch(/^Replace the RSVP link for Saturday 4s/);
+    const second = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url;
+    expect(second).not.toBe(first);
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(first))).toBeNull();
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).toMatchObject({
       kind: "event",
       id: t.seeded.pickupId,
     });
 
-    await confirm(t.ctx(), issueRsvpLink, { eventId: t.seeded.pickupId });
-    const second = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url;
-    expect(second).not.toBe(first);
-    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(first))).toBeNull();
-
-    await confirm(t.ctx(), revokeRsvpLink, { eventId: t.seeded.pickupId });
-    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).toBeNull();
-
-    // Undo would bring back a link turned off because it leaked; making a new one is one tap.
-    const [off] = (await t.ok(t.ctx(), listActivity, {})).entries;
-    expect(off?.summary).toBe("Turned off the RSVP link for Saturday 4s");
-    expect((await t.err(t.ctx(), undo, { activityId: off?.id ?? "" })).code).toBe("rejected");
-    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(second))).toBeNull();
+    // Undo would bring back a link replaced because it leaked.
+    const [entry] = (await t.ok(t.ctx(), listActivity, {})).entries;
+    expect(entry?.summary).toBe("Replaced the RSVP link for Saturday 4s");
+    expect((await t.err(t.ctx(), undo, { activityId: entry?.id ?? "" })).code).toBe("rejected");
   });
 
-  it("makes a series link, and warns when organizers record RSVPs there", async () => {
-    const gym = await confirm(t.ctx(), issueRsvpLink, { seriesId: gymId });
-    expect(gym.preview.summary).toMatch(/every upcoming Lincoln HS open gym event/);
-    expect(gym.preview.summary).not.toMatch(/Organizers record/);
-
-    const league = await confirm(t.ctx(), issueRsvpLink, { seriesId: leagueId });
-    expect(league.preview.summary).toMatch(/only see who's in until you set its RSVP mode to players/);
-    const url = (await t.ok(t.ctx(), getRsvpLink, { seriesId: leagueId })).url;
-    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(url))).toMatchObject({ kind: "series", id: leagueId });
+  it("revoke_rsvp_link is deprecated: it replaces the link instead of turning it off", async () => {
+    const first = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url;
+    const r = await confirm(t.ctx(), revokeRsvpLink, { eventId: t.seeded.pickupId });
+    expect(r.result).toMatchObject({ hasRsvpLink: true, replaced: true });
+    expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(first))).toBeNull();
+    const second = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url;
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
   });
 
   it("needs admin, and one of eventId or seriesId", async () => {
@@ -148,9 +175,9 @@ describe("what a shared link shows", () => {
     expect(v.events.length).toBeGreaterThan(1);
     expect(v.events.every((e) => e.series === "Coed 6s Winter")).toBe(true);
     expect(new Date(v.events[0]?.startsAt ?? 0).getTime()).toBeGreaterThan(NOW.getTime() - 3 * 3600_000);
-    // League: organizers track RSVPs, so nobody can answer and nobody can add a name.
-    expect(v.open).toBe(false);
-    expect(v.events.every((e) => !e.canRsvp)).toBe(true);
+    // Anyone can answer on a link (ADR 0018), the league too.
+    expect(v.open).toBe(true);
+    expect(v.events.some((e) => e.canRsvp)).toBe(true);
     const names = v.people.map((p) => p.name);
     expect(names).toContain("Jordan");
     expect(names).not.toContain("Marcus"); // pickup regular, not on the league roster
@@ -234,13 +261,14 @@ describe("answering on a shared link", () => {
     expect(other.code).toBe("not_found");
   });
 
-  it("follows the RSVP mode, deadline and cancellation", async () => {
-    const league = await t.err(onLink("event", t.seeded.thursdayId), answerByLink, {
+  it("answers any game until it starts or RSVPs close, even where the crew once had organizers record RSVPs", async () => {
+    // The demo crew and league are stored as "organizer": that setting is retired (ADR 0018).
+    const league = await t.ok(onLink("event", t.seeded.thursdayId), answerByLink, {
       person: t.seeded.people.jordan,
       eventId: t.seeded.thursdayId,
       status: "in",
     });
-    expect(league).toMatchObject({ code: "rejected", message: expect.stringMatching(/organizer tracks/) });
+    expect(league.status).toBe("in");
 
     const closed = await t.err(
       t.ctx({
@@ -322,24 +350,37 @@ describe("adding a name on a shared link", () => {
     const link = onLink("event", t.seeded.pickupId);
     expect((await t.err(link, joinByLink, { name: "visit www.example.com" })).code).toBe("invalid_input");
     expect((await t.err(link, joinByLink, { name: "x" })).code).toBe("invalid_input");
-    const league = await t.err(onLink("series", leagueId), joinByLink, { name: "Kai" });
-    expect(league.code).toBe("rejected");
+    await t.db.update(s.events).set({ status: "cancelled" }).where(eq(s.events.id, t.seeded.pickupId));
+    const cancelled = await t.err(onLink("event", t.seeded.pickupId), joinByLink, { name: "Kai" });
+    expect(cancelled.code).toBe("rejected");
   });
 });
 
 describe("in the chat update draft", () => {
-  it("ends with the event's link, or its series' link, for callers with admin", async () => {
+  it("ends with the event's own link, for callers with admin", async () => {
     const pickup = await t.ok(t.ctx(), draftChatUpdate, { eventId: t.seeded.pickupId });
     const url = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url;
     expect(pickup.text.split("\n").at(-1)).toBe(`RSVP: ${url}`);
+    expect(pickup.rsvpUrl).toBe(url);
     // Without admin the draft leaves the link out.
-    const agent = await t.ok(t.agent(["read"]), draftChatUpdate, { eventId: t.seeded.pickupId });
+    const agent = await t.ok(t.agent(["read"]), draftChatUpdate, { eventId: t.seeded.thursdayId });
     expect(agent.text).not.toContain("RSVP:");
 
-    await confirm(t.ctx(), issueRsvpLink, { seriesId: leagueId });
-    const seriesUrl = (await t.ok(t.ctx(), getRsvpLink, { seriesId: leagueId })).url;
+    // A league night too: every event has its own link, made the first time it's needed (ADR 0018).
     const league = await t.ok(t.ctx(), draftChatUpdate, { eventId: t.seeded.thursdayId });
-    expect(league.text).toContain(`RSVP: ${seriesUrl}`);
+    const leagueUrl = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.thursdayId })).url;
+    expect(league.rsvpUrl).toBe(leagueUrl);
+    expect(league.text).toContain(`RSVP: ${leagueUrl}`);
+  });
+
+  it("can be one short line and the link (details: false)", async () => {
+    const short = await t.ok(t.ctx(), draftChatUpdate, { eventId: t.seeded.pickupId, details: false });
+    const url = (await t.ok(t.ctx(), getRsvpLink, { eventId: t.seeded.pickupId })).url ?? "";
+    const lines = short.text.split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^Saturday 4s · /);
+    expect(lines[1]).toBe(`In or out? Tap your name: ${url}`);
+    expect(short.text).not.toContain("Priya");
   });
 });
 
@@ -347,10 +388,7 @@ describe("the crew link (ADR 0014)", () => {
   const crewLink = () =>
     t.ctx({ actor: { kind: "link", link: { kind: "crew", id: t.seeded.crewId } }, scopes: LINK_SCOPES });
 
-  it("is made, read and turned off like the others, with crew: true", async () => {
-    expect(await t.ok(t.ctx(), getRsvpLink, { crew: true })).toMatchObject({ kind: "crew", url: null });
-    const made = await confirm(t.ctx(), issueRsvpLink, { crew: true });
-    expect(made.preview.summary).toMatch(/^Make an RSVP link for Thursday Crew: every game in the next 30 days/);
+  it("is read and replaced like the others, with crew: true", async () => {
     const url = (await t.ok(t.ctx(), getRsvpLink, { crew: true })).url;
     expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(url))).toMatchObject({
       kind: "crew",
@@ -358,19 +396,22 @@ describe("the crew link (ADR 0014)", () => {
     });
     // A crew token can't pass as an event or series link.
     expect(tokenFromUrl(url)).not.toBe(rsvpLinkToken(LINK_SECRET, "event", tokenFromUrl(url).split(".")[0] ?? ""));
-    await confirm(t.ctx(), revokeRsvpLink, { crew: true });
+    const replaced = await confirm(t.ctx(), issueRsvpLink, { crew: true });
+    expect(replaced.preview.summary).toMatch(
+      /^Replace the RSVP link for Thursday Crew: every game in the next 30 days/,
+    );
     expect(await resolveRsvpLink(t.db, LINK_SECRET, tokenFromUrl(url))).toBeNull();
     expect((await t.err(t.ctx(), getRsvpLink, { crew: true, eventId: t.seeded.pickupId })).code).toBe("invalid_input");
   });
 
-  it("lists the crew's upcoming players-mode games, minus hidden events and series, to the whole crew", async () => {
+  it("lists the crew's upcoming games, minus hidden events and series, to the whole crew", async () => {
     const v = await t.ok(crewLink(), getRsvpLinkView, {});
     expect(v.link).toMatchObject({ kind: "crew", title: "Thursday Crew" });
     const titles = v.events.map((e) => e.title);
     expect(titles).toContain("Saturday 4s");
     expect(titles).toContain("Lincoln HS open gym");
-    // The league is organizer-mode: not on it.
-    expect(v.events.every((e) => e.rsvpMode === "players")).toBe(true);
+    // League nights too: there's no "organizers record RSVPs" anymore (ADR 0018).
+    expect(v.events.some((e) => e.series === "Coed 6s Winter")).toBe(true);
     const crew = await t.db.select().from(s.people).where(eq(s.people.crewId, t.seeded.crewId));
     expect(v.people).toHaveLength(crew.filter((p) => !p.archivedAt).length);
 
@@ -398,7 +439,6 @@ describe("the crew link (ADR 0014)", () => {
   });
 
   it("answers its games; once a name is picked it shows that person's games, like their player link", async () => {
-    await t.ok(t.ctx(), updateSeries, { seriesId: leagueId, rsvpMode: "players" });
     const before = await t.ok(crewLink(), getRsvpLinkView, {});
     const league = before.events.filter((e) => e.series === "Coed 6s Winter");
     expect(league.length).toBeGreaterThan(0);
@@ -421,14 +461,23 @@ describe("the crew link (ADR 0014)", () => {
     // A crew link can't name another link's event or series.
     expect((await t.err(crewLink(), getRsvpLinkView, { seriesId: leagueId })).code).toBe("forbidden");
   });
+});
 
-  it("is the fallback link in a chat update for an event on it", async () => {
-    await confirm(t.ctx(), issueRsvpLink, { crew: true });
-    const crewUrl = (await t.ok(t.ctx(), getRsvpLink, { crew: true })).url ?? "";
-    const gym = (await t.ok(crewLink(), getRsvpLinkView, {})).events.find((e) => e.title === "Lincoln HS open gym");
-    const d = await t.ok(t.ctx(), draftChatUpdate, { eventId: gym?.id ?? "" });
-    expect(d.rsvpUrl).toBe(crewUrl);
-    await t.ok(t.ctx(), updateSeries, { seriesId: gymId, hideFromCrewLink: true });
-    expect((await t.ok(t.ctx(), draftChatUpdate, { eventId: gym?.id ?? "" })).rsvpUrl).toBeNull();
+describe("retired RSVP mode (ADR 0018)", () => {
+  it("is still accepted on writes and ignored, and outputs say players", async () => {
+    const crew = await t.ok(t.ctx(), updateCrew, { rsvpMode: "organizer" });
+    expect(crew.rsvpMode).toBe("players");
+    const series = await t.ok(t.ctx(), updateSeries, { seriesId: gymId, rsvpMode: "organizer" });
+    expect(series.rsvpMode).toBeNull();
+    const ev = await t.ok(t.ctx(), updateEvent, { eventId: t.seeded.pickupId, rsvpMode: "organizer" });
+    expect(ev).toMatchObject({ rsvpMode: "players", rsvpModeOverride: null });
+    // Nothing changed, so nothing to undo.
+    const edits = (await t.ok(t.ctx(), listActivity, {})).entries.filter((e) => e.command.startsWith("update_"));
+    expect(edits).toEqual([]);
+    await t.ok(onLink("event", t.seeded.pickupId), answerByLink, {
+      person: t.seeded.people.sam,
+      eventId: t.seeded.pickupId,
+      status: "in",
+    });
   });
 });

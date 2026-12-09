@@ -15,7 +15,7 @@ export interface CrewView {
   /** IANA zone; event times display in it. */
   timezone: string;
   currency: string;
-  /** Default for series and events that don't set their own. */
+  /** @deprecated Always "players": anyone can answer on a link (ADR 0018). Dropped in a later release. */
   rsvpMode: s.RsvpMode;
   /** The crew's emoji, or null for the default (🏐). `look` has it filled in. */
   emoji: string | null;
@@ -81,7 +81,7 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
     name: ctx.crew.name,
     timezone: ctx.crew.timezone,
     currency: ctx.crew.currency,
-    rsvpMode: ctx.crew.rsvpMode,
+    rsvpMode: "players",
     emoji: ctx.crew.emoji,
     color: crewLook(ctx.crew).color,
     // The owner first, then co-captains by name.
@@ -130,7 +130,7 @@ export const getCrew = defineRead({
   name: "get_crew",
   title: "Get the crew",
   description:
-    "The crew's name, emoji and colour, time zone, currency, default RSVP mode (organizer, or players answering on their links), organizers with ids (emails and open co-captain invites with admin), who you are here (role, your person id), how many people have player links or accounts, whether the crew's games count for played-with suggestions, and invites to people from outside the crew that are still waiting (playerInvites).",
+    "The crew's name, emoji and colour, time zone, currency, organizers with ids (emails and open co-captain invites with admin), who you are here (role, your person id), how many people have player links or accounts, whether the crew's games count for played-with suggestions, and invites to people from outside the crew that are still waiting (playerInvites).",
   scope: "read",
   input: z.object({}),
   run: (ctx) => crewView(ctx),
@@ -138,6 +138,7 @@ export const getCrew = defineRead({
 
 type CrewPatch = {
   name?: string;
+  /** Only in undo data from before ADR 0018. */
   rsvpMode?: s.RsvpMode;
   timezone?: string;
   emoji?: string | null;
@@ -167,7 +168,7 @@ export const updateCrew = defineWrite({
   name: "update_crew",
   title: "Edit crew settings",
   description:
-    'Rename the crew, set its emoji and colour, change its default RSVP mode, fix its time zone, or choose which opt-in push notifications players may get (pushKinds). The emoji and colour show on player and RSVP links, link previews and the app header; the colour is decorative and never marks status. "organizer": organizers record RSVPs. "players": people answer on their player links or a shared RSVP link. Series and events can override the default. A new time zone keeps every event at the same moment, so local times shift.',
+    "Rename the crew, set its emoji and colour, fix its time zone, or choose which opt-in push notifications players may get (pushKinds). The emoji and colour show on player and RSVP links, link previews and the app header; the colour is decorative and never marks status. rsvpMode is deprecated and ignored: anyone can answer on a link (ADR 0018). A new time zone keeps every event at the same moment, so local times shift.",
   scope: "admin",
   idempotent: true,
   destructive: false,
@@ -203,7 +204,6 @@ export const updateCrew = defineWrite({
     if (input.name !== undefined && input.name !== ctx.crew.name) changes.name = input.name;
     if (input.playedWithSuggestions !== undefined && input.playedWithSuggestions !== ctx.crew.playedWithSuggestions)
       changes.playedWithSuggestions = input.playedWithSuggestions;
-    if (input.rsvpMode !== undefined && input.rsvpMode !== ctx.crew.rsvpMode) changes.rsvpMode = input.rsvpMode;
     if (input.timezone !== undefined && input.timezone !== ctx.crew.timezone) changes.timezone = input.timezone;
     const nextEmoji = storedEmoji(input.emoji);
     if (nextEmoji !== undefined && nextEmoji !== ctx.crew.emoji) changes.emoji = nextEmoji;
@@ -212,7 +212,6 @@ export const updateCrew = defineWrite({
       return { result: await crewView(ctx), summary: `No changes to ${ctx.crew.name}`, noop: true };
     const before: CrewPatch = {
       ...(changes.name ? { name: ctx.crew.name } : {}),
-      ...(changes.rsvpMode ? { rsvpMode: ctx.crew.rsvpMode } : {}),
       ...(changes.timezone ? { timezone: ctx.crew.timezone } : {}),
       ...(changes.pushOff ? { pushOff: ctx.crew.pushOff } : {}),
       ...("emoji" in changes ? { emoji: ctx.crew.emoji } : {}),
@@ -222,11 +221,6 @@ export const updateCrew = defineWrite({
     await ctx.db.update(s.crews).set(changes).where(eq(s.crews.id, ctx.crewId));
     const what = [
       changes.name ? `renamed to ${changes.name}` : null,
-      changes.rsvpMode
-        ? changes.rsvpMode === "players"
-          ? "players RSVP on their links by default"
-          : "organizers record RSVPs by default"
-        : null,
       changes.timezone ? `time zone ${changes.timezone} (event times now show in it)` : null,
       "emoji" in changes ? (changes.emoji ? `emoji ${changes.emoji}` : "default emoji") : null,
       changes.color ? `colour ${changes.color}` : null,

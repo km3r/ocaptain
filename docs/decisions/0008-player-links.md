@@ -1,6 +1,6 @@
 # 0008: Player links are signed tokens: the DB holds a nonce, the URL adds an HMAC
 
-- Status: accepted (2026-12-03)
+- Status: accepted (2026-12-03); amended by [ADR 0018](0018-links-always-on.md) (no RSVP mode: answer any of your games until it starts or RSVPs close)
 - Decided by: Claude (M4)
 
 ## Context

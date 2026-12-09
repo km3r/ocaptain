@@ -8,10 +8,10 @@ import { singleGameCalendar } from "@/lib/calendar";
 import { ipFrom, limitResponse } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession } from "@/lib/rsvp-link";
 
-export async function GET(req: Request, { params }: RouteContext<"/r/[token]/e/[eventId]/game.ics">) {
+export async function GET(req: Request, { params }: RouteContext<"/r/[ref]/e/[eventId]/game.ics">) {
   const limited = await limitResponse("linkIp", ipFrom(req.headers));
   if (limited) return limited;
-  const { token, eventId } = await params;
+  const { ref: token, eventId } = await params;
   const session = await linkSession(token);
   if (!session) return new Response(DEAD_RSVP_LINK, { status: 404 });
   const r = await execute(session.ctx, getRsvpLinkView, {});

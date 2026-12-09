@@ -85,7 +85,7 @@ const eventFields = {
     .nullable()
     .optional()
     .describe("Local date and time RSVPs close"),
-  rsvpMode: rsvpMode.nullable().optional().describe("Null = inherit from the series, then the crew"),
+  rsvpMode: rsvpMode.nullable().optional(),
   coverEmoji,
   allowTypewriter: z
     .boolean()
@@ -183,7 +183,6 @@ export const createEvent = defineWrite({
         rsvpDeadline: input.rsvpDeadline
           ? zonedToUtc(input.rsvpDeadline.date, input.rsvpDeadline.time, ctx.crew.timezone)
           : null,
-        rsvpMode: input.rsvpMode ?? null,
         coverEmoji: storedEmoji(input.coverEmoji) ?? null,
         allowTypewriter: allowTypewriter ?? null,
         hideFromCrewLink: input.hideFromCrewLink ?? false,
@@ -235,7 +234,6 @@ type EventColumn =
   | "chatLabel"
   | "capacity"
   | "rsvpDeadline"
-  | "rsvpMode"
   | "format"
   | "allowTypewriter"
   | "coverEmoji"
@@ -259,7 +257,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, RSVP mode, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or its single-middle house rule (allowTypewriter; null = follow the series). Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or its single-middle house rule (allowTypewriter; null = follow the series). Pass only what changes; null clears. Moving the date or time keeps the duration.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -305,7 +303,6 @@ export const updateEvent = defineWrite({
       "chatUrl",
       "chatLabel",
       "capacity",
-      "rsvpMode",
       "hideFromCrewLink",
       "albumUrl",
       "albumLabel",

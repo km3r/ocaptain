@@ -44,11 +44,11 @@ export const crews = sqliteTable("crews", {
   /** IANA zone, e.g. "America/Chicago". Event times display in this zone. */
   timezone: text("timezone").notNull(),
   currency: text("currency").notNull().default("USD"),
-  /** Default for new series; player self-RSVP is optional. */
+  /** Retired (ADR 0018): never read. Dropped in a later release (migrations stay backward compatible). */
   rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }).notNull().default("organizer"),
   /**
-   * Nonce for the crew's shared RSVP link, "our games" (ADR 0014): every upcoming players-mode event not
-   * hidden from it. Null = no link.
+   * Nonce for the crew's shared RSVP link, "our games" (ADR 0014): every upcoming event not hidden from it.
+   * Null = not asked for yet; it's made the first time it is (always on, ADR 0018).
    */
   rsvpLinkToken: text("rsvp_link_token").unique(),
   /** Push notification kinds the organizers turned off (ADR 0016). Empty = all on. */
@@ -499,7 +499,7 @@ export const series = sqliteTable(
     defaultVenueId: text("default_venue_id").references(() => venues.id, { onDelete: "set null" }),
     chatUrl: text("chat_url"),
     chatLabel: text("chat_label"),
-    /** Null = use the crew default. */
+    /** Retired (ADR 0018): never read. Dropped in a later release (migrations stay backward compatible). */
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     coedCategory: text("coed_category"),
     coedMinOnCourt: integer("coed_min_on_court"),
@@ -507,7 +507,7 @@ export const series = sqliteTable(
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
     /** Cover emoji its events show unless they set their own (ADR 0015). Null = the crew emoji. */
     coverEmoji: text("cover_emoji"),
-    /** Nonce for the series' shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
+    /** Nonce for the series' shared RSVP link (ADR 0013). Null = not asked for yet (always on, ADR 0018). */
     rsvpLinkToken: text("rsvp_link_token"),
     /** Its events stay off the crew's link (ADR 0014); their own links and player links still work. */
     hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),
@@ -562,7 +562,7 @@ export const events = sqliteTable(
     chatLabel: text("chat_label"),
     capacity: integer("capacity"),
     rsvpDeadline: integer("rsvp_deadline", { mode: "timestamp_ms" }),
-    /** Null = inherit from series, then crew. */
+    /** Retired (ADR 0018): never read. Dropped in a later release (migrations stay backward compatible). */
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     /** Single-middle house rule for a one-off event. Null = follow the series (off without one). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }),
@@ -571,7 +571,7 @@ export const events = sqliteTable(
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
-    /** Nonce for the event's shared RSVP link (src/core/player-links.ts, ADR 0013). Null = no link. */
+    /** Nonce for the event's shared RSVP link (ADR 0013). Null = not asked for yet (always on, ADR 0018). */
     rsvpLinkToken: text("rsvp_link_token"),
     /** Off the crew's link (ADR 0014); its own link and player links still work. Its series can hide it too. */
     hideFromCrewLink: integer("hide_from_crew_link", { mode: "boolean" }).notNull().default(false),

@@ -1,14 +1,18 @@
 /**
  * Shared RSVP links (ADR 0013): one link per event or per series, and one for
- * the whole crew (ADR 0014: every upcoming players-mode game not hidden from
- * it), made for the group chat. Whoever opens it picks their name (or adds it) and answers
- * for the events on it, where the RSVP mode is "players". It's an honor
- * system on purpose: anyone holding the link can answer for anyone listed.
+ * the whole crew (ADR 0014: every upcoming game not hidden from it), made for
+ * the group chat. Whoever opens it picks their name (or adds it) and answers
+ * for the events on it, until each starts or its RSVP deadline passes. It's an
+ * honor system on purpose: anyone holding the link can answer for anyone listed.
  * Personal player links (ADR 0008) stay the private option.
  *
- * Organizer side (admin): get_rsvp_link, issue_rsvp_link (also replaces),
- * revoke_rsvp_link. Both sides: get_rsvp_link_view (an organizer previews
- * the page). Link side only: answer_by_link, join_by_link.
+ * Always on (ADR 0018): every event, series (unless archived) and crew has its
+ * link; a row gets its nonce the first time the link is asked for. Not sharing
+ * a link is how you don't use it. URLs carry a readable slug before the token.
+ *
+ * Organizer side (admin): get_rsvp_link, issue_rsvp_link (replaces),
+ * revoke_rsvp_link (deprecated: replaces too). Both sides: get_rsvp_link_view
+ * (an organizer previews the page). Link side only: answer_by_link, join_by_link.
  *
  * Privacy: the page shows names and counts, like a player link, and never
  * anyone's contact details, notes, lineup category or what they personally owe.
@@ -16,15 +20,17 @@
 import { and, eq, gte, inArray, isNull, max, ne } from "drizzle-orm";
 import { z } from "zod";
 import { crewLook, type CrewLook } from "@/domain/look";
-import {
-  describeSelfRsvpBlock,
-  resolveRsvpMode,
-  SELF_RSVP_CHOICES,
-  selfRsvpBlock,
-  selfRsvpStatus,
-} from "@/domain/selfRsvp";
+import { crewLinkSlug, eventLinkSlug, seriesLinkSlug } from "@/domain/linkSlug";
+import { describeSelfRsvpBlock, SELF_RSVP_CHOICES, selfRsvpBlock, selfRsvpStatus } from "@/domain/selfRsvp";
 import * as s from "@/db/schema";
-import { linkVersion, newLinkNonce, playerLinkSecret, rsvpLinkUrl, type RsvpLinkKind } from "../player-links";
+import {
+  ensureRsvpLinkNonce,
+  linkVersion,
+  newLinkNonce,
+  playerLinkSecret,
+  rsvpLinkUrl,
+  type RsvpLinkKind,
+} from "../player-links";
 import { dropSharedLinkSubscriptions, queueCaptains } from "../push";
 import {
   CommandError,
@@ -37,7 +43,7 @@ import {
 } from "./core";
 import { createPerson } from "./people";
 import { playerEvent, RECENT_MS, type PlayerEvent } from "./players";
-import { loadEvent, loadSeries, type PersonRow } from "./resolve";
+import { loadEvent, loadSeries, type EventRow, type PersonRow } from "./resolve";
 import { setRsvps } from "./rsvps";
 import { optText } from "./schemas";
 import { loadEventBundles, type EventBundle } from "./views";
@@ -60,7 +66,7 @@ const target = {
     .boolean()
     .optional()
     .describe(
-      "true: the crew's own link, which lists every upcoming game (next 30 days) where players answer, except events and series hidden from it (hideFromCrewLink on update_event / update_series).",
+      "true: the crew's own link, which lists every upcoming game (next 30 days), except events and series hidden from it (hideFromCrewLink on update_event / update_series).",
     ),
 };
 type TargetInput = { eventId?: string | undefined; seriesId?: string | undefined; crew?: boolean | undefined };
@@ -70,12 +76,10 @@ interface Target {
   id: string;
   /** The event's title or the series' name. */
   title: string;
+  /** Null until the link is first asked for (ADR 0018: it's on all the same). */
   nonce: string | null;
-  /**
-   * Whether people can answer for themselves here (event → series → crew; a series' events may still
-   * override). For the crew link: the crew's default (the link lists only games where players answer).
-   */
-  playersAnswer: boolean;
+  /** The readable name in its URL (ADR 0018). */
+  slug: string;
   archived: boolean;
 }
 
@@ -104,19 +108,18 @@ async function loadTarget(ctx: RunContext, input: TargetInput): Promise<Target> 
       id: ctx.crewId,
       title: ctx.crew.name,
       nonce: ctx.crew.rsvpLinkToken,
-      playersAnswer: ctx.crew.rsvpMode === "players",
+      slug: crewLinkSlug(ctx.crew.name),
       archived: false,
     };
   }
   if (ref.kind === "event") {
     const ev = await loadEvent(ctx.db, ctx.crewId, ref.id);
-    const series = ev.seriesId ? await loadSeries(ctx.db, ctx.crewId, ev.seriesId) : null;
     return {
       kind: "event",
       id: ev.id,
       title: ev.title,
       nonce: ev.rsvpLinkToken,
-      playersAnswer: resolveRsvpMode(ev.rsvpMode, series?.rsvpMode, ctx.crew.rsvpMode) === "players",
+      slug: eventLinkSlug(ev.title, ev.startsAt, ctx.crew.timezone),
       archived: false,
     } satisfies Target;
   }
@@ -126,9 +129,28 @@ async function loadTarget(ctx: RunContext, input: TargetInput): Promise<Target> 
     id: row.id,
     title: row.name,
     nonce: row.rsvpLinkToken,
-    playersAnswer: resolveRsvpMode(null, row.rsvpMode, ctx.crew.rsvpMode) === "players",
+    slug: seriesLinkSlug(row.name, ctx.crew.name),
     archived: row.archivedAt !== null,
   } satisfies Target;
+}
+
+/** The link's URL, making its nonce first if it has none yet (ADR 0018). Null for an archived series. */
+async function urlOf(ctx: RunContext, t: Target): Promise<string | null> {
+  if (t.archived) return null;
+  const nonce = await ensureRsvpLinkNonce(ctx.db, ctx.crewId, t.kind, t.id, t.nonce);
+  return rsvpLinkUrl(secretOf(ctx), t.kind, nonce, t.slug);
+}
+
+/**
+ * An event's own shared link (ADR 0018: every event has one), made now if it has none yet. For
+ * draft_chat_update, repeat_event and push, which have the event row already.
+ */
+export async function eventRsvpUrl(
+  ctx: RunContext,
+  ev: Pick<EventRow, "id" | "title" | "startsAt" | "rsvpLinkToken">,
+): Promise<string> {
+  const nonce = await ensureRsvpLinkNonce(ctx.db, ctx.crewId, "event", ev.id, ev.rsvpLinkToken);
+  return rsvpLinkUrl(secretOf(ctx), "event", nonce, eventLinkSlug(ev.title, ev.startsAt, ctx.crew.timezone));
 }
 
 const secretOf = (ctx: Pick<RunContext, "playerLinkSecret">) => playerLinkSecret(ctx.playerLinkSecret);
@@ -139,29 +161,21 @@ export interface RsvpLinkInfo {
   kind: RsvpLinkKind;
   id: string;
   title: string;
-  /** Null when there's no link. */
+  /** Always there (ADR 0018), except for an archived series, whose link is off. */
   url: string | null;
-  /** People can answer through it. If false, the link only shows who's in until the RSVP mode is "players". */
-  playersAnswer: boolean;
 }
 
 export const getRsvpLink = defineRead({
   name: "get_rsvp_link",
   title: "Get a shared RSVP link",
   description:
-    "The shared RSVP link for one event, one series, or the whole crew (crew: true; it lists every upcoming game where players answer, except ones hidden from it). url is null if there's none; make one with issue_rsvp_link. Meant for the group chat: whoever opens it picks their name, or adds it, and answers. Unlike player links it isn't private to anyone. Needs the admin scope.",
+    "The shared RSVP link for one event, one series, or the whole crew (crew: true; it lists every upcoming game except ones hidden from it). Every event, series and crew always has one (url is null only for an archived series); the URL names what it's for, e.g. /r/coed-6s-winter/<token>. Meant for the group chat: whoever opens it picks their name, or adds it, and answers until the game starts or RSVPs close. Unlike player links it isn't private to anyone; not sharing it is how you don't use it. Needs the admin scope.",
   scope: "read",
   input: z.object(target),
   async run(ctx, input): Promise<RsvpLinkInfo> {
     requireScope(ctx, "admin", "Reading RSVP links");
     const t = await loadTarget(ctx, input);
-    return {
-      kind: t.kind,
-      id: t.id,
-      title: t.title,
-      url: t.nonce && !t.archived ? rsvpLinkUrl(secretOf(ctx), t.kind, t.nonce) : null,
-      playersAnswer: t.playersAnswer,
-    };
+    return { kind: t.kind, id: t.id, title: t.title, url: await urlOf(ctx, t) };
   },
 });
 
@@ -211,13 +225,13 @@ const whereLinks = (t: Target) =>
     ? t.title
     : t.kind === "series"
       ? `every upcoming ${t.title} event`
-      : `${t.title}: every game in the next ${CREW_LINK_DAYS} days where players answer, except ones hidden from it`;
+      : `${t.title}: every game in the next ${CREW_LINK_DAYS} days, except ones hidden from it`;
 
 export const issueRsvpLink = defineConsequential({
   name: "issue_rsvp_link",
-  title: "Create or replace a shared RSVP link",
+  title: "Replace a shared RSVP link",
   description:
-    "Make a shared RSVP link for an event, a whole series, or the crew (crew: true: every upcoming game where players answer, except ones hidden from it), or replace it (the old URL stops working at once). Whoever opens it picks their name, or adds it to the crew, and answers in / maybe / can't where the RSVP mode is players. Preview first, then confirm. Afterwards get the URL with get_rsvp_link. Can't be undone; replace or turn off the link instead. Needs the admin scope.",
+    "Replace the shared RSVP link of an event, a whole series, or the crew (crew: true), for a link that leaked: the old URL stops working at once. Links are always on (get_rsvp_link has the URL), so there's nothing to create. Whoever opens one picks their name, or adds it to the crew, and answers in / maybe / can't. Preview first, then confirm. Afterwards get the new URL with get_rsvp_link. Can't be undone. Needs the admin scope.",
   scope: "admin",
   destructive: false,
   input: z.object(target),
@@ -225,19 +239,12 @@ export const issueRsvpLink = defineConsequential({
     const t = await loadTarget(ctx, input);
     if (t.archived) throw new CommandError("rejected", `${t.title} is archived.`);
     const replaces = t.nonce !== null;
-    const mode = t.playersAnswer
-      ? ""
-      : t.kind === "crew"
-        ? ` The crew's default is that organizers record RSVPs, so it lists only events and series set to players answer.`
-        : ` Organizers record RSVPs for ${t.title}, so people can only see who's in until you set its RSVP mode to players.`;
     return {
       targetVersion: `${t.kind}:${linkVersion(t.nonce)}`,
-      changes: { kind: t.kind, id: t.id, title: t.title, replaces, playersAnswer: t.playersAnswer },
-      summary:
-        (replaces
-          ? `Replace the RSVP link for ${whereLinks(t)}. The old link stops working.`
-          : `Make an RSVP link for ${whereLinks(t)}. Anyone with it can pick a name, or add theirs, and answer.`) +
-        mode,
+      changes: { kind: t.kind, id: t.id, title: t.title, replaces },
+      summary: replaces
+        ? `Replace the RSVP link for ${whereLinks(t)}. The old link stops working.`
+        : `Make an RSVP link for ${whereLinks(t)}. Anyone with it can pick a name, or add theirs, and answer.`,
     };
   },
   async apply(ctx, input, plan) {
@@ -251,29 +258,34 @@ export const issueRsvpLink = defineConsequential({
   },
 });
 
+/**
+ * Deprecated (ADR 0018): links are always on, so "turning one off" now replaces it. The old URL stops working
+ * at once, which is what someone turning off a leaked link wanted; the new one just isn't shared yet.
+ */
 export const revokeRsvpLink = defineConsequential({
   name: "revoke_rsvp_link",
-  title: "Turn off a shared RSVP link",
+  title: "Turn off a shared RSVP link (deprecated: replaces it)",
   description:
-    "Turn off the shared RSVP link of an event, a series or the crew (crew: true): the URL stops working at once. Answers already given stay. Preview first, then confirm. Can't be undone; make a new link instead. Needs the admin scope.",
+    "Deprecated: links are always on now, so this replaces the link of an event, a series or the crew (crew: true), exactly like issue_rsvp_link. The old URL stops working at once; the new one does nothing until someone shares it. Answers already given stay. Preview first, then confirm. Can't be undone. Needs the admin scope.",
   scope: "admin",
   destructive: true,
   input: z.object(target),
   async plan(ctx, input) {
     const t = await loadTarget(ctx, input);
-    if (!t.nonce) throw new CommandError("rejected", `${t.title} has no RSVP link.`);
+    if (t.archived) throw new CommandError("rejected", `${t.title} is archived, so its link is already off.`);
+    if (!t.nonce) throw new CommandError("rejected", `Nobody has the RSVP link for ${t.title} yet.`);
     return {
       targetVersion: `${t.kind}:${linkVersion(t.nonce)}`,
-      changes: { kind: t.kind, id: t.id, title: t.title, replaces: false, playersAnswer: t.playersAnswer },
-      summary: `Turn off the RSVP link for ${t.title}. It stops working at once; answers already given stay.`,
+      changes: { kind: t.kind, id: t.id, title: t.title, replaces: true },
+      summary: `Replace the RSVP link for ${t.title}. The old link stops working at once; answers already given stay.`,
     };
   },
   async apply(ctx, input) {
     const t = await loadTarget(ctx, input);
-    await setNonce(ctx, t, t.nonce, null);
+    await setNonce(ctx, t, t.nonce, newLinkNonce());
     return {
-      result: { kind: t.kind, id: t.id, title: t.title, hasRsvpLink: false },
-      summary: `Turned off the RSVP link for ${t.title}`,
+      result: { kind: t.kind, id: t.id, title: t.title, hasRsvpLink: true, replaced: true },
+      summary: `Replaced the RSVP link for ${t.title}`,
     };
   },
 });
@@ -309,12 +321,11 @@ export interface RsvpLinkView {
 }
 
 /**
- * On the crew's link (ADR 0014): a players-mode game, not hidden from it (itself or through its series), not in
- * an archived series. The time window is the caller's.
+ * On the crew's link (ADR 0014): a game not hidden from it (itself or through its series), not in an archived
+ * series. The time window is the caller's.
  */
-export function onCrewList(ctx: Pick<RunContext, "crew">, b: EventBundle): boolean {
-  if (b.ev.hideFromCrewLink || b.series?.hideFromCrewLink || b.series?.archivedAt) return false;
-  return resolveRsvpMode(b.ev.rsvpMode, b.series?.rsvpMode, ctx.crew.rsvpMode) === "players";
+export function onCrewList(b: EventBundle): boolean {
+  return !(b.ev.hideFromCrewLink || b.series?.hideFromCrewLink || b.series?.archivedAt);
 }
 
 /** A person's games among the crew link's: like a player link, they answered, are on the roster, or there's none. */
@@ -338,7 +349,7 @@ async function linkBundles(ctx: RunContext, t: Target): Promise<EventBundle[]> {
         includeCancelled: true,
       })
     )
-      .filter((b) => onCrewList(ctx, b))
+      .filter((b) => onCrewList(b))
       .slice(0, CREW_LINK_MAX_EVENTS);
   if (t.archived) return [];
   return loadEventBundles(ctx.db, ctx.crewId, {
@@ -366,10 +377,9 @@ async function buildView(ctx: RunContext, t: Target, me: PersonRow | null): Prom
   // The crew link shows a picked person their own games, as their player link would.
   const bundles = t.kind === "crew" && me ? all.filter((b) => crewLinkFor(b, me, roster)) : all;
   const events = bundles.map((b) => {
-    const mode = resolveRsvpMode(b.ev.rsvpMode, b.series?.rsvpMode, ctx.crew.rsvpMode);
     const mine = me ? b.rsvps.find((r) => r.personId === me.id) : undefined;
     const role = me ? roster.find((r) => r.seriesId === b.ev.seriesId && r.personId === me.id)?.role : undefined;
-    return playerEvent(ctx, b, me, mode, mine, role, { ownShares: false });
+    return playerEvent(ctx, b, me, mine, role, { ownShares: false });
   });
 
   // The roster and anyone who answered; with no roster, or on the crew link, everyone.
@@ -470,9 +480,8 @@ export const answerByLink = defineWrite({
     if (!me) throw new CommandError("rejected", "That name isn't in the crew anymore. Pick your name again.");
     const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [input.eventId], includeCancelled: true });
     if (!b || !(await isOnLink(ctx, link, b, me))) throw notFound("Event");
-    const mode = resolveRsvpMode(b.ev.rsvpMode, b.series?.rsvpMode, ctx.crew.rsvpMode);
     const block = selfRsvpBlock(
-      { mode, status: b.ev.status, startsAt: b.ev.startsAt, rsvpDeadline: b.ev.rsvpDeadline },
+      { status: b.ev.status, startsAt: b.ev.startsAt, rsvpDeadline: b.ev.rsvpDeadline },
       ctx.now,
     );
     if (block) throw new CommandError("rejected", describeSelfRsvpBlock(block));
@@ -510,12 +519,7 @@ async function isOnLink(
   if (link.kind === "series") return b.ev.seriesId === link.id;
   const t = ctx.now.getTime();
   const start = b.ev.startsAt.getTime();
-  if (
-    link.id !== ctx.crewId ||
-    !onCrewList(ctx, b) ||
-    start < t - RECENT_MS ||
-    start >= t + CREW_LINK_DAYS * 86_400_000
-  )
+  if (link.id !== ctx.crewId || !onCrewList(b) || start < t - RECENT_MS || start >= t + CREW_LINK_DAYS * 86_400_000)
     return false;
   const roster = b.ev.seriesId
     ? await ctx.db.select().from(s.seriesRoster).where(eq(s.seriesRoster.seriesId, b.ev.seriesId))

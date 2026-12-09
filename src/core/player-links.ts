@@ -13,6 +13,7 @@
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
+import { crewLinkSlug } from "@/domain/linkSlug";
 import * as s from "@/db/schema";
 import type { Queryable } from "./commands/core";
 
@@ -141,22 +142,59 @@ export async function resolveAccountCalendarFeed(db: Queryable, secret: string, 
   return row?.userId ?? null;
 }
 
-// ── Shared RSVP links (ADR 0013, 0014) ───────────────────────────────────
+// ── Shared RSVP links (ADR 0013, 0014, 0018) ─────────────────────────────
 // One link per event or series, and one for the whole crew, for the group
 // chat: whoever opens it picks their name. Same scheme (`events`, `series`
 // and `crews.rsvp_link_token` hold the nonce), a signature per kind, so none
-// can pass as another or as a player link.
+// can pass as another or as a player link. Always on (ADR 0018): a row with
+// no nonce yet gets one the first time its link is asked for
+// (`ensureRsvpLinkNonce`). The URL carries a readable name before the token
+// (`/r/coed-6s-winter/<token>`); only the token counts.
 
 export type RsvpLinkKind = "event" | "series" | "crew";
 
 const PURPOSE: Record<RsvpLinkKind, Purpose> = { event: "event-rsvp", series: "series-rsvp", crew: "crew-rsvp" };
 
 export const rsvpLinkToken = (secret: string, kind: RsvpLinkKind, nonce: string) => sign(secret, nonce, PURPOSE[kind]);
-export const rsvpLinkPath = (token: string) => `/r/${token}`;
+/** `/r/<slug>/<token>`, or the original `/r/<token>` without a slug (links pasted before ADR 0018 keep working). */
+export const rsvpLinkPath = (token: string, slug?: string | null) => (slug ? `/r/${slug}/${token}` : `/r/${token}`);
 
-export function rsvpLinkUrl(secret: string, kind: RsvpLinkKind, nonce: string): string {
+export function rsvpLinkUrl(secret: string, kind: RsvpLinkKind, nonce: string, slug?: string | null): string {
   const origin = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
-  return `${origin}${rsvpLinkPath(rsvpLinkToken(secret, kind, nonce))}`;
+  return `${origin}${rsvpLinkPath(rsvpLinkToken(secret, kind, nonce), slug)}`;
+}
+
+/**
+ * The link's nonce, made now if the event, series or crew has none yet (links are always on, ADR 0018). Sets it
+ * only where it's still empty, so two pages asking at once end up with the same link.
+ */
+export async function ensureRsvpLinkNonce(
+  db: Queryable,
+  crewId: string,
+  kind: RsvpLinkKind,
+  id: string,
+  current: string | null,
+): Promise<string> {
+  if (current) return current;
+  const nonce = newLinkNonce();
+  if (kind === "crew") {
+    await db
+      .update(s.crews)
+      .set({ rsvpLinkToken: nonce })
+      .where(and(eq(s.crews.id, crewId), isNull(s.crews.rsvpLinkToken)));
+    const [row] = await db.select({ n: s.crews.rsvpLinkToken }).from(s.crews).where(eq(s.crews.id, crewId));
+    return row?.n ?? nonce;
+  }
+  const table = kind === "event" ? s.events : s.series;
+  await db
+    .update(table)
+    .set({ rsvpLinkToken: nonce })
+    .where(and(eq(table.id, id), eq(table.crewId, crewId), isNull(table.rsvpLinkToken)));
+  const [row] = await db
+    .select({ n: table.rsvpLinkToken })
+    .from(table)
+    .where(and(eq(table.id, id), eq(table.crewId, crewId)));
+  return row?.n ?? nonce;
 }
 
 export interface RsvpLinkTarget {
@@ -195,12 +233,17 @@ export async function resolveRsvpLink(db: Queryable, secret: string, token: stri
 }
 
 /**
- * The crew's own shared link path, if it has one: where an app installed from any of the crew's links
- * starts, so it shows all of a person's games (ADR 0016 addendum 2026-12-08).
+ * The crew's own shared link path: where an app installed from any of the crew's links starts, so it shows all
+ * of a person's games (ADR 0016 addendum 2026-12-08). Always there (ADR 0018); null only for a crew that's gone.
  */
 export async function crewRsvpLinkPath(db: Queryable, secret: string, crewId: string): Promise<string | null> {
-  const [crew] = await db.select({ nonce: s.crews.rsvpLinkToken }).from(s.crews).where(eq(s.crews.id, crewId));
-  return crew?.nonce ? rsvpLinkPath(rsvpLinkToken(secret, "crew", crew.nonce)) : null;
+  const [crew] = await db
+    .select({ nonce: s.crews.rsvpLinkToken, name: s.crews.name })
+    .from(s.crews)
+    .where(eq(s.crews.id, crewId));
+  if (!crew) return null;
+  const nonce = await ensureRsvpLinkNonce(db, crewId, "crew", crewId, crew.nonce);
+  return rsvpLinkPath(rsvpLinkToken(secret, "crew", nonce), crewLinkSlug(crew.name));
 }
 
 // ── Remembered picks on shared links (ADR 0014) ───────────────────────────

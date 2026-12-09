@@ -8,10 +8,9 @@ import { computeCoverage } from "@/domain/coverage";
 import { getFormat } from "@/domain/formats";
 import { formatWhen } from "@/domain/time";
 import * as s from "@/db/schema";
-import { playerLinkSecret, rsvpLinkUrl } from "../player-links";
 import { CommandError, defineRead, notFound, type RunContext } from "./core";
 import { getCommand } from "./registry";
-import { CREW_LINK_DAYS, onCrewList } from "./rsvp-links";
+import { eventRsvpUrl } from "./rsvp-links";
 import { eventId } from "./schemas";
 import { chargeViews } from "./money";
 import { eventDetail, loadEventBundles, snapshot, type EventBundle } from "./views";
@@ -47,7 +46,8 @@ export const getAttention = defineRead({
     for (const b of bundles) for (const r of b.rsvps) names.set(r.personId, r.person.name);
     const items = computeAttention(
       ctx.now,
-      bundles.map((b) => ({ ...snapshot(b), remindable: remindable(ctx, b) })),
+      // Every event has its shared link (ADR 0018), so there's always somewhere to send a reminder.
+      bundles.map((b) => ({ ...snapshot(b), remindable: true })),
       {
         horizonDays: input.horizonDays,
         names: (id) => names.get(id) ?? "someone",
@@ -76,13 +76,6 @@ export const getAttention = defineRead({
     };
   },
 });
-
-/** Somewhere to send a reminder: a chat link, or a shared RSVP link the event is on (its own, its series', the crew's). */
-function remindable(ctx: RunContext, b: EventBundle): boolean {
-  if (b.ev.chatUrl ?? b.series?.chatUrl) return true;
-  if (b.ev.rsvpLinkToken || (b.series?.rsvpLinkToken && !b.series.archivedAt)) return true;
-  return ctx.crew.rsvpLinkToken !== null && onCrewList(ctx, b);
-}
 
 /** Finalized season charges (on a series) with their shares and people's names. */
 async function seriesChargeSnapshots(ctx: RunContext) {
@@ -254,23 +247,11 @@ export const listActivity = defineRead({
 });
 
 /**
- * The shared RSVP link to post with an event (ADR 0013): its own, else its series', else the crew's
- * when the event is on it (ADR 0014). Admin only, like get_rsvp_link: anyone holding it can answer for anyone.
+ * The shared RSVP link to post with an event: its own, which every event has (ADR 0018), with its name in the
+ * URL. Admin only, like get_rsvp_link: anyone holding it can answer for anyone.
  */
-export function rsvpUrlFor(ctx: RunContext, b: EventBundle): string | null {
-  if (!ctx.scopes.has("admin")) return null;
-  const onCrewLink =
-    ctx.crew.rsvpLinkToken !== null &&
-    onCrewList(ctx, b) &&
-    b.ev.startsAt.getTime() < ctx.now.getTime() + CREW_LINK_DAYS * DAY;
-  const link = b.ev.rsvpLinkToken
-    ? ({ kind: "event", nonce: b.ev.rsvpLinkToken } as const)
-    : b.series?.rsvpLinkToken && !b.series.archivedAt
-      ? ({ kind: "series", nonce: b.series.rsvpLinkToken } as const)
-      : onCrewLink && ctx.crew.rsvpLinkToken
-        ? ({ kind: "crew", nonce: ctx.crew.rsvpLinkToken } as const)
-        : null;
-  return link ? rsvpLinkUrl(playerLinkSecret(ctx.playerLinkSecret), link.kind, link.nonce) : null;
+export async function rsvpUrlFor(ctx: RunContext, b: EventBundle): Promise<string | null> {
+  return ctx.scopes.has("admin") ? eventRsvpUrl(ctx, b.ev) : null;
 }
 
 export interface ChatUpdate {
@@ -281,14 +262,28 @@ export interface ChatUpdate {
   rsvpUrl: string | null;
 }
 
-/** draft_chat_update for one loaded event. */
-export async function chatUpdateFor(ctx: RunContext, b: EventBundle, { nudge = true } = {}): Promise<ChatUpdate> {
+/** draft_chat_update for one loaded event. `details: false` is one short line and the link. */
+export async function chatUpdateFor(
+  ctx: RunContext,
+  b: EventBundle,
+  { nudge = true, details = true } = {},
+): Promise<ChatUpdate> {
   const d = eventDetail(b, ctx.crew);
+  const where = [d.venue?.name, d.court].filter(Boolean).join(" ") || undefined;
+  if (!details || d.status === "cancelled") {
+    const rsvpUrl = d.status === "cancelled" ? null : await rsvpUrlFor(ctx, b);
+    const text =
+      d.status === "cancelled"
+        ? `CANCELLED: ${d.when} · ${d.title}${where ? ` @ ${where}` : ""}`
+        : [`${d.title} · ${d.when}`, rsvpUrl ? `In or out? Tap your name: ${rsvpUrl}` : null]
+            .filter(Boolean)
+            .join("\n");
+    return { eventId: d.id, text, chat: d.chat, rsvpUrl };
+  }
   const format = getFormat(d.format);
   const snap = snapshot(b);
   const coverage =
     format.onCourt > 0 ? computeCoverage(format, snap.attendees, d.coverage?.system ?? "standard") : null;
-  const where = [d.venue?.name, d.court].filter(Boolean).join(" ") || undefined;
   // One cost line from the event's first charge: what each person pays, "Est." while it's a draft.
   const [charge] = await chargeViews(ctx, { eventId: d.id });
   let costLine: string | null = null;
@@ -299,41 +294,42 @@ export async function chatUpdateFor(ctx: RunContext, b: EventBundle, { nudge = t
     if (each)
       costLine = `${charge.status === "draft" ? "Est. " : ""}${each} each (${charge.label.toLowerCase()})${pay}`;
   }
-  const rsvpUrl = rsvpUrlFor(ctx, b);
+  const rsvpUrl = await rsvpUrlFor(ctx, b);
   const open =
     b.ev.rsvpDeadline && b.ev.rsvpDeadline > ctx.now ? formatWhen(b.ev.rsvpDeadline, ctx.crew.timezone) : null;
-  const text =
-    d.status === "cancelled"
-      ? `CANCELLED: ${d.when} · ${d.title}${where ? ` @ ${where}` : ""}`
-      : buildUpdateText({
-          when: d.when,
-          title: d.title,
-          where,
-          inNames: d.rsvps.filter((r) => r.status === "in").map((r) => r.name),
-          maybeNames: d.rsvps.filter((r) => r.status === "maybe").map((r) => r.name),
-          noAnswerNames: nudge ? d.rsvps.filter((r) => r.status === "invited").map((r) => r.name) : [],
-          answerBy: open,
-          coverage,
-          costLine,
-          rsvpUrl,
-        });
-  return { eventId: d.id, text, chat: d.chat, rsvpUrl: d.status === "cancelled" ? null : rsvpUrl };
+  const text = buildUpdateText({
+    when: d.when,
+    title: d.title,
+    where,
+    inNames: d.rsvps.filter((r) => r.status === "in").map((r) => r.name),
+    maybeNames: d.rsvps.filter((r) => r.status === "maybe").map((r) => r.name),
+    noAnswerNames: nudge ? d.rsvps.filter((r) => r.status === "invited").map((r) => r.name) : [],
+    answerBy: open,
+    coverage,
+    costLine,
+    rsvpUrl,
+  });
+  return { eventId: d.id, text, chat: d.chat, rsvpUrl };
 }
 
 export const draftChatUpdate = defineRead({
   name: "draft_chat_update",
   title: "Draft a chat update",
   description:
-    "Paste-ready text for the event's group chat (who's in, maybes, who hasn't answered yet, what positions are needed, when RSVPs close) plus the chat link and label. nudge: false leaves out the names of people who haven't answered, for groups that find it pushy. With the admin scope, it ends with the event's shared RSVP link, else its series', else the crew's if the event is on it (also returned as rsvpUrl). ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
+    "Paste-ready text for the event's group chat (who's in, maybes, who hasn't answered yet, what positions are needed, when RSVPs close) plus the chat link and label. nudge: false leaves out the names of people who haven't answered, for groups that find it pushy. details: false is just one short line (the game and when) and the link. With the admin scope, it ends with the event's own shared RSVP link, which every event has (also returned as rsvpUrl; the URL names the game, e.g. /r/week-4-vs-net-results-dec-10/<token>). ocaptain doesn't send it: post it with your own messaging connector, after the user approves.",
   scope: "read",
   input: z.object({
     eventId,
     nudge: z.boolean().default(true).describe("Name the people who haven't answered yet (default true)"),
+    details: z
+      .boolean()
+      .default(true)
+      .describe("Include the game details (who's in, needs, cost). false: one short line and the link"),
   }),
   async run(ctx, input): Promise<ChatUpdate> {
     const [b] = await loadEventBundles(ctx.db, ctx.crewId, { ids: [input.eventId], includeCancelled: true });
     if (!b) throw notFound("Event", "Use list_events to find event ids.");
-    return chatUpdateFor(ctx, b, { nudge: input.nudge });
+    return chatUpdateFor(ctx, b, { nudge: input.nudge, details: input.details });
   },
 });
 
@@ -402,7 +398,7 @@ export const draftRecap = defineRead({
       payTo,
       payUrl,
       album: d.album,
-      next: next && nb ? { when: `${next.when} · ${next.title}`, rsvpUrl: rsvpUrlFor(ctx, nb) } : null,
+      next: next && nb ? { when: `${next.when} · ${next.title}`, rsvpUrl: await rsvpUrlFor(ctx, nb) } : null,
     });
     return {
       eventId: d.id,

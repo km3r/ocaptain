@@ -38,6 +38,7 @@ export interface SeriesSummary {
   coverEmoji: string | null;
   allowTypewriter: boolean;
   coed: { category: string; minOnCourt: number } | null;
+  /** @deprecated Always null (ADR 0018: anyone can answer on a link). Dropped in a later release. */
   rsvpMode: s.RsvpMode | null;
   /** Its events stay off the crew's RSVP link (ADR 0014). */
   hideFromCrewLink: boolean;
@@ -77,7 +78,7 @@ async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSumm
       coverEmoji: r.coverEmoji,
       allowTypewriter: r.allowTypewriter,
       coed: r.coedCategory && r.coedMinOnCourt ? { category: r.coedCategory, minOnCourt: r.coedMinOnCourt } : null,
-      rsvpMode: r.rsvpMode,
+      rsvpMode: null,
       hideFromCrewLink: r.hideFromCrewLink,
       album: r.albumUrl ? { url: r.albumUrl, label: r.albumLabel ?? "Photos" } : null,
       archived: r.archivedAt !== null,
@@ -207,7 +208,6 @@ export const createSeries = defineWrite({
         defaultVenueId: venue?.id ?? null,
         chatUrl: input.chatUrl ?? null,
         chatLabel: input.chatLabel ?? null,
-        rsvpMode: input.rsvpMode ?? null,
         coverEmoji: storedEmoji(input.coverEmoji) ?? null,
         allowTypewriter: input.allowTypewriter,
         hideFromCrewLink: input.hideFromCrewLink,
@@ -417,22 +417,13 @@ export const archiveSeries = defineWrite({
 type SeriesPatch = Partial<
   Pick<
     SeriesRow,
-    | "name"
-    | "chatUrl"
-    | "chatLabel"
-    | "rsvpMode"
-    | "allowTypewriter"
-    | "coverEmoji"
-    | "hideFromCrewLink"
-    | "albumUrl"
-    | "albumLabel"
+    "name" | "chatUrl" | "chatLabel" | "allowTypewriter" | "coverEmoji" | "hideFromCrewLink" | "albumUrl" | "albumLabel"
   >
 >;
 const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
   name: "name",
   chatUrl: "chat link",
   chatLabel: "chat label",
-  rsvpMode: "RSVP mode",
   allowTypewriter: "single-middle rule",
   coverEmoji: "cover",
   hideFromCrewLink: "crew link",
@@ -444,7 +435,7 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON
 export const updateSeries = defineWrite({
   name: "update_series",
   title: "Edit a series",
-  description: `Rename a series or change its chat link, cover emoji, RSVP mode, single-middle house rule, its shared photo album link (albumUrl, for draft_recap), or whether its events show on the crew's RSVP link (hideFromCrewLink). rsvpMode "players" lets people answer on their player links; null inherits the crew default; an event can still override it (update_event). Existing events keep their own format and venue.`,
+  description: `Rename a series or change its chat link, cover emoji, single-middle house rule, its shared photo album link (albumUrl, for draft_recap), or whether its events show on the crew's RSVP link (hideFromCrewLink). rsvpMode is deprecated and ignored: anyone can answer on a link. Existing events keep their own format and venue.`,
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -453,7 +444,7 @@ export const updateSeries = defineWrite({
     name: z.string().trim().min(1).max(80).optional(),
     chatUrl: url.nullable().optional(),
     chatLabel: optText(40),
-    rsvpMode: rsvpMode.nullable().optional().describe("Null = use the crew default"),
+    rsvpMode: rsvpMode.nullable().optional(),
     allowTypewriter: z.boolean().optional(),
     coverEmoji,
     hideFromCrewLink: hideFromCrewLink.optional(),
@@ -462,7 +453,10 @@ export const updateSeries = defineWrite({
     expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
   }),
   async run(ctx, { seriesId, expectedVersion: expected, coverEmoji: cover, ...rest }) {
-    const patch: SeriesPatch = { ...rest, coverEmoji: storedEmoji(cover) };
+    // Only the fields a series still has: rsvpMode is accepted and ignored (ADR 0018).
+    const patch: SeriesPatch = Object.fromEntries(
+      Object.entries({ ...rest, coverEmoji: storedEmoji(cover) }).filter(([k]) => k in SERIES_FIELD_LABELS),
+    );
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
     const what = { label: row.name, reread: "get_series" };
     if (expected !== undefined && expected !== row.version) await bumpRowVersion(ctx.db, s.series, row, what, expected);

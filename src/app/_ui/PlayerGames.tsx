@@ -76,14 +76,6 @@ export function MoneyLine({ l, claim, crew }: { l: PlayerMoneyLine; claim: RsvpB
   );
 }
 
-const STATUS_TEXT: Record<string, string> = {
-  in: "In",
-  maybe: "Maybe",
-  out: "Out",
-  waitlist: "on the waitlist",
-  invited: "not answered yet",
-};
-
 /**
  * One event card. Without `rsvp` (a shared link before anyone picks a name) it
  * says how to answer instead. `bare` leaves out the title block, for a page
@@ -167,17 +159,7 @@ export function EventCard({
           {e.rsvpCloses && <p className="text-xs text-muted">RSVPs close {e.rsvpCloses}</p>}
         </>
       ) : (
-        <p className="rounded-xl bg-ground px-3 py-2.5 text-[13px] leading-snug text-ink-2">
-          {e.rsvpMode === "organizer" && !e.cancelled && e.myStatus ? (
-            <>
-              The organizer tracks RSVPs for this one and has you as{" "}
-              <strong className="text-ink">{STATUS_TEXT[e.myStatus] ?? e.myStatus}</strong>. Say so in the chat if that
-              changes.
-            </>
-          ) : (
-            e.blocked
-          )}
-        </p>
+        <p className="rounded-xl bg-ground px-3 py-2.5 text-[13px] leading-snug text-ink-2">{e.blocked}</p>
       )}
 
       {e.capacity && !e.cancelled ? (

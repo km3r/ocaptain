@@ -1,6 +1,6 @@
 /**
  * The card a chat app shows for a shared RSVP link (ideation review Q1): the crew's look (ADR 0015), the game,
- * when, and counts.
+ * when, and counts. Served by opengraph-image.tsx under /r/[ref] and /r/[ref]/[token] (ADR 0018).
  * Never names (chat apps cache it). A dead link gets a neutral card.
  */
 import { ImageResponse } from "next/og";
@@ -11,9 +11,7 @@ import { DEAD_LINK_PREVIEW, linkPreview, type LinkPreview } from "@/lib/link-pre
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { linkSession } from "@/lib/rsvp-link";
 
-export const alt = "RSVP for the game";
-export const size = { width: 1200, height: 630 };
-export const contentType = "image/png";
+const size = { width: 1200, height: 630 };
 
 async function previewFor(token: string): Promise<LinkPreview> {
   if (await overLimit(["linkIp", await clientIp()])) return DEAD_LINK_PREVIEW;
@@ -23,9 +21,8 @@ async function previewFor(token: string): Promise<LinkPreview> {
   return r.ok && r.status === "done" ? linkPreview(r.result) : DEAD_LINK_PREVIEW;
 }
 
-export default async function Image({ params }: { params: Promise<{ token: string }> }) {
+export async function linkImage(token: string) {
   await connection(); // Live counts: never prerendered or cached.
-  const { token } = await params;
   const { card } = await previewFor(token);
   return new ImageResponse(
     <div

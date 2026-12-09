@@ -1,6 +1,6 @@
 # 0014: A crew RSVP link ("our games"), hiding games from it, and one remembered name per crew
 
-- Status: accepted (2026-12-05)
+- Status: accepted (2026-12-05); amended by [ADR 0018](0018-links-always-on.md) (always on, lists every game not hidden from it)
 - Extends: [ADR 0013](0013-shared-rsvp-links.md)
 - Decided by: the owner (build the crew link; add a way to keep an event or series off it; remember the pick across a crew's links) and Claude (the rest)
 - Source: [ideation review](../reviews/2026-12-05-ideation-review.md) M1 and M2
