@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Agents" };
 export default function Agents() {
   return (
     <>
-      <PageHeader title="Agents" back={{ href: "/settings", label: "Settings" }} />
+      <PageHeader title="Agents" back={{ href: "/settings/advanced", label: "Advanced" }} />
       <Suspense fallback={<Skeleton rows={3} />}>
         <AgentsContent />
       </Suspense>

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
-  addMeAction,
   archivePersonAction,
   issuePlayerLinkAction,
   revokePlayerLinkAction,
@@ -12,21 +11,14 @@ import {
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { ConfirmForm } from "@/app/_ui/ConfirmForm";
-import { CopyText } from "@/app/_ui/CopyText";
 import { STATUS_LABEL } from "@/app/_ui/status";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
 import { btn, Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import {
-  getCrew,
-  getPerson,
-  getPlayerLink,
-  type CommandContext,
-  type PersonDetail,
-  type PersonView,
-} from "@/core/commands";
+import { getPerson, getPlayerLink, type CommandContext, type PersonDetail, type PersonView } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
+import { CopyLink } from "./CopyLink";
 
 export const metadata: Metadata = { title: "Person" };
 
@@ -43,7 +35,6 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
   const session = await requireCrewAt({ person: id });
   const { ctx } = session;
   const p = await read(ctx, getPerson, { person: id });
-  const c = p.contact;
   return (
     <CrewScope session={session}>
       <PageHeader
@@ -52,48 +43,11 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
         eyebrow={p.archived ? "Archived" : undefined}
       />
       <div className="flex flex-col gap-4 px-4">
+        <About p={p} />
         <HistoryCard p={p} />
         {p.profile && <ProfileHint p={p} profile={p.profile} />}
-        <Card className="flex flex-col gap-3">
-          <ActionForm action={updatePersonAction} draft={`person:${p.id}`}>
-            <input type="hidden" name="personId" value={p.id} />
-            <input type="hidden" name="version" value={p.version} />
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Name">
-                <input name="name" required defaultValue={p.name} className={inputClass} />
-              </Field>
-              <Field label="Nickname">
-                <input name="nickname" defaultValue={p.nickname ?? ""} className={inputClass} />
-              </Field>
-            </div>
-            <PositionPicker value={p.positions} />
-            <SectionTitle>Contact</SectionTitle>
-            <Field label="Phone">
-              <input name="phone" type="tel" defaultValue={c?.phone ?? ""} className={inputClass} />
-            </Field>
-            <Field label="Payment handle" hint="e.g. Venmo @name. Free text; ocaptain never moves money.">
-              <input name="paymentHandle" defaultValue={c?.paymentHandle ?? ""} className={inputClass} />
-            </Field>
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                name="showPaymentHandle"
-                defaultChecked={c?.showPaymentHandle}
-                className="h-5 w-5 accent-accent"
-              />
-              Show the payment handle on player links
-            </label>
-            <Field label="Notes">
-              <textarea name="notes" rows={2} defaultValue={c?.notes ?? ""} className={`${inputClass} py-2`} />
-            </Field>
-            <div className="flex gap-2 *:flex-1">
-              <CancelButton />
-              <SubmitButton>Save</SubmitButton>
-            </div>
-          </ActionForm>
-        </Card>
-        {!p.archived && <PlayerLinkCard p={p} ctx={ctx} />}
-        {!p.archived && <AccountCard p={p} ctx={ctx} />}
+        <EditDetails p={p} />
+        {!p.archived && <PrivateLinkCard p={p} ctx={ctx} />}
         <form action={archivePersonAction} className="px-1">
           <input type="hidden" name="personId" value={p.id} />
           <input type="hidden" name="archived" value={p.archived ? "false" : "true"} />
@@ -107,115 +61,190 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
   );
 }
 
-/** Player link (DESIGN §4): optional; every screen works without one. */
-async function PlayerLinkCard({ p, ctx }: { p: PersonView; ctx: CommandContext }) {
-  const [crew, link] = await Promise.all([
-    read(ctx, getCrew, {}),
-    p.hasPlayerLink ? read(ctx, getPlayerLink, { person: p.id }) : null,
-  ]);
-  const url = link?.links[0]?.url;
-  const answers =
-    crew.rsvpMode === "players"
-      ? `${p.name} can answer for any event unless a series or event says organizers record RSVPs.`
-      : `${p.name} can answer only where a series or event is set to “Players answer”. Elsewhere it shows what you’ve recorded.`;
+/** View first (complexity review 2026-12-09 §3.4): who they are, at a glance; editing is folded below. */
+function About({ p }: { p: PersonDetail }) {
+  const c = p.contact;
   return (
-    <Card aria-labelledby="player-link" className="flex flex-col gap-3">
-      <SectionTitle id="player-link" aside={url ? "On" : "Off"}>
-        Player link
+    <section aria-label={`About ${p.name}`} className="-mt-1 flex flex-col gap-2 px-1 text-sm">
+      {p.nickname && <p className="text-ink-2">Goes by “{p.nickname}”</p>}
+      <ul aria-label="Positions" className="flex flex-wrap gap-1.5">
+        {(p.positions.length ? p.positions : ["Any position"]).map((x, i) => (
+          <li
+            key={x}
+            className="inline-flex h-[26px] items-center rounded-full border border-line-strong px-2.5 text-xs font-semibold"
+          >
+            {p.positions.length > 1 && <span className="mr-1 text-muted">{i + 1}</span>}
+            {x}
+          </li>
+        ))}
+      </ul>
+      {(c?.phone || c?.paymentHandle || c?.notes) && (
+        <dl className="flex flex-col gap-1">
+          {c?.phone && (
+            <div className="flex gap-2">
+              <dt className="w-20 shrink-0 text-muted">Phone</dt>
+              <dd>
+                <a href={`tel:${c.phone}`} className="underline-offset-4 hover:underline">
+                  {c.phone}
+                </a>
+              </dd>
+            </div>
+          )}
+          {c?.paymentHandle && (
+            <div className="flex gap-2">
+              <dt className="w-20 shrink-0 text-muted">Pays with</dt>
+              <dd>
+                {c.paymentHandle}
+                {c.showPaymentHandle && <span className="text-muted"> · on their link</span>}
+              </dd>
+            </div>
+          )}
+          {c?.notes && (
+            <div className="flex gap-2">
+              <dt className="w-20 shrink-0 text-muted">Notes</dt>
+              <dd className="whitespace-pre-line">{c.notes}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </section>
+  );
+}
+
+function EditDetails({ p }: { p: PersonDetail }) {
+  const c = p.contact;
+  return (
+    <details className="rounded-2xl border border-line bg-surface px-4 py-1">
+      <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Edit details</summary>
+      <ActionForm action={updatePersonAction} draft={`person:${p.id}`} className="pb-4">
+        <input type="hidden" name="personId" value={p.id} />
+        <input type="hidden" name="version" value={p.version} />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Name">
+            <input name="name" required defaultValue={p.name} className={inputClass} />
+          </Field>
+          <Field label="Nickname">
+            <input name="nickname" defaultValue={p.nickname ?? ""} className={inputClass} />
+          </Field>
+        </div>
+        <PositionPicker value={p.positions} />
+        <SectionTitle>Contact</SectionTitle>
+        <Field label="Phone">
+          <input name="phone" type="tel" defaultValue={c?.phone ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Payment handle" hint="e.g. Venmo @name. Free text; ocaptain never moves money.">
+          <input name="paymentHandle" defaultValue={c?.paymentHandle ?? ""} className={inputClass} />
+        </Field>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="showPaymentHandle"
+            defaultChecked={c?.showPaymentHandle}
+            className="h-5 w-5 shrink-0 accent-accent"
+          />
+          Let {p.name}’s link show this, so people can pay them
+        </label>
+        <Field label="Notes">
+          <textarea name="notes" rows={2} defaultValue={c?.notes ?? ""} className={`${inputClass} py-2`} />
+        </Field>
+        <div className="flex gap-2 *:flex-1">
+          <CancelButton />
+          <SubmitButton>Save</SubmitButton>
+        </div>
+      </ActionForm>
+    </details>
+  );
+}
+
+/**
+ * Their player link and account in one place (DESIGN §4, ADR 0011; complexity review §3.4). Optional: every
+ * screen works without one. Never shows which account.
+ */
+async function PrivateLinkCard({ p, ctx }: { p: PersonView; ctx: CommandContext }) {
+  const link = p.hasPlayerLink ? await read(ctx, getPlayerLink, { person: p.id }) : null;
+  const url = link?.links[0]?.url;
+  return (
+    <Card aria-labelledby="private-link" className="flex flex-col gap-3 text-sm">
+      <SectionTitle id="private-link" aside={url ? "On" : "Off"}>
+        Private link
       </SectionTitle>
-      <p className="text-sm text-ink-2">
-        A private page with {p.name}’s games and what they owe. No login. {answers}
+      <p className="text-ink-2">
+        {p.name}’s own page with their games and what they owe, no login. Send it only to {p.name}.
       </p>
       {url ? (
-        <>
-          <CopyText text={url} label={`${p.name}’s player link`} copyLabel="Copy link" rows={3} />
-          <p className="text-sm">
-            <a
-              href={url}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-accent underline-offset-4 hover:underline"
-            >
-              See what {p.name} sees
-            </a>
-            <span className="text-muted"> · send it only to {p.name}; anyone with it can answer for them.</span>
-          </p>
-          <details className="flex flex-col gap-3 border-t border-line pt-2">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
-              Replace or turn off
-            </summary>
-            <div className="flex flex-col gap-3">
-              <ConfirmForm
-                action={issuePlayerLinkAction}
-                hidden={{ personId: p.id }}
-                startLabel="Replace link…"
-                confirmLabel="Replace link"
-                note="Send them the new one; ocaptain won’t message anyone."
-              >
-                {p.hasAccount && <UnlinkChoice name={p.name} />}
-              </ConfirmForm>
-              <ConfirmForm
-                action={revokePlayerLinkAction}
-                hidden={{ personId: p.id }}
-                startLabel="Turn off link…"
-                confirmLabel="Turn off link"
-                tone="warn"
-              >
-                {p.hasAccount && <UnlinkChoice name={p.name} />}
-              </ConfirmForm>
-            </div>
-          </details>
-        </>
+        <CopyLink url={url} label={`${p.name}’s player link`} />
       ) : (
         <ConfirmForm
           action={issuePlayerLinkAction}
           hidden={{ personId: p.id, oneStep: "1" }}
-          startLabel="Create player link"
-          confirmLabel="Create link"
+          startLabel="Turn on private link"
+          confirmLabel="Turn on"
         />
+      )}
+      {(url || p.hasAccount) && (
+        <details className="border-t border-line pt-1">
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
+            More{p.hasAccount ? <span className="font-normal text-muted">&nbsp;· account linked</span> : null}
+          </summary>
+          <div className="flex flex-col gap-3 pb-1">
+            {url && (
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center font-semibold text-accent underline-offset-4 hover:underline"
+              >
+                See what {p.name} sees
+              </a>
+            )}
+            <AccountState p={p} />
+            {url && (
+              <>
+                <p className="text-ink-2">Anyone with the link can answer for {p.name}. If it leaked, replace it.</p>
+                <ConfirmForm
+                  action={issuePlayerLinkAction}
+                  hidden={{ personId: p.id }}
+                  startLabel="Replace link…"
+                  confirmLabel="Replace link"
+                  note="Send them the new one; ocaptain won’t message anyone."
+                >
+                  {p.hasAccount && <UnlinkChoice name={p.name} />}
+                </ConfirmForm>
+                <ConfirmForm
+                  action={revokePlayerLinkAction}
+                  hidden={{ personId: p.id }}
+                  startLabel="Turn off link…"
+                  confirmLabel="Turn off link"
+                  tone="warn"
+                >
+                  {p.hasAccount && <UnlinkChoice name={p.name} />}
+                </ConfirmForm>
+              </>
+            )}
+          </div>
+        </details>
       )}
     </Card>
   );
 }
 
-/** Accounts on people (ADR 0011): who signs in as this person. Never shows which account. */
-async function AccountCard({ p, ctx }: { p: PersonView; ctx: CommandContext }) {
-  const crew = await read(ctx, getCrew, {});
+/** Who signs in as this person, if anyone (ADR 0011). "This is me" lives on the People page's "Playing too?". */
+function AccountState({ p }: { p: PersonView }) {
+  if (!p.hasAccount)
+    return <p className="text-ink-2">No account. {p.name} can keep their games on one from the link; it’s optional.</p>;
   return (
-    <Card aria-labelledby="account" className="flex flex-col gap-3 text-sm">
-      <SectionTitle id="account" aside={p.hasAccount ? "Linked" : "None"}>
-        Account
-      </SectionTitle>
-      {p.hasAccount ? (
-        <>
-          <p className="text-ink-2">
-            {p.isYou
-              ? "This is you. Your games are in My games."
-              : `${p.name} signs in to see their games and answer, like on a player link.`}
-          </p>
-          <ActionForm action={unlinkAccountAction}>
-            <input type="hidden" name="personId" value={p.id} />
-            <SubmitButton className={btn.secondary} pendingLabel="Unlinking…">
-              {p.isYou ? "This isn’t me" : "Unlink account"}
-            </SubmitButton>
-          </ActionForm>
-        </>
-      ) : (
-        <>
-          <p className="text-ink-2">
-            Players can keep their games on an account from their player link. Optional; links keep working.
-          </p>
-          {!crew.you.personId && (
-            <ActionForm action={addMeAction}>
-              <input type="hidden" name="person" value={p.id} />
-              <SubmitButton className={btn.secondary} pendingLabel="Saving…">
-                This is me
-              </SubmitButton>
-            </ActionForm>
-          )}
-        </>
-      )}
-    </Card>
+    <div className="flex flex-col gap-2 border-t border-line pt-2">
+      <p className="text-ink-2">
+        <span className="font-semibold text-ink">Account linked.</span>{" "}
+        {p.isYou ? "This is you. Your games are in My games." : `${p.name} signs in to see their games and answer.`}
+      </p>
+      <ActionForm action={unlinkAccountAction}>
+        <input type="hidden" name="personId" value={p.id} />
+        <SubmitButton className={btn.secondary} pendingLabel="Unlinking…">
+          {p.isYou ? "This isn’t me" : "Unlink account"}
+        </SubmitButton>
+      </ActionForm>
+    </div>
   );
 }
 

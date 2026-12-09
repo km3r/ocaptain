@@ -57,7 +57,9 @@ export async function withGrant(request: Request, handler: (grant: Grant) => Pro
   if (bearer?.startsWith(TOKEN_PREFIX)) {
     const g = await resolveAgentToken(db(), bearer);
     if (!g)
-      return invalidToken("This token was revoked or isn't valid. Make a new one in ocaptain → Settings → Agents.");
+      return invalidToken(
+        "This token was revoked or isn't valid. Make a new one in ocaptain → Settings → Advanced → Agents.",
+      );
     return handler({ ...g, via: "token" });
   }
 

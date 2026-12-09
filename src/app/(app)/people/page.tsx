@@ -41,11 +41,6 @@ async function PeopleContent() {
   return (
     <CrewScope session={session} tag={false}>
       <div className="flex flex-col gap-4 px-4">
-        {!me && (
-          <Dismissible id={`add-me:${session.crew.crewId}`} label="I don’t play: hide this">
-            <AddMe name={user.name} people={active} />
-          </Dismissible>
-        )}
         <Card className="p-2">
           {active.length ? (
             <PeopleList
@@ -79,6 +74,11 @@ async function PeopleContent() {
           </ActionForm>
         </Card>
 
+        {!me && (
+          <Dismissible id={`add-me:${session.crew.crewId}`} label="I don’t play: hide this">
+            <AddMe name={user.name} people={active} />
+          </Dismissible>
+        )}
         <Suspense fallback={null}>
           <Suggested session={session} />
         </Suspense>

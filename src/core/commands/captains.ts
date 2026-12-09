@@ -197,7 +197,7 @@ export const inviteCoCaptain = defineConsequential({
     if (open.length >= MAX_OPEN_INVITES)
       throw new CommandError(
         "conflict",
-        `${ctx.crew.name} already has ${open.length} unused invites. Revoke one in Settings first.`,
+        `${ctx.crew.name} already has ${open.length} unused invites. Turn one off in Settings → Captains first.`,
         undefined,
         "See get_crew for open invites, then revoke_co_captain_invite.",
       );
