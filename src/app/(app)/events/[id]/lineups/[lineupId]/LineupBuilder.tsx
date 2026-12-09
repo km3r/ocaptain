@@ -52,7 +52,6 @@ interface Props {
   lineup: LineupView;
   options: { id: string; name: string; isPrimary: boolean }[];
   people: BuilderPerson[];
-  seriesName: string | null;
   hasCoedRule: boolean;
 }
 
@@ -311,13 +310,9 @@ export function LineupBuilder(props: Props) {
               </strong>{" "}
               stays in the front row and slides one zone per rotation. Everyone else rotates through the other five
               spots.{" "}
-              {props.seriesName
-                ? lineup.allowTypewriter
-                  ? `Allowed by the ${props.seriesName} house rule.`
-                  : "This series doesn't allow it yet: turn on the single-middle house rule in the series."
-                : lineup.allowTypewriter
-                  ? "Allowed for this event."
-                  : "This event doesn't allow it yet: turn on single middle in Edit event."}
+              {lineup.allowTypewriter
+                ? "Allowed for this event."
+                : "This event doesn't allow it yet: turn on single middle in Edit event, under Format."}
             </span>
             <span
               className="flex items-center gap-1.5"

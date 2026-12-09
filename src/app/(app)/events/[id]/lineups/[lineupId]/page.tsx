@@ -64,7 +64,6 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
         lineup={l}
         options={e.lineups}
         people={people}
-        seriesName={e.series?.name ?? null}
         hasCoedRule={e.houseRules.coed !== null}
       />
       <div className="mt-4 flex flex-col gap-2 px-4">

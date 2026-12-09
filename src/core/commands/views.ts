@@ -9,7 +9,7 @@
  */
 import { and, asc, eq, gte, inArray, lt, type SQL } from "drizzle-orm";
 import { describeNeeds } from "@/domain/chatUpdate";
-import { computeCoverage, type Coverage } from "@/domain/coverage";
+import { coverageFor, type Coverage } from "@/domain/coverage";
 import {
   getFormat,
   lineupSlots,
@@ -204,8 +204,8 @@ const attendee = (r: Rsvp & { person: PersonRow }): Attendee => ({
 });
 
 /**
- * The single-middle house rule for an event: a one-off event's own setting,
- * else its series' (DESIGN §5.1).
+ * The single-middle house rule for an event: the event's own setting, else
+ * its series' (DESIGN §5.1).
  */
 export function allowsTypewriter(b: Pick<EventBundle, "ev" | "series">): boolean {
   return b.ev.allowTypewriter ?? b.series?.allowTypewriter ?? false;
@@ -215,10 +215,20 @@ function primarySystem(b: EventBundle): LineupSystem | undefined {
   return (b.lineups.find((l) => l.isPrimary) ?? b.lineups[0])?.system;
 }
 
-/** Position coverage from who's in (system-aware), or null for formats with no court to fill. Counts only. */
-export function coverageOf(b: EventBundle): Coverage | null {
+/**
+ * Position coverage from who's in, and the system it's for: the primary lineup's, else whichever of
+ * standard and single middle (when the house rule allows it) leaves fewer gaps. Null for formats with
+ * no court to fill. Counts only.
+ */
+function coverageAndSystem(b: EventBundle): { coverage: Coverage; system: LineupSystem } | null {
   const format = getFormat(b.ev.format);
-  return format.onCourt > 0 ? computeCoverage(format, b.rsvps.map(attendee), primarySystem(b) ?? "standard") : null;
+  return format.onCourt > 0
+    ? coverageFor(format, b.rsvps.map(attendee), { system: primarySystem(b), allowTypewriter: allowsTypewriter(b) })
+    : null;
+}
+
+export function coverageOf(b: EventBundle): Coverage | null {
+  return coverageAndSystem(b)?.coverage ?? null;
 }
 
 /** Domain snapshot for computeAttention. */
@@ -232,6 +242,7 @@ export function snapshot(b: EventBundle): EventSnapshot {
     status: b.ev.status,
     format: getFormat(b.ev.format),
     system: primarySystem(b),
+    allowTypewriter: allowsTypewriter(b),
     attendees: [
       ...b.rsvps.map(attendee),
       ...b.rosterWithoutRsvp.map((p) => ({
@@ -262,7 +273,7 @@ export interface CoverageView {
   positions: { position: Position; need: number; have: number; short: boolean; optional: boolean; flex: string[] }[];
   /** Slots anyone can fill (4s hitters, rec, beach): players beyond the positional slots. */
   anySlots: { need: number; have: number; short: boolean } | null;
-  /** The system coverage was computed for (from the primary lineup). */
+  /** The system coverage was computed for: the primary lineup's, else the one that fits who's in (single middle only when allowed). */
   system: LineupSystem;
 }
 
@@ -326,8 +337,7 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
   const counts = Object.fromEntries(RSVP_STATUSES.map((st) => [st, 0])) as RsvpCounts;
   for (const r of b.rsvps) counts[r.status]++;
   counts.invited += b.rosterWithoutRsvp.length;
-  const system = primarySystem(b) ?? "standard";
-  const coverage = coverageOf(b);
+  const cov = coverageAndSystem(b);
   const chatUrl = ev.chatUrl ?? b.series?.chatUrl ?? null;
   return {
     id: ev.id,
@@ -348,8 +358,12 @@ export function eventSummary(b: EventBundle, crew: Crew): EventSummary {
     chat: chatUrl ? { url: chatUrl, label: ev.chatLabel ?? b.series?.chatLabel ?? "Chat" } : null,
     counts,
     capacity: ev.capacity,
-    coverage: coverage
-      ? coverageView(coverage, system, new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])))
+    coverage: cov
+      ? coverageView(
+          cov.coverage,
+          cov.system,
+          new Map(b.rsvps.map((r) => [r.person.id, r.person.nickname ?? r.person.name])),
+        )
       : null,
     lineupCount: b.lineups.length,
     unpaidCount: b.charges

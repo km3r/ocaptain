@@ -240,13 +240,19 @@ describe("one-off events: format and single-middle rule", () => {
     expect(ev.houseRules.allowTypewriter).toBe(false);
     const l = await t.ok(t.ctx(), upsertLineup, { eventId: ev.id, name: "Plan A", system: "typewriter" });
     expect(l.checks).toContain(
-      "Single middle isn't allowed here. Turn on the house rule (in the series, or on the event if it's a one-off), or switch to standard.",
+      "Single middle isn't allowed here. Turn it on for the event (Edit, under Format) or switch to standard.",
     );
   });
 
-  it("rejects the rule for series events and for formats without single middle", async () => {
-    const e = await t.err(t.ctx(), updateEvent, { eventId: thu(), allowTypewriter: true });
-    expect(e).toMatchObject({ code: "invalid_input", hint: expect.stringMatching(/update_series/) });
+  it("a series event follows its series' rule unless it differs; the same value stays 'follow'", async () => {
+    // Thursday's series allows single middle.
+    const off = await t.ok(t.ctx(), updateEvent, { eventId: thu(), allowTypewriter: false });
+    expect(off.houseRules).toMatchObject({ allowTypewriter: false, allowTypewriterOverride: false });
+    const same = await t.ok(t.ctx(), updateEvent, { eventId: thu(), allowTypewriter: true });
+    expect(same.houseRules).toMatchObject({ allowTypewriter: true, allowTypewriterOverride: null });
+  });
+
+  it("rejects the rule for formats without single middle", async () => {
     expect(
       (
         await t.err(t.ctx(), createEvent, {

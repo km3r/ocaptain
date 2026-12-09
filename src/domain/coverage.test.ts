@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeCoverage } from "./coverage";
+import { computeCoverage, coverageFor } from "./coverage";
 import { FORMATS } from "./formats";
 import type { Attendee } from "./types";
 
@@ -78,5 +78,49 @@ describe("computeCoverage — other formats", () => {
 
   it("beach 2s is short with one player", () => {
     expect(computeCoverage(FORMATS["2s"], [a("x", [])]).short).toBe(true);
+  });
+});
+
+describe("coverageFor — single middle (DESIGN §5.1)", () => {
+  // Six in, one of them a middle by first choice (Diego plays OH first).
+  const oneMiddle: Attendee[] = [
+    a("maya", ["S"]),
+    a("jordan", ["OH"]),
+    a("priya", ["OH"]),
+    a("diego", ["OH", "MB"]),
+    a("sam", ["MB"]),
+    a("alex", ["OPP"]),
+  ];
+  const f = FORMATS["6s_5-1"];
+
+  it("with the rule off, one middle is short a middle", () => {
+    const r = coverageFor(f, oneMiddle, { allowTypewriter: false });
+    expect(r.system).toBe("standard");
+    expect(r.coverage.short).toBe(true);
+  });
+
+  it("with the rule on, one middle is covered by a single-middle lineup", () => {
+    const r = coverageFor(f, oneMiddle, { allowTypewriter: true });
+    expect(r.system).toBe("typewriter");
+    expect(r.coverage.short).toBe(false);
+  });
+
+  it("keeps the standard system when two middles are in", () => {
+    const r = coverageFor(f, [...oneMiddle, a("ren", ["MB"])], { allowTypewriter: true });
+    expect(r.system).toBe("standard");
+  });
+
+  it("keeps the standard system when single middle doesn't help", () => {
+    const r = coverageFor(f, [a("maya", ["S"]), a("sam", ["MB"]), a("ren", ["MB"])], { allowTypewriter: true });
+    expect(r.system).toBe("standard");
+  });
+
+  it("follows a lineup's system when there is one", () => {
+    expect(coverageFor(f, oneMiddle, { system: "standard", allowTypewriter: true }).system).toBe("standard");
+    expect(coverageFor(f, oneMiddle, { system: "typewriter", allowTypewriter: false }).system).toBe("typewriter");
+  });
+
+  it("formats without the system stay standard", () => {
+    expect(coverageFor(FORMATS["6s_rec"], oneMiddle, { allowTypewriter: true }).system).toBe("standard");
   });
 });

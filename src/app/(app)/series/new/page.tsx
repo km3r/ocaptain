@@ -3,13 +3,13 @@ import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { EmojiField } from "@/app/_ui/LookFields";
+import { SeriesKindFormatFields } from "@/app/_ui/EventFormatFields";
 import { MoreOptions } from "@/app/_ui/MoreOptions";
 import { OwnVenueField } from "@/app/_ui/VenueField";
 import { SkipDates } from "./SkipDates";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
-import { Card, Field, inputClass, kindLabel, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
+import { Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { listPeople, listVenues } from "@/core/commands";
-import { FORMAT_IDS, FORMATS } from "@/domain/formats";
 import { SERIES_KINDS } from "@/db/schema";
 import { read } from "@/lib/run";
 import { requireCrew } from "@/lib/session";
@@ -38,35 +38,12 @@ async function NewSeriesForm() {
           <Field label="Name">
             <input name="name" required placeholder="Coed 6s Winter" className={inputClass} />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Kind">
-              <select name="kind" defaultValue="league" className={selectClass}>
-                {SERIES_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {kindLabel(k)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Format">
-              <select name="format" defaultValue="6s_5-1" className={selectClass}>
-                {FORMAT_IDS.map((f) => (
-                  <option key={f} value={f}>
-                    {FORMATS[f].label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
+          <SeriesKindFormatFields kinds={SERIES_KINDS} />
           <OwnVenueField
             label="Default venue"
             venues={venues.map((v) => ({ id: v.id, name: v.name }))}
             defaultValue=""
           />
-          <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" name="allowTypewriter" className="h-5 w-5 accent-accent" />
-            Allow single-middle (typewriter) lineups · 6s 5-1 / 6-2 only
-          </label>
           <MoreOptions>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Chat link">
