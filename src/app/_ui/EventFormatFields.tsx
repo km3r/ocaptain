@@ -1,13 +1,24 @@
 "use client";
 /**
- * Format and single-middle house rule for the event forms. Series events
- * follow the series' rule; a one-off event carries its own (DESIGN §5.1), so
- * the checkbox shows only for a one-off in a format that supports it.
+ * The always-visible fields of the event forms (complexity review 2.1):
+ * series, title, kind, format and its house rule, date, time and venue.
+ * Everything else sits in "More options" (EventFields.tsx).
+ *
+ * Picking a series fills in its kind, format and venue; they're plain values
+ * the event keeps (create_event copies them from the series anyway), so the
+ * prefilled ones change nothing. A one-off starts as Pickup with no format:
+ * format is always asked, since captains fill positions even at pickup.
+ * Series events follow the series' single-middle rule; a one-off carries its
+ * own (DESIGN §5.1), so the checkbox shows only for a one-off in a format
+ * that supports it.
  */
 import { useState } from "react";
 import type { EventSummary } from "@/core/commands";
 import { FORMAT_IDS, FORMATS, getFormat, supportsSystem, type FormatId } from "@/domain/formats";
 import { Field, inputClass, kindLabel, selectClass } from "./ui";
+import { VenueField, type VenueOption } from "./VenueField";
+
+type Kind = EventSummary["kind"];
 
 const typewriterOk = (f: string) =>
   (FORMAT_IDS as readonly string[]).includes(f) && supportsSystem(getFormat(f as FormatId), "typewriter");
@@ -30,23 +41,63 @@ function FormatOptions() {
   ));
 }
 
-/** New event: series, then (children, e.g. title), then kind, format and the one-off house rule. */
-export function NewEventFormatFields({
+function DateTime({ date, time }: { date?: string; time?: string }) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <Field label="Date">
+        <input name="date" type="date" required defaultValue={date} className={inputClass} />
+      </Field>
+      <Field label="Start time">
+        <input name="time" type="time" required defaultValue={time ?? "19:00"} className={inputClass} />
+      </Field>
+    </div>
+  );
+}
+
+export interface SeriesChoice {
+  id: string;
+  name: string;
+  kind: Kind;
+  format: string;
+  venueId: string | null;
+}
+
+/** What a one-off starts as. */
+const ONE_OFF = { kind: "pickup" as Kind, format: "" };
+
+/** New event: series (or one-off), title, kind, format, house rule, date, time, venue. */
+export function NewEventFields({
   series,
   kinds,
+  venues,
   preselect,
 }: {
-  series: { id: string; name: string }[];
-  kinds: readonly EventSummary["kind"][];
+  series: SeriesChoice[];
+  kinds: readonly Kind[];
+  venues: readonly VenueOption[];
   preselect: string;
 }) {
-  const [seriesId, setSeriesId] = useState(preselect);
-  const [format, setFormat] = useState("");
-  const oneOff = seriesId === "";
+  const first = series.find((x) => x.id === preselect);
+  const [seriesId, setSeriesId] = useState(first?.id ?? "");
+  const [kind, setKind] = useState<Kind>(first?.kind ?? ONE_OFF.kind);
+  const [format, setFormat] = useState(first?.format ?? ONE_OFF.format);
+  const [venue, setVenue] = useState(first?.venueId ?? "");
+  const picked = series.find((x) => x.id === seriesId);
+
+  // In the change handler, not an effect: a restored draft sets the series first and its own kind,
+  // format and venue after, and those must win.
+  const pickSeries = (id: string) => {
+    const s = series.find((x) => x.id === id);
+    setSeriesId(s?.id ?? "");
+    setKind(s?.kind ?? ONE_OFF.kind);
+    setFormat(s?.format ?? ONE_OFF.format);
+    if (s?.venueId) setVenue(s.venueId);
+  };
+
   return (
     <>
-      <Field label="Series" hint="Events in a series inherit its format, venue, chat link, roster and house rules.">
-        <select name="seriesId" value={seriesId} onChange={(e) => setSeriesId(e.target.value)} className={selectClass}>
+      <Field label="Series" hint="Fills in its kind, format and venue.">
+        <select name="seriesId" value={seriesId} onChange={(e) => pickSeries(e.target.value)} className={selectClass}>
           <option value="">None (one-off)</option>
           {series.map((x) => (
             <option key={x.id} value={x.id}>
@@ -55,13 +106,12 @@ export function NewEventFormatFields({
           ))}
         </select>
       </Field>
-      <Field label="Title" hint={oneOff ? undefined : "Defaults to the series name."}>
-        <input name="title" required={oneOff} placeholder="Saturday pickup" className={inputClass} />
+      <Field label="Title">
+        <input name="title" required={!picked} placeholder={picked?.name ?? "Saturday pickup"} className={inputClass} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Kind">
-          <select name="kind" defaultValue="" required={oneOff} className={selectClass}>
-            <option value="">{oneOff ? "Pick one" : "From series"}</option>
+          <select name="kind" value={kind} onChange={(e) => setKind(e.target.value as Kind)} className={selectClass}>
             {kinds.map((k) => (
               <option key={k} value={k}>
                 {kindLabel(k)}
@@ -73,36 +123,54 @@ export function NewEventFormatFields({
           <select
             name="format"
             value={format}
-            required={oneOff}
+            required
             onChange={(e) => setFormat(e.target.value)}
             className={selectClass}
           >
-            <option value="">{oneOff ? "Pick one" : "From series"}</option>
+            <option value="" disabled>
+              Pick one
+            </option>
             <FormatOptions />
           </select>
         </Field>
       </div>
-      {oneOff && typewriterOk(format) && <TypewriterBox defaultChecked={false} />}
+      {!picked && typewriterOk(format) && <TypewriterBox defaultChecked={false} />}
+      <DateTime />
+      <VenueField venues={venues} value={venue} onChange={setVenue} />
     </>
   );
 }
 
-/** Edit event: format (locked once there are lineups) and, for a one-off, its house rule. */
-export function EditEventFormatFields({
+/** Edit event: title, format (locked once there are lineups) and a one-off's house rule, date, time, venue. */
+export function EditEventFields({
+  title,
   format: initial,
   allowTypewriter,
   inSeries,
   lineupCount,
+  date,
+  time,
+  venues,
+  venue: initialVenue,
 }: {
+  title: string;
   format: FormatId;
   allowTypewriter: boolean;
   inSeries: boolean;
   lineupCount: number;
+  date: string;
+  time: string;
+  venues: readonly VenueOption[];
+  venue: string;
 }) {
   const [format, setFormat] = useState<string>(initial);
+  const [venue, setVenue] = useState(initialVenue);
   const locked = lineupCount > 0;
   return (
     <>
+      <Field label="Title">
+        <input name="title" required defaultValue={title} className={inputClass} />
+      </Field>
       <Field
         label="Format"
         hint={
@@ -122,6 +190,8 @@ export function EditEventFormatFields({
         </select>
       </Field>
       {!inSeries && typewriterOk(format) && <TypewriterBox defaultChecked={allowTypewriter} />}
+      <DateTime date={date} time={time} />
+      <VenueField venues={venues} value={venue} onChange={setVenue} />
     </>
   );
 }

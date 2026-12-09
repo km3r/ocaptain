@@ -357,6 +357,8 @@ export async function createEventAction(_prev: FormState, fd: FormData): Promise
     time: str(fd, "time") ?? "",
     durationMinutes: int(fd, "durationMinutes"),
     ...eventFields(fd, false),
+    // The form prefills the series' venue, so an empty one means "no venue", not "the series' one".
+    venue: strOrNull(fd, "venue"),
   });
   if (!r.ok) return { error: failMessage(r) };
   redirect(r.status === "done" ? `/events/${r.result.id}` : "/events");
@@ -524,6 +526,24 @@ export async function createVenueAction(_prev: FormState, fd: FormData): Promise
     notes: str(fd, "notes"),
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/**
+ * "+ New venue…" on the event and series forms (complexity review 2.2): adds the venue in the crew of the
+ * form's page (`crewId`, from CrewScope), and hands it back so the form selects it without leaving.
+ */
+export async function addVenueAction(
+  crewId: string | undefined,
+  name: string,
+  address: string,
+): Promise<{ venue: { id: string; name: string } } | { error: string }> {
+  const r = await write(crewId, createVenue, { name: name.trim(), address: address.trim() || undefined });
+  // One with that name already: pick it rather than refuse.
+  const existing = !r.ok && (r.error.details as { existingId?: unknown } | undefined)?.existingId;
+  if (typeof existing === "string") return { venue: { id: existing, name: name.trim() } };
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status !== "done") return { error: "Couldn’t add the venue. Try again." };
+  return { venue: { id: r.result.id, name: r.result.name } };
 }
 
 export async function updateVenueAction(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -869,7 +889,7 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     chatLabel: strOrNull(fd, "chatLabel"),
     coverEmoji: strOrNull(fd, "coverEmoji"),
     ...(fd.has("albumUrl") ? { albumUrl: strOrNull(fd, "albumUrl"), albumLabel: strOrNull(fd, "albumLabel") } : {}),
-    rsvpMode: modeOf(fd),
+    ...(fd.has("rsvpMode") ? { rsvpMode: modeOf(fd) } : {}),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
     ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     expectedVersion: int(fd, "version"),

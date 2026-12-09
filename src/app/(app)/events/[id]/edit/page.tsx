@@ -4,9 +4,9 @@ import { updateEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CancelEvent } from "@/app/_ui/CancelEvent";
 import { EventFields } from "@/app/_ui/EventFields";
-import { EditEventFormatFields } from "@/app/_ui/EventFormatFields";
+import { EditEventFields } from "@/app/_ui/EventFormatFields";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
-import { Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
+import { Card, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { getEvent, listVenues } from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
@@ -33,16 +33,18 @@ async function EditEventContent({ params }: Pick<PageProps<"/events/[id]/edit">,
         <ActionForm action={updateEventAction} draft={`event:${e.id}`}>
           <input type="hidden" name="eventId" value={e.id} />
           <input type="hidden" name="version" value={e.version} />
-          <Field label="Title">
-            <input name="title" required defaultValue={e.title} className={inputClass} />
-          </Field>
-          <EditEventFormatFields
+          <EditEventFields
+            title={e.title}
             format={e.format}
             allowTypewriter={e.houseRules.allowTypewriterOverride ?? false}
             inSeries={e.series !== null}
             lineupCount={e.lineupCount}
+            date={e.localDate}
+            time={e.localTime}
+            venues={venues.map((v) => ({ id: v.id, name: v.name }))}
+            venue={e.venue?.id ?? ""}
           />
-          <EventFields venues={venues} e={e} timeZone={crew.timezone} />
+          <EventFields e={e} timeZone={crew.timezone} />
           <div className="flex gap-2 *:flex-1">
             <CancelButton href={`/events/${e.id}`}>Discard changes</CancelButton>
             <SubmitButton>Save changes</SubmitButton>

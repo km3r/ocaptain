@@ -171,6 +171,8 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
 
+**New and edit event** ([complexity review](reviews/2026-12-09-complexity-review.md) §2) ask only the essentials: series (or one-off), title, kind, format, the one-off's single-middle rule, date, start time and venue. Picking a series fills in its kind, format and venue (a one-off starts as Pickup; format is always asked). The venue picker has "+ New venue…", which adds one inline (name, address) and picks it. Length, court, opponent, capacity, RSVP close, notes, chat and album links, cover and "Keep off the crew link" wait in a collapsed **More options**, which says in one muted line what's set inside ("Court 2 · cap 12 · GroupMe"). The new-series form and the series settings fold keep their chat, album, cover and crew-link options there too; single middle stays visible.
+
 Settings works like a phone's: rows that open sub-pages, each sub-page with a back link to Settings, and the Settings tab stays active on them. A card explains itself in one line; anything longer goes in a "How this works" fold (complexity review 2026-12-09 §5.4).
 
 ### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
@@ -185,7 +187,7 @@ A little personality, warm but never in the way:
 - **The app stays light**: only Home's header takes the crew colour, with the emoji by the crew name. Captain cards and pages show no covers.
 - **Voice**: short and warm, never guilt. After answering: "See you there.", "Noted. Change it once you know.", "Thanks for saying." No "sorry you can't make it", no sad faces, no streaks or attendance shaming.
 
-Forms that edit or create a record keep **unsaved edits** for the browser tab (sessionStorage): switch tabs, reload, or have the phone drop the page, and they're back when the form opens again, with a note. **Cancel** drops them on purpose; saving clears them. Only the changed fields are kept, each with what it held before, so a field someone else saved in the meantime keeps their value and the form says so. Home's crew picker switches on selection (no button).
+Less-used fields start in a collapsed **More options**, never as another always-visible field; a card or field group explains itself in one line. Forms that edit or create a record keep **unsaved edits** for the browser tab (sessionStorage): switch tabs, reload, or have the phone drop the page, and they're back when the form opens again, with a note. **Cancel** drops them on purpose; saving clears them. Only the changed fields are kept, each with what it held before, so a field someone else saved in the meantime keeps their value and the form says so. Home's crew picker switches on selection (no button).
 
 Built in M1: `/`, `/events` (with `/events/new` and `/events/[id]/edit`), `/events/[id]`, `/series/new`, `/series/[id]`, `/people`, `/people/[id]` and `/settings` (crew, activity with Undo, venues: add and edit). There's also `/sign-in`, `/sign-up` and `/welcome` (start a crew). From M3 the tab bar is Home, Events, People, Money, Settings. Series are listed on `/events`, so `/series` redirects there. A record from another crew is a 404, never a 403. M1.5 added `/settings/agents`, `/connect/crew` and `/connect`.
 

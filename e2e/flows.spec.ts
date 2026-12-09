@@ -505,6 +505,7 @@ test("the crew link: pick a name once for every link of the crew, answer, add to
   const series = maya.locator('a[href^="/series/"]', { hasText: "Lincoln HS open gym" }).first();
   await maya.goto((await series.getAttribute("href")) ?? "/events");
   await maya.getByText("Series settings", { exact: true }).click();
+  await maya.getByText("More options", { exact: true }).click();
   await maya.getByLabel(/Keep off the crew link/).check();
   await maya.getByRole("button", { name: "Save series settings" }).click();
   await expect(maya.getByText(/Updated Lincoln HS open gym \(crew link\)/)).toBeVisible();
@@ -515,9 +516,70 @@ test("the crew link: pick a name once for every link of the crew, answer, add to
 
   await maya.reload();
   await maya.getByText("Series settings", { exact: true }).click();
+  // Closed, "More options" says what's set inside.
+  await expect(maya.locator("summary", { hasText: "off the crew link" })).toBeVisible();
+  await maya.getByText("More options", { exact: true }).click();
   await maya.getByLabel(/Keep off the crew link/).uncheck();
   await maya.getByRole("button", { name: "Save series settings" }).click();
   await expect(maya.getByText(/Updated Lincoln HS open gym \(crew link\)/)).toBeVisible();
+});
+
+test("a new event asks the essentials: a series fills them in, a venue is added inline, the rest waits in More options", async ({
+  browser,
+}) => {
+  const maya = await captain(browser);
+  await maya.goto("/events/new");
+  const series = maya.getByLabel("Series");
+  const venue = maya.getByLabel("Venue");
+  // A series fills in its kind, format and venue.
+  await series.selectOption({ label: "Coed 6s Winter" });
+  await expect(maya.getByLabel("Kind")).toHaveValue("league");
+  await expect(maya.getByLabel("Format")).toHaveValue("6s_5-1");
+  await expect(venue.locator("option:checked")).toHaveText("Rec Center");
+  // A changed kind outlives leaving the form: the restored series doesn't overwrite it.
+  await maya.getByLabel("Kind").selectOption({ label: "Tournament" });
+  await maya.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Money", exact: true }).click();
+  await expect(maya.getByRole("heading", { name: "Money" })).toBeVisible();
+  await maya.goto("/events/new");
+  await expect(maya.getByText("Your unsaved changes are back.", { exact: false })).toBeVisible();
+  await expect(maya.getByLabel("Series").locator("option:checked")).toHaveText("Coed 6s Winter");
+  await expect(maya.getByLabel("Kind")).toHaveValue("tournament");
+  await expect(maya.getByLabel("Format")).toHaveValue("6s_5-1");
+
+  // A one-off starts as Pickup, and its format is asked.
+  await maya.getByLabel("Series").selectOption({ label: "None (one-off)" });
+  await expect(maya.getByLabel("Kind")).toHaveValue("pickup");
+  await expect(maya.getByLabel("Format")).toHaveValue("");
+  const title = `Pier pickup ${run}`;
+  await maya.getByLabel("Title", { exact: true }).fill(title);
+  await maya.getByLabel("Format").selectOption({ label: "Beach 2s" });
+  await maya.getByLabel("Date", { exact: true }).fill("2027-01-16");
+
+  // "+ New venue…": add it without leaving, and it's picked.
+  const place = `Pier ${run}`;
+  await maya.getByLabel("Venue").selectOption({ label: "+ New venue…" });
+  await maya.getByLabel("Name", { exact: true }).fill(place);
+  await maya.getByLabel("Address", { exact: true }).fill("1 Pier Rd");
+  await maya.getByRole("button", { name: "Add venue" }).click();
+  await expect(maya.getByLabel("Venue").locator("option:checked")).toHaveText(place);
+  await expect(maya.getByLabel("Title", { exact: true })).toHaveValue(title);
+
+  // The rest is folded away; closed, the fold says what's set.
+  await expect(maya.getByLabel("Court")).toBeHidden();
+  await maya.getByText("More options", { exact: true }).click();
+  await maya.getByLabel("Court").fill("Court 4");
+  await maya.getByLabel("Capacity").fill("4");
+  await maya.getByText("More options", { exact: true }).click();
+  await expect(maya.getByText("Court 4 · cap 4", { exact: true })).toBeVisible();
+  await maya.getByRole("button", { name: "Create event" }).click();
+  await expect(maya.getByRole("heading", { name: title })).toBeVisible();
+  await expect(maya.getByText(place).first()).toBeVisible();
+
+  // Editing starts folded too, with the summary.
+  await maya.goto(`${maya.url()}/edit`);
+  await expect(maya.getByLabel("Venue").locator("option:checked")).toHaveText(place);
+  await expect(maya.getByText("Court 4 · cap 4", { exact: true })).toBeVisible();
+  await expect(maya.getByLabel("Court")).toBeHidden();
 });
 
 test("a sub the captain played with: asked from a short game, joins at My games, sees the overlap; no no", async ({
