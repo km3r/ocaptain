@@ -205,8 +205,8 @@ test("a player answers on their link, then keeps it on an account", async ({ bro
 
   // The organizer sees that Jordan has an account, not which one.
   await maya.reload();
-  await expect(maya.getByRole("region", { name: "Account" })).toContainText("Linked");
-  await expect(maya.getByRole("region", { name: "Account" })).not.toContainText("@ocaptain.test");
+  await expect(maya.getByRole("region", { name: "Private link" })).toContainText("Account linked");
+  await expect(maya.getByRole("region", { name: "Private link" })).not.toContainText("@ocaptain.test");
 });
 
 test("a series RSVP link for the chat: someone adds their name and answers", async ({ browser }) => {
@@ -264,7 +264,12 @@ test("editing a person: a clashing second save is refused, not lost; unsaved edi
 }) => {
   const a = await captain(browser);
   const b = await captain(browser);
-  for (const p of [a, b]) await openPerson(p, "Diego");
+  for (const p of [a, b]) {
+    await openPerson(p, "Diego");
+    // View first: the form is folded under "Edit details".
+    await expect(p.getByLabel("Nickname")).toBeHidden();
+    await p.getByText("Edit details", { exact: true }).click();
+  }
   // New each attempt: a retry finds Diego as the last attempt left him, and saving the same nickname changes nothing.
   const nickname = `D-Train ${Date.now().toString(36)}`;
   await a.getByLabel("Nickname").fill(nickname);
@@ -281,10 +286,13 @@ test("editing a person: a clashing second save is refused, not lost; unsaved edi
 
   // Unsaved edits survive switching tabs (no sign-in of its own: sign-ins are rate limited per email).
   await openPerson(a, "Ben");
+  await a.getByText("Edit details", { exact: true }).click();
   await a.getByLabel("Nickname").fill("Benny");
   await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Money", exact: true }).click();
   await expect(a.getByRole("heading", { name: "Money" })).toBeVisible();
   await openPerson(a, "Ben");
+  // The fold opens by itself to show them.
+  await expect(a.getByLabel("Nickname")).toBeVisible();
   await expect(a.getByLabel("Nickname")).toHaveValue("Benny");
   await expect(a.getByText("Your unsaved changes are back.", { exact: false })).toBeVisible();
   // "Discard changes" drops them, for good.
@@ -530,7 +538,7 @@ test("a sub the captain played with: asked from a short game, joins at My games,
 
   // The captain sees Noa on the list, linked to their account; never a "no".
   await openPerson(maya, "Noa Brooks");
-  await expect(maya.getByRole("region", { name: "Account" })).toContainText("Linked");
+  await expect(maya.getByRole("region", { name: "Private link" })).toContainText("Account linked");
   await expect(maya.getByRole("region", { name: "Noa Brooks’s profile" })).toContainText("Happy to sub");
 
   // Noa's profile: turning "find me" off takes them out of suggestions at once.
