@@ -59,7 +59,7 @@ Crew ──< Person ──< PersonPosition
   - Pickup events can live without a series (ad-hoc).
 - **Event**: one occurrence. Start/end, venue, opponent/court (league), notes, **chat link override**, capacity, RSVP deadline, status (`scheduled | cancelled`). Inherits format, chat and venue from its series. A one-off event (no series) picks its own format and can carry its own single-middle house rule (§5.1). The format can change only while the event has no lineups.
 - **Rsvp**: (event, person) → `in | maybe | out | invited | waitlist`, plus a note ("late, 7:30"), who set it (organizer/self) and when.
-- **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to any event in that series as a new option (people since archived are left out).
+- **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to any event in that series as a new option (people since archived are left out). The UI says "plan" for an option, "★ (using this one)" for the primary, and "starting lineup for the season" for a template; code and tools keep the domain names.
 - **LineupSlot**: (lineup, slot key, person). Slot keys come from the format (e.g. `S`, `OH1`, `MB2`, `L`, `BENCH*`). Order matters for rotation.
 - **Charge**: money attached to an event _or_ a series. Total amount, label ("court rental", "league fee"), split rule, who collects (a person), status `draft | final`.
 - **ChargeShare**: (charge, person) → amount owed (cents), `paid_at`, method note, `marked_by` (audit and undo). Shares are **materialised**, so changing the attendee list prompts "re-split?" instead of silently changing what people owe.
@@ -67,7 +67,8 @@ Crew ──< Person ──< PersonPosition
 ### Money rules
 
 - All amounts are integer cents. Currency per crew (default USD).
-- Split rules: `even_attendees` (people with RSVP `in` when finalised), `even_roster` (series roster), `per_head` (fixed amount × attendees), `custom`.
+- Split rules: `even_attendees` (people with RSVP `in` when finalised), `even_roster` (series roster), `per_head` (fixed amount × attendees), `custom`. In the UI an event's cost always splits over who's in and a series fee over the roster; the only choice is whether the amount is the total or per person ([complexity review](reviews/2026-12-09-complexity-review.md) 2.7). `add_charge` keeps every rule for agents.
+- UI words (review 5.3): a draft is an **estimate**, finalising is **Lock amounts**, a re-split is **Change the split**, and the collector is **Who collects** (whoever paid the venue). Commands, tool fields and stored values keep `draft`, `finalize`, `resplit` and `collector`. Who collects defaults to the signed-in captain when they're on the crew's list.
 - Rounding: remainder cents go to the collector's own share (or the first shares) so the total always reconciles exactly. Covered by unit tests.
 - A charge is **draft** until finalised. Finalising locks the shares, and any re-split later is explicit.
 - Draft charges store **no shares**. Estimates are computed live from current RSVPs (total ÷ current attendees for `even`) and labelled as such to players ("Est. $12 · final when RSVPs close"). Only finalised shares count as owed.
@@ -92,6 +93,7 @@ Crew ──< Person ──< PersonPosition
 6. **Season setup**: create a league series → roster → generate weekly events (weekday, time, N weeks, skip dates) → season fee charge split by roster.
 7. **Run it back**: a one-off game gets "Run it back": the same game a week later, the same people invited, its costs as drafts, and its own RSVP link to share. Home offers it the day after.
 8. **After the game**: "Recap for the chat" drafts who played, what each owes and how to pay, the album link, and the next game.
+9. **Look around first** ([ADR 0019](decisions/0019-sample-crew.md)): a new captain can make, from `/welcome`, a **sample crew**: a copy of the demo crew to try anything in, with made-up people and games around now, in their time zone, owned by them, sending no notifications. Every page of it shows a banner ("This is a sample crew…") with Start your own crew and Delete sample, and it's labelled "(sample)" wherever crews are listed. One per account; it deletes itself after 14 days.
 
 ## 5. Volleyball specifics
 
@@ -136,16 +138,23 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 ```
 /                       Home: upcoming events, needs-attention, quick add
 /events                 List/calendar, filter by kind
-/events/[id]            Event: header · RSVPs · Lineups · Money
+/events/[id]            Event: header · Who's coming (count, coverage chips; details and subs folded) · Lineups · Money · Share
 /events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
-/series/[id]            Series: schedule, roster, settings, season charges
+/series/[id]            Series: next games (rest folded), roster (folded), share, settings, season charges
 /people                 Roster pool: positions, balance (attendance % later)
-/people/[id]            Person detail, history, owed
+/people/[id]            Person: positions, games and money; "Edit details" folded; one "Private link" card (link and account)
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
-/events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
+/events/[id]/money      Event money: collected, charges with shares, mark paid, change the split, who-owes text
 /series/[id]/money      Series charges (season fee over the roster)
-/settings               Crew, captains and invites, player links, defaults
-/settings/agents        Connected agents and tokens, with scopes and Disconnect
+/settings               A short list of rows, each with a one-line summary, opening:
+/settings/crew          Name, emoji, colour, time zone
+/settings/captains      Captains, co-captain invites, handing over, leaving
+/settings/venues        Add and edit venues
+/settings/links         The crew RSVP link, notifications to players
+/settings/account       Notifications to you, this device's push switch, password, sign out
+/settings/advanced      Agents, people you've played with, invites waiting
+/settings/agents        Connected agents and tokens, with scopes and Disconnect (from Advanced)
+/activity               Every change with Undo (a Settings row, and Home's "new changes" banner)
 /connect[/crew]         Agent OAuth: pick a crew, approve scopes
 /mcp                    MCP endpoint for agents (not a page)
 /p/[token]              Player view (mobile): my events, RSVP, what I owe
@@ -156,10 +165,13 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /me                     My games: one timeline across the account's crews, invites from captains on top
 /me/profile             The account's profile: name, positions, payment handle, happy to sub, findable, hidden people
 /join/[token]           Co-captain invite: sign in or up, then join
+/welcome                Start a crew, or look around a sample crew first (ADR 0019)
 /cal/[token]/games.ics  Read-only calendar feed for one person (a player link) or an account (every crew, from /me)
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
+
+Settings works like a phone's: rows that open sub-pages, each sub-page with a back link to Settings, and the Settings tab stays active on them. A card explains itself in one line; anything longer goes in a "How this works" fold (complexity review 2026-12-09 §5.4).
 
 ### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
 
@@ -221,7 +233,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
 
 ### 11.1 Principles
 
-1. **Parity by construction.** Every UI action is a command, and every command is an MCP tool. No "agent-only" or "UI-only" behaviour.
+1. **Parity by construction.** Every UI action is a command, and every command is an MCP tool. No "agent-only" or "UI-only" behaviour. A UI form may offer fewer choices than its tool to stay simple (an event cost always splits over who's in, §3), but never a behaviour the tool lacks.
 2. **Same rules for everyone.** Agents hit the same validation, crew scoping, privacy rules and domain checks as the UI. They are not a privileged backdoor.
 3. **Preview, then commit** for anything consequential, so the agent can show the user exactly what will happen (Duet's approval moment) before it happens.
 4. **Everything is attributable and undoable** where it can be: the activity log records the actor ("Maya via Claude").
@@ -239,7 +251,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
   - `money`: charges, finalise, mark paid (consequential)
   - `admin`: player links, people contact details, crew settings
 - Default grant for a new agent: `read rsvp lineup schedule`. Money and admin are opt-in (unticked on the consent screen). `read` is always included.
-- **Settings → Agents** (`/settings/agents`) lists connected agents for the current crew, with Disconnect, and **personal access tokens** (`ocp_…`, same scopes, shown once) for clients set up with a header, like Claude Code (`claude mcp add --transport http ocaptain <url> --header "Authorization: Bearer <token>"`).
+- **Settings → Advanced → Agents** (`/settings/agents`) lists connected agents for the current crew, with Disconnect, and **personal access tokens** (`ocp_…`, same scopes, shown once) for clients set up with a header, like Claude Code (`claude mcp add --transport http ocaptain <url> --header "Authorization: Bearer <token>"`).
 - **Revoking takes effect on the agent's next call.** `/mcp` re-checks the grant (consent or token, plus crew membership) on every request instead of waiting for the token to expire. Activity reads "Maya via <agent name>".
 - **Browser fallback**: Duet can also drive the web UI in its own browser. We keep that viable: semantic HTML (real buttons and labels), stable URLs per object, no drag-only interactions (tap-to-place lineups), no CAPTCHA on organizer flows.
 
@@ -274,7 +286,7 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 - `issue_player_link` and `revoke_player_link` take `unlinkAccount`. Replacing or turning off a link also stops the calendar feed made from it. Player and RSVP link changes can't be undone: making a link again is one tap. Replacing keeps the preview. (Shared RSVP links need no first tap since ADR 0018.)
 - `update_crew` takes `timezone`. Events keep their moment in time, so local times shift.
 - `get_person` adds `recentGames` (the last 60 days and the next 14, with the answer) and `owes`. Coverage positions list `flex` names. Charge shares are ordered by name, so a row doesn't move when it's marked paid, and carry `markedBy`.
-- Activity has its own page, `/activity`; Settings shows the last five and links to it. Home shows "N new changes since you last looked" only when others (co-captains, agents, player and RSVP links, or your other devices) changed something since this device last opened Home or Activity. A cookie per device keeps the newest entry seen and this device's own writes (`src/lib/seen-cookie.ts`); it's UI state, not crew data, so it has no command. On desktop the tab bar becomes a left rail.
+- Activity has its own page, `/activity`; Settings has an Activity row (when the last change was) that opens it. Home shows "N new changes since you last looked" only when others (co-captains, agents, player and RSVP links, or your other devices) changed something since this device last opened Home or Activity. A cookie per device keeps the newest entry seen and this device's own writes (`src/lib/seen-cookie.ts`); it's UI state, not crew data, so it has no command. On desktop the tab bar becomes a left rail.
 
 **Crew look** ([ADR 0015](decisions/0015-crew-look.md)): `update_crew` takes `emoji` and `color` (sand, sky, clay, chalk); `create_series`, `update_series`, `create_event` and `update_event` take `coverEmoji` (one emoji; null or "" inherits). Events carry a resolved `cover`, and player and RSVP link views a `look`.
 
@@ -327,7 +339,7 @@ MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint
 
 ### 11.5 Attention feed (what Duet surfaces proactively)
 
-`get_attention` returns items sorted by urgency, each with a human sentence, the event, and the tools that resolve it:
+`get_attention` returns items sorted by urgency, each with a human sentence, the event, and the tools that resolve it. Titles and details are plain words people and agents read as-is, and never contradict each other: "Week 4 vs Net Results: short a middle", then "7 are in, but only Sam plays middle first (Diego can cover)." (coverage counts first choices, so a full court can still be short).
 
 | Kind                   | When                                                                                                                                                          | Suggested tools                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

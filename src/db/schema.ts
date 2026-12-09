@@ -65,6 +65,11 @@ export const crews = sqliteTable("crews", {
    * counting at once, for everyone.
    */
   playedWithSuggestions: integer("played_with_suggestions", { mode: "boolean" }).notNull().default(true),
+  /**
+   * Set on a sample crew (ADR 0019): made-up people and games for a new captain to look around in. When it
+   * goes, in UTC; maintenance deletes the crew after it. Null = a real crew.
+   */
+  sampleUntil: integer("sample_until", { mode: "timestamp_ms" }),
   createdAt: createdAt(),
 });
 

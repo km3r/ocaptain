@@ -4,12 +4,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { archiveSeriesAction, deleteLineupTemplateAction, setRosterAction, updateSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
-import { EventCard } from "@/app/_ui/EventCard";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { RsvpLinkCard } from "@/app/_ui/RsvpLinkCard";
 import {
   btn,
   Card,
+  Chevron,
+  Chip,
   Empty,
   Field,
   inputClass,
@@ -19,7 +20,8 @@ import {
   selectClass,
   Skeleton,
 } from "@/app/_ui/ui";
-import { getCrew, getRsvpLink, getSeries, listPeople } from "@/core/commands";
+import { getCrew, getRsvpLink, getSeries, listPeople, type EventSummary } from "@/core/commands";
+import { parseIsoDate } from "@/domain/recurrence";
 import { FORMATS, getFormat, supportsSystem, type FormatId } from "@/domain/formats";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
@@ -51,7 +53,6 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
     x.venue?.name,
     x.allowTypewriter ? "single middle allowed" : null,
     x.coed ? `coed: ${x.coed.minOnCourt}+ ${x.coed.category} on court` : null,
-    (x.rsvpMode ?? crew.rsvpMode) === "players" ? "players answer for themselves" : "organizers record RSVPs",
   ].filter(Boolean);
   const typewriter = supportsSystem(getFormat(x.format as FormatId), "typewriter");
   const stillScheduled = x.upcoming.filter((e) => e.status === "scheduled").length;
@@ -94,59 +95,73 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
           )}
         </p>
 
-        <Card aria-labelledby="roster" className="flex flex-col gap-2">
-          <SectionTitle
-            id="roster"
-            aside={`${x.regulars} regular${x.regulars === 1 ? "" : "s"} · ${x.subs} sub${x.subs === 1 ? "" : "s"}`}
-          >
-            Roster
-          </SectionTitle>
-          {x.roster.length ? (
-            <ul className="flex flex-col">
-              {x.roster.map((r) => (
-                <li key={r.id} className="flex min-h-11 items-center gap-2 text-sm">
-                  <Link href={`/people/${r.id}`} className="flex-1 font-semibold hover:text-accent">
-                    {r.name}
-                  </Link>
-                  <span className="text-muted">{r.role === "sub" ? "Sub" : "Regular"}</span>
-                  <ActionForm action={setRosterAction}>
-                    <input type="hidden" name="seriesId" value={x.id} />
-                    <input type="hidden" name="remove" value={r.id} />
-                    <SubmitButton className={btn.quiet} pendingLabel="…">
-                      Remove<span className="sr-only"> {r.name}</span>
-                    </SubmitButton>
-                  </ActionForm>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted">No one on the roster yet.</p>
-          )}
-          {addable.length > 0 && (
-            <ActionForm action={setRosterAction} resetOnOk className="border-t border-line pt-3">
-              <input type="hidden" name="seriesId" value={x.id} />
-              <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-                <Field label="Add to roster">
-                  <select name="add" defaultValue="" required className={selectClass}>
-                    <option value="">Choose…</option>
-                    {addable.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="As">
-                  <select name="role" defaultValue="regular" className={selectClass}>
-                    <option value="regular">Regular</option>
-                    <option value="sub">Sub</option>
-                  </select>
-                </Field>
-              </div>
-              <SubmitButton className={btn.secondary}>Add</SubmitButton>
-            </ActionForm>
-          )}
-        </Card>
+        <UpcomingGames games={x.upcoming} />
+
+        <details id="roster" className="group rounded-2xl border border-line bg-surface px-4">
+          <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden">
+            <span className="flex flex-col gap-0.5">
+              <span className="font-display text-xl font-semibold">Roster</span>
+              <span className="text-sm text-muted">
+                {x.regulars} regular{x.regulars === 1 ? "" : "s"} · {x.subs} sub{x.subs === 1 ? "" : "s"} · regulars are
+                asked for every game
+              </span>
+            </span>
+            <span className="flex items-center gap-1 text-sm font-semibold text-accent">
+              <span className="group-open:hidden">Edit</span>
+              <span className="hidden group-open:inline">Done</span>
+              <span aria-hidden="true" className="transition-transform group-open:rotate-90">
+                <Chevron />
+              </span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-2 pb-4">
+            {x.roster.length ? (
+              <ul className="flex flex-col">
+                {x.roster.map((r) => (
+                  <li key={r.id} className="flex min-h-11 items-center gap-2 text-sm">
+                    <Link href={`/people/${r.id}`} className="flex-1 font-semibold hover:text-accent">
+                      {r.name}
+                    </Link>
+                    <span className="text-muted">{r.role === "sub" ? "Sub" : "Regular"}</span>
+                    <ActionForm action={setRosterAction}>
+                      <input type="hidden" name="seriesId" value={x.id} />
+                      <input type="hidden" name="remove" value={r.id} />
+                      <SubmitButton className={btn.quiet} pendingLabel="…">
+                        Remove<span className="sr-only"> {r.name}</span>
+                      </SubmitButton>
+                    </ActionForm>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No one on the roster yet.</p>
+            )}
+            {addable.length > 0 && (
+              <ActionForm action={setRosterAction} resetOnOk className="border-t border-line pt-3">
+                <input type="hidden" name="seriesId" value={x.id} />
+                <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                  <Field label="Add to roster">
+                    <select name="add" defaultValue="" required className={selectClass}>
+                      <option value="">Choose…</option>
+                      {addable.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="As">
+                    <select name="role" defaultValue="regular" className={selectClass}>
+                      <option value="regular">Regular</option>
+                      <option value="sub">Sub</option>
+                    </select>
+                  </Field>
+                </div>
+                <SubmitButton className={btn.secondary}>Add</SubmitButton>
+              </ActionForm>
+            )}
+          </div>
+        </details>
 
         <RsvpLinkCard info={rsvpLink} />
 
@@ -271,15 +286,6 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
           </ActionForm>
         </details>
 
-        <SectionTitle>Upcoming</SectionTitle>
-        <div className="flex flex-col gap-3">
-          {x.upcoming.length ? (
-            x.upcoming.map((e) => <EventCard key={e.id} e={e} />)
-          ) : (
-            <Empty>No upcoming events.</Empty>
-          )}
-        </div>
-
         <ActionForm action={archiveSeriesAction} className="px-1">
           <input type="hidden" name="seriesId" value={x.id} />
           <input type="hidden" name="version" value={x.version} />
@@ -295,5 +301,86 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
         </ActionForm>
       </div>
     </CrewScope>
+  );
+}
+
+const FIRST = 3;
+
+/** The series' next games as compact rows (complexity review 3.3): the next three, the rest folded. */
+function UpcomingGames({ games }: { games: EventSummary[] }) {
+  const first = games.slice(0, FIRST);
+  const rest = games.slice(FIRST);
+  return (
+    <Card aria-labelledby="upcoming" className="flex flex-col gap-1 pb-1">
+      <SectionTitle id="upcoming">Upcoming</SectionTitle>
+      {games.length === 0 ? (
+        <div className="pt-2 pb-3">
+          <Empty>No upcoming games.</Empty>
+        </div>
+      ) : (
+        <ul className="flex flex-col">
+          {first.map((e) => (
+            <GameRow key={e.id} e={e} />
+          ))}
+        </ul>
+      )}
+      {rest.length > 0 && (
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between border-t border-line font-semibold text-accent [&::-webkit-details-marker]:hidden">
+            <span className="group-open:hidden">All {games.length} games</span>
+            <span className="hidden group-open:inline">Show fewer</span>
+            <span aria-hidden="true" className="transition-transform group-open:rotate-90">
+              <Chevron />
+            </span>
+          </summary>
+          <ul className="flex flex-col">
+            {rest.map((e) => (
+              <GameRow key={e.id} e={e} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </Card>
+  );
+}
+
+function GameRow({ e }: { e: EventSummary }) {
+  const day = new Date(parseIsoDate(e.localDate));
+  const time = e.when.split(" · ")[1];
+  const nobody = e.counts.in === 0 && e.counts.maybe === 0;
+  const count = nobody
+    ? e.counts.invited
+      ? `${e.counts.invited} no answer yet`
+      : "Nobody asked yet"
+    : [
+        `${e.counts.in} in`,
+        e.counts.maybe ? `${e.counts.maybe} maybe` : null,
+        e.counts.invited ? `${e.counts.invited} no answer` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+  const short: string[] = e.coverage?.positions.filter((p) => p.short && !p.optional).map((p) => p.position) ?? [];
+  if (e.coverage?.anySlots?.short) short.push("players");
+  return (
+    <li className="border-t border-line">
+      <Link href={`/events/${e.id}`} className="-mx-2 flex min-h-16 items-center gap-3 rounded-xl px-2 hover:bg-ground">
+        <span className="flex w-11 flex-none flex-col items-center text-xs font-semibold text-muted uppercase">
+          {day.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}
+          <span className="font-display text-lg leading-tight font-bold text-ink">{day.getUTCDate()}</span>
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="leading-snug font-semibold">{e.title}</span>
+          <span className="text-[13px] text-muted">{[time, count].filter(Boolean).join(" · ")}</span>
+        </span>
+        {e.status === "cancelled" ? (
+          <span className="text-sm font-bold text-warn-ink">Cancelled</span>
+        ) : (
+          e.coverage &&
+          e.coverage.inCount > 0 && (
+            <Chip ok={short.length === 0}>{short.length ? `${short.join(", ")} short` : "Covered"}</Chip>
+          )
+        )}
+      </Link>
+    </li>
   );
 }

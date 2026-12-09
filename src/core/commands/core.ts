@@ -132,7 +132,7 @@ export function requireScope(ctx: Pick<RunContext, "scopes">, scope: Scope, why 
   if (!ctx.scopes.has(scope))
     throw new CommandError(
       "forbidden",
-      `${why || "This"} needs the "${scope}" scope. An organizer can grant it in Settings → Agents.`,
+      `${why || "This"} needs the "${scope}" scope. An organizer can grant it in Settings → Advanced → Agents.`,
       { scope },
     );
 }

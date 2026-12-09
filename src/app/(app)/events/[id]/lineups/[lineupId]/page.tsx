@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { deleteLineupAction, makePrimaryLineupAction, newLineupAction, saveLineupTemplateAction } from "@/app/actions";
@@ -48,8 +49,8 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
         actions={
           <form action={newLineupAction}>
             <input type="hidden" name="eventId" value={e.id} />
-            <button className={btn.secondary} aria-label="New lineup option, suggested from who's in">
-              + New option
+            <button className={btn.secondary} aria-label="Another plan, suggested from who's in">
+              + Another plan
             </button>
           </form>
         }
@@ -69,29 +70,29 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
       <div className="mt-4 flex flex-col gap-2 px-4">
         {l.isPrimary ? (
           <p className="flex min-h-12 items-center justify-center rounded-2xl bg-ink/5 text-[15px] font-semibold">
-            ★ Primary lineup
+            ★ Using this plan
           </p>
         ) : (
           <form action={makePrimaryLineupAction}>
             <input type="hidden" name="lineupId" value={l.id} />
-            <button className={`${btn.primary} min-h-12 w-full`}>Make this the primary lineup</button>
+            <button className={`${btn.primary} min-h-12 w-full`}>Use this plan</button>
           </form>
         )}
         {series && (
           <details className="rounded-2xl border border-line bg-surface px-4 py-1">
             <summary className="flex min-h-12 cursor-pointer items-center font-semibold">
-              {series.name} templates
+              Starting lineups for {series.name}
             </summary>
             <div className="flex flex-col gap-4 pb-4">
               <ActionForm action={saveLineupTemplateAction}>
                 <input type="hidden" name="lineupId" value={l.id} />
                 <p className="text-sm text-ink-2">
-                  Save “{l.name}” as it was last saved, to reuse on any {series.name} week. The same name replaces that
-                  template.
+                  Start any {series.name} week from “{l.name}”, as it was last saved.
                 </p>
                 <SubmitButton className={btn.secondary} pendingLabel="Saving…">
-                  Save as a template
+                  Save as a starting lineup for the season
                 </SubmitButton>
+                <p className="text-xs text-muted">Saving under the same name again replaces it.</p>
               </ActionForm>
               <TemplatePicker eventId={e.id} seriesName={series.name} templates={series.lineupTemplates} />
             </div>
@@ -100,9 +101,15 @@ async function Builder({ params }: Pick<PageProps<"/events/[id]/lineups/[lineupI
         <form action={deleteLineupAction} className="self-center">
           <input type="hidden" name="eventId" value={e.id} />
           <input type="hidden" name="lineupId" value={l.id} />
-          <button className={btn.quiet}>Delete this option</button>
+          <button className={btn.quiet}>Delete this plan</button>
         </form>
-        <p className="text-center text-xs text-muted">Deleting can be undone in Activity (Settings → Activity).</p>
+        <p className="text-center text-xs text-muted">
+          You can undo a delete in{" "}
+          <Link href="/activity" className="inline-flex min-h-11 items-center underline underline-offset-4">
+            Activity
+          </Link>
+          .
+        </p>
       </div>
     </CrewScope>
   );

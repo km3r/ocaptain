@@ -30,19 +30,36 @@ export type { CaptainPushKind, PushKind } from "@/db/schema";
 export const PUSH_KINDS = s.PUSH_KINDS;
 export const CAPTAIN_PUSH_KINDS = s.CAPTAIN_PUSH_KINDS;
 
-/** What each kind is, for Settings and agents. */
+/**
+ * What each kind is, as a short label: Settings lists them with the detail underneath, and links and /me name
+ * them in one line (complexity review 2026-12-09 §4.2).
+ */
 export const PUSH_KIND_LABELS: Record<s.PushKind, string> = {
-  game_reminder: "Game reminders, a day before (to people who are in)",
-  moved_up: "“You’re in”, when an organizer moves someone up from the waitlist",
-  rsvp_closing: "“RSVPs close soon”, 2 hours before, to people who haven’t answered or said maybe",
+  game_reminder: "Game reminders",
+  moved_up: "“You’re in”",
+  rsvp_closing: "RSVPs close soon",
 };
 
-/** What each captain kind is (ADR 0016 addendum 2026-12-08), for Settings. */
+/** The detail under each label in Settings. */
+export const PUSH_KIND_DETAILS: Record<s.PushKind, string> = {
+  game_reminder: "A day before, to people who are in.",
+  moved_up: "When a captain moves someone up from the waitlist.",
+  rsvp_closing: "2 hours before, to people who haven’t answered or said maybe.",
+};
+
+/** What each captain kind is (ADR 0016 addendum 2026-12-08), as a short label for Settings and Home's offer. */
 export const CAPTAIN_PUSH_KIND_LABELS: Record<s.CaptainPushKind, string> = {
+  attention_urgent: "Urgent things",
+  waitlist_spot: "A spot opens",
+  new_name: "New name on a link",
+};
+
+/** The detail under each captain label in Settings. */
+export const CAPTAIN_PUSH_KIND_DETAILS: Record<s.CaptainPushKind, string> = {
   attention_urgent:
-    "Urgent “Needs attention” items: a game soon that’s short a position or has no lineup, RSVPs about to close with people unanswered",
-  waitlist_spot: "A spot opened on a full game and someone is on the waitlist",
-  new_name: "Someone new added their name on a shared RSVP link",
+    "A game soon that’s short a position or has no lineup, or RSVPs about to close with people unanswered.",
+  waitlist_spot: "On a full game, when someone is on the waitlist.",
+  new_name: "Someone new added their name on a shared RSVP link.",
 };
 
 const HOUR = 3_600_000;
@@ -746,7 +763,7 @@ export async function captainPushKinds(db: Queryable, userId: string, crewId: st
   return m ? s.CAPTAIN_PUSH_KINDS.filter((k) => !m.off.includes(k)) : [];
 }
 
-/** Settings → Your notifications: which captain kinds this account gets for this crew. */
+/** Settings → Your account → Notifications to you: which captain kinds this account gets for this crew. */
 export async function setCaptainPushKinds(
   db: Queryable,
   userId: string,

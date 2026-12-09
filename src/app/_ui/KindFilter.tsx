@@ -4,7 +4,10 @@ import { cx, kindLabel } from "./ui";
 
 export const KINDS: EventSummary["kind"][] = ["league", "tournament", "pickup", "open_gym"];
 
-/** All · League · Tournament · Pickup · Open gym, as links (Home and Events). */
+/**
+ * All · League · Tournament · Pickup · Open gym, as links (Home and Events). The pills look small so they
+ * don't crowd the list (complexity review 2026-12-09 §3.6), but each link is still 44px tall to tap.
+ */
 export function KindFilter({
   kind,
   hrefFor,
@@ -22,7 +25,7 @@ export function KindFilter({
   return (
     <nav
       aria-label="Filter by kind"
-      className={cx("pill-row flex gap-1.5 overflow-x-auto", inset === 4 ? "-mr-4 pr-4" : "-mr-5 pr-5")}
+      className={cx("pill-row -my-1.5 flex gap-1 overflow-x-auto", inset === 4 ? "-mr-4 pr-4" : "-mr-5 pr-5")}
     >
       {[undefined, ...KINDS].map((k) => {
         const on = k === kind;
@@ -31,12 +34,16 @@ export function KindFilter({
             key={k ?? "all"}
             href={hrefFor(k)}
             aria-current={on ? "true" : undefined}
-            className={cx(
-              "inline-flex h-11 flex-none items-center rounded-full border px-3.5 text-[13px] font-semibold",
-              on ? "border-ink bg-ink text-white" : "border-line-strong bg-surface",
-            )}
+            className="group inline-flex h-11 min-w-11 flex-none items-center justify-center rounded-full"
           >
-            {k ? kindLabel(k) : "All"}
+            <span
+              className={cx(
+                "inline-flex h-7 items-center rounded-full border px-2.5 text-xs font-semibold",
+                on ? "border-ink bg-ink text-white" : "border-line-strong bg-surface group-hover:border-ink",
+              )}
+            >
+              {k ? kindLabel(k) : "All"}
+            </span>
           </Link>
         );
       })}
