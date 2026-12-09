@@ -851,7 +851,6 @@ export async function updateSeriesAction(_prev: FormState, fd: FormData): Promis
     chatLabel: strOrNull(fd, "chatLabel"),
     coverEmoji: strOrNull(fd, "coverEmoji"),
     ...(fd.has("albumUrl") ? { albumUrl: strOrNull(fd, "albumUrl"), albumLabel: strOrNull(fd, "albumLabel") } : {}),
-    ...(fd.has("rsvpMode") ? { rsvpMode: modeOf(fd) } : {}),
     ...(fd.has("allowTypewriterShown") ? { allowTypewriter: bool(fd, "allowTypewriter") } : {}),
     ...(fd.has("hideFromCrewLinkShown") ? { hideFromCrewLink: bool(fd, "hideFromCrewLink") } : {}),
     expectedVersion: int(fd, "version"),

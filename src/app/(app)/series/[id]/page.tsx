@@ -21,7 +21,7 @@ import {
   selectClass,
   Skeleton,
 } from "@/app/_ui/ui";
-import { getCrew, getRsvpLink, getSeries, listPeople, type EventSummary } from "@/core/commands";
+import { getRsvpLink, getSeries, listPeople, type EventSummary } from "@/core/commands";
 import { parseIsoDate } from "@/domain/recurrence";
 import { FORMATS, getFormat, supportsSystem, type FormatId } from "@/domain/formats";
 import { read } from "@/lib/run";
@@ -41,10 +41,9 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
   const { id } = await params;
   const session = await requireCrewAt({ series: id });
   const { ctx } = session;
-  const [x, people, crew, rsvpLink] = await Promise.all([
+  const [x, people, rsvpLink] = await Promise.all([
     read(ctx, getSeries, { seriesId: id }),
     read(ctx, listPeople, {}),
-    read(ctx, getCrew, {}),
     read(ctx, getRsvpLink, { seriesId: id }),
   ]);
   const onRoster = new Set(x.roster.map((r) => r.id));
