@@ -92,6 +92,7 @@ Crew ──< Person ──< PersonPosition
 6. **Season setup**: create a league series → roster → generate weekly events (weekday, time, N weeks, skip dates) → season fee charge split by roster.
 7. **Run it back**: a one-off game gets "Run it back": the same game a week later, the same people invited, its costs as drafts, and an RSVP link to share. Home offers it the day after.
 8. **After the game**: "Recap for the chat" drafts who played, what each owes and how to pay, the album link, and the next game.
+9. **Look around first** ([ADR 0019](decisions/0019-sample-crew.md)): a new captain can make, from `/welcome`, a **sample crew**: a copy of the demo crew to try anything in, with made-up people and games around now, in their time zone, owned by them, sending no notifications. Every page of it shows a banner ("This is a sample crew…") with Start your own crew and Delete sample, and it's labelled "(sample)" wherever crews are listed. One per account; it deletes itself after 14 days.
 
 ## 5. Volleyball specifics
 
@@ -161,8 +162,6 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
-
-**Sample crew** ([ADR 0019](decisions/0019-sample-crew.md)): a new captain can make, from `/welcome`, a copy of the demo crew to try anything in: made-up people and games around now, in their time zone, owned by them, no notifications. Every page of it shows a banner ("This is a sample crew…") with Start your own crew and Delete sample, and it's labelled "(sample)" wherever crews are listed. One per account; it deletes itself after 14 days.
 
 ### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
 
