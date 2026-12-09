@@ -8,6 +8,7 @@ import { splitCharge } from "@/domain/money";
 import type { Position } from "@/domain/formats";
 import type { RsvpStatus } from "@/domain/types";
 import type { Db } from "./client";
+import type { Queryable } from "@/core/commands/core";
 import * as s from "./schema";
 import { newLinkNonce } from "@/core/player-links";
 import { row } from "./util";
@@ -69,14 +70,26 @@ const PEOPLE: PersonSeed[] = [
   { key: "jess", name: "Jess", positions: ["OH", "DS"], cat: "F" },
 ];
 
-export async function seedDemo(db: Db, now = new Date()) {
-  const today = localDate(now, TZ);
-  const at = (date: string, time: string) => zonedToUtc(date, time, TZ);
+/**
+ * The demo crew. Also what a sample crew is made of (ADR 0019, src/core/sample.ts): `timezone` puts the
+ * games at the same local times in the captain's own zone, and `sampleUntil` marks the crew as a sample.
+ */
+export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone?: string; sampleUntil?: Date } = {}) {
+  const tz = opts.timezone ?? TZ;
+  const today = localDate(now, tz);
+  const at = (date: string, time: string) => zonedToUtc(date, time, tz);
 
   const crew = row(
     await db
       .insert(s.crews)
-      .values({ name: "Thursday Crew", timezone: TZ, currency: "USD", rsvpMode: "organizer", emoji: "🦈" })
+      .values({
+        name: "Thursday Crew",
+        timezone: tz,
+        currency: "USD",
+        rsvpMode: "organizer",
+        emoji: "🦈",
+        sampleUntil: opts.sampleUntil ?? null,
+      })
       .returning(),
   );
 
@@ -403,7 +416,7 @@ export async function seedDemo(db: Db, now = new Date()) {
 }
 
 async function addCharge(
-  db: Db,
+  db: Queryable,
   c: {
     crewId: string;
     eventId?: string;
