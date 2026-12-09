@@ -150,7 +150,7 @@ describe("finalize_charge", () => {
     const { preview, result } = await confirm(t.ctx(), finalizeCharge, { chargeId: draft.id });
     expect(preview.summary).toMatch(/\$70 over 7 people, \$10 each/);
     const notes = (preview.changes as { shares: { name: string; note: string | null }[] }).shares;
-    expect(notes.find((x) => x.name === "Maya")?.note).toBe("collector, settles now");
+    expect(notes.find((x) => x.name === "Maya")?.note).toBe("collects, counts as paid now");
     expect(result).toMatchObject({ status: "final", shareCount: 7, paidCount: 1, outstanding: "$60" });
     expect(await t.activityRows()).toHaveLength(before + 1);
   });
@@ -222,7 +222,7 @@ describe("payments", () => {
     const rows = await t.db.select().from(s.chargeShares).where(eq(s.chargeShares.chargeId, entry));
     expect(rows.find((r) => r.personId === t.seeded.people.diego)?.markedBy).toBe("user-maya");
     const { items } = await t.ok(t.ctx(), getAttention, { horizonDays: 10 });
-    expect(items.find((i) => i.chargeId === entry)?.detail).toBe("Lena still owes.");
+    expect(items.find((i) => i.chargeId === entry)?.detail).toBe("Lena owes.");
 
     await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
     expect((await t.ok(t.ctx(), getCharge, { chargeId: entry })).outstanding).toBe("$64");
@@ -297,7 +297,7 @@ describe("season fees in get_attention", () => {
     const fee = items.find((i) => i.seriesId && i.kind === "unpaid");
     expect(fee).toMatchObject({
       eventId: null,
-      title: expect.stringMatching(/unpaid$/),
+      title: expect.stringMatching(/still to pay$/),
       detail: expect.stringContaining("Ben"),
     });
     expect(fee?.when).toMatch(/^Season fee/);

@@ -855,14 +855,14 @@ export async function updateCrewAction(_prev: FormState, fd: FormData): Promise<
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
-/** Settings → Notifications to players: which kinds the crew sends (update_crew pushKinds, ADR 0016). */
+/** Settings → Links and notifications: which kinds the crew sends (update_crew pushKinds, ADR 0016). */
 export async function updatePushKindsAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, updateCrew, { pushKinds: all(fd, "pushKinds") as PushKind[] });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
 }
 
 /**
- * Settings → Notifications to you: which captain notifications this account gets for the page's crew (ADR 0016
+ * Settings → Your account → Notifications to you: which captain notifications this account gets for the page's crew (ADR 0016
  * addendum 2026-12-08). The captain's own preference, like account push: not a command.
  */
 export async function updateCaptainPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -877,7 +877,7 @@ export async function updateCaptainPushAction(_prev: FormState, fd: FormData): P
     session.crew.crewId,
     CAPTAIN_PUSH_KINDS.filter((k) => chosen.includes(k)),
   );
-  revalidatePath("/settings");
+  revalidatePath("/settings/account");
   return { ok: "Saved." };
 }
 

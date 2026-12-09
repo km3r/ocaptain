@@ -30,7 +30,7 @@ describe("execute: validation, scope, crew", () => {
       rsvps: [{ person: "Diego", status: "out" }],
     });
     expect(e).toMatchObject({ code: "forbidden", details: { scope: "rsvp" } });
-    expect(e.message).toMatch(/Settings → Agents/);
+    expect(e.message).toMatch(/Settings → Advanced → Agents/);
   });
 
   it("scopes every lookup to the caller's crew", async () => {

@@ -207,6 +207,13 @@ export function ActionForm({
     };
   }, [draft, apply, persist]);
 
+  // A form folded away (an "Edit details" or "More options" fold) opens when it has edits back to show.
+  useEffect(() => {
+    if (!restored && !clashed) return;
+    for (let el = ref.current?.parentElement?.closest("details"); el; el = el.parentElement?.closest("details"))
+      el.setAttribute("open", "");
+  }, [restored, clashed]);
+
   useEffect(() => {
     if (resetOnOk && state?.ok) ref.current?.reset();
     if (!draft || !state) return;

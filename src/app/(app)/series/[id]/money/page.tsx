@@ -6,7 +6,7 @@ import { KindBadge, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { draftWhoOwes, getSeries, listCharges, listPeople } from "@/core/commands";
 import { formatCents } from "@/domain/money";
 import { read } from "@/lib/run";
-import { requireCrewAt } from "@/lib/session";
+import { myPlayers, requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Series money" };
 
@@ -23,11 +23,14 @@ async function Content({ params }: Pick<PageProps<"/series/[id]/money">, "params
   const { id } = await params;
   const session = await requireCrewAt({ series: id });
   const { ctx, crew } = session;
-  const [ser, charges, people] = await Promise.all([
+  const [ser, charges, people, mine] = await Promise.all([
     read(ctx, getSeries, { seriesId: id }),
     read(ctx, listCharges, { seriesId: id }),
     read(ctx, listPeople, {}),
+    myPlayers(session.user.id),
   ]);
+  // Who collects defaults to the captain when they're on the list (review 2.7).
+  const me = mine.find((p) => p.crewId === crew.crewId)?.personId;
   const owes = await Promise.all(
     charges.map((c) =>
       c.status === "final" && c.outstandingCents > 0 ? read(ctx, draftWhoOwes, { chargeId: c.id }) : null,
@@ -50,7 +53,11 @@ async function Content({ params }: Pick<PageProps<"/series/[id]/money">, "params
             No series charges yet. A season fee split over the roster goes here; per-night costs go on each event.
           </p>
         )}
-        <AddChargeForm owner={{ seriesId: ser.id }} people={people} canUseRoster />
+        <AddChargeForm
+          owner={{ seriesId: ser.id }}
+          people={people}
+          defaultCollector={people.some((p) => p.id === me) ? me : undefined}
+        />
       </div>
     </CrewScope>
   );

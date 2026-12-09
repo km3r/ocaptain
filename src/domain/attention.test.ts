@@ -40,8 +40,37 @@ describe("computeAttention", () => {
   it("flags a short middle tomorrow as high severity with a readable title", () => {
     const [item] = computeAttention(now, [base({})]);
     expect(item).toMatchObject({ kind: "short_positions", severity: "high", eventId: "ev" });
-    expect(item?.title).toBe("Thu vs Net Results is short: 1 MB");
+    expect(item?.title).toBe("Thu vs Net Results: short a middle");
+    // 7 in for 6 spots, and still short: the detail says why instead of a count that reads like a contradiction.
+    expect(item?.detail).toBe("7 are in, but only sam plays middle first (diego can cover).");
     expect(item?.suggestedTools).toContain("draft_chat_update");
+  });
+
+  it("says what's short in plain words, and why, for every shape of shortage", () => {
+    const words = (attendees: Attendee[], format = FORMATS["6s_5-1"]) => {
+      const [item] = computeAttention(now, [base({ attendees, format })]);
+      return [item?.title, item?.detail];
+    };
+    // Two positions short, and short-handed too (the libero is optional, so never short).
+    const noSetterNoLibero = thursdayRoster.filter((x) => x.id !== "maya" && x.id !== "tasha");
+    expect(words(noSetterNoLibero)).toEqual([
+      "Thu vs Net Results: short a setter and a middle",
+      "Only 5 are in, and it takes 6 on court. Nobody plays setter first; only sam plays middle first (diego can cover).",
+    ]);
+    // A format with no positions: a headcount.
+    expect(words([a("x", []), a("y", []), a("z", []), a("w", [])], FORMATS["6s_rec"])).toEqual([
+      "Thu vs Net Results: short 2 players",
+      "Only 4 are in, and it takes 6 on court.",
+    ]);
+    expect(words([a("x", [], "invited")], FORMATS["2s"])).toEqual([
+      "Thu vs Net Results: short 2 players",
+      "Nobody is in yet, and it takes 2 on court.",
+    ]);
+    // Two can cover, an outside short.
+    const twoOutsidesOut = thursdayRoster.filter((x) => x.id !== "jordan" && x.id !== "priya");
+    const flexers = [...twoOutsidesOut, a("mo", ["MB"]), a("kim", ["S", "OH"]), a("lee", ["L", "OH"])];
+    expect(words(flexers)[0]).toBe("Thu vs Net Results: short an outside");
+    expect(words(flexers)[1]).toBe("8 are in, but only diego plays outside first (kim or lee can cover).");
   });
 
   it("is system-aware: a single-middle primary lineup isn't short a middle", () => {
@@ -61,9 +90,11 @@ describe("computeAttention", () => {
     expect(item).toMatchObject({
       kind: "short_positions",
       severity: "medium",
-      title: "Thu vs Net Results is short: 2 MB",
+      title: "Thu vs Net Results: short 2 middles",
     });
-    expect(item?.detail).toMatch(/even if everyone who hasn't answered comes/);
+    expect(item?.detail).toBe(
+      "Nobody is in so far. Even if everyone who hasn't answered comes, nobody plays middle first (diego can cover).",
+    );
   });
 
   it("within 3 days, short is short (people need chasing)", () => {
@@ -107,7 +138,7 @@ describe("computeAttention", () => {
       }),
     ]);
     expect(items).toEqual([
-      expect.objectContaining({ kind: "rsvp_deadline", severity: "high", detail: "1 hasn't answered." }),
+      expect.objectContaining({ kind: "rsvp_deadline", severity: "high", detail: "1 person hasn't answered yet." }),
     ]);
   });
 
@@ -124,7 +155,7 @@ describe("computeAttention", () => {
     const names = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
     const upcoming = computeAttention(now, [base({ system: "typewriter", charges: [charge] })], { names });
     expect(upcoming).toEqual([
-      expect.objectContaining({ kind: "unpaid", severity: "medium", chargeId: "c1", detail: "Diego still owes." }),
+      expect.objectContaining({ kind: "unpaid", severity: "medium", chargeId: "c1", detail: "Diego owes." }),
     ]);
     const past = computeAttention(now, [base({ startsAt: h(-26), endsAt: h(-24), charges: [charge] })]);
     expect(past[0]).toMatchObject({ kind: "unpaid", severity: "high" });
@@ -168,8 +199,8 @@ describe("season fees", () => {
       eventId: null,
       seriesId: "league",
       chargeId: "fee",
-      title: "Coed 6s Winter season fee: 1 unpaid",
-      detail: "p1 still owes.",
+      title: "Coed 6s Winter season fee: 1 still to pay",
+      detail: "p1 owes.",
     });
     expect(computeAttention(now, [], { seriesCharges: [fee(20, [false])] })[0]?.severity).toBe("high");
     expect(computeAttention(now, [], { seriesCharges: [fee(20, [true, true])] })).toEqual([]);
@@ -192,7 +223,7 @@ describe("reminder drafts (M5)", () => {
     expect(item).toMatchObject({
       kind: "maybes_pending",
       severity: "high",
-      title: "Thu vs Net Results: 2 maybe or not answered",
+      title: "Thu vs Net Results: 2 haven't said yes or no",
     });
     expect(item?.detail).toBe("Maybe: chloe. No answer: lena.");
     // A closing deadline already has its own item.

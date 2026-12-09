@@ -3,8 +3,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { createCrewAction, signOutAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
+import { StartSample } from "@/app/_ui/SampleCrew";
 import { TimezoneField } from "@/app/_ui/TimezoneField";
 import { btn, Field, inputClass } from "@/app/_ui/ui";
+import { mySample } from "@/core/sample";
+import { db } from "@/db/client";
 import { myPlayers, requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Start a crew" };
@@ -43,6 +46,15 @@ export default function Welcome() {
         </label>
         <SubmitButton pendingLabel="Starting…">Start crew</SubmitButton>
       </ActionForm>
+      <section aria-label="Sample crew" className="flex flex-col gap-2">
+        <p className="text-sm text-ink-2">
+          Not sure yet? Look around a made-up crew with games, players and costs, and try anything. It deletes itself
+          after two weeks.
+        </p>
+        <Suspense fallback={<StartSample has={false} />}>
+          <SampleOffer />
+        </Suspense>
+      </section>
       <form action={signOutAction}>
         <button className={btn.quiet}>Sign out</button>
       </form>
@@ -66,4 +78,10 @@ async function Greeting() {
       )}
     </>
   );
+}
+
+/** The sample crew button (ADR 0019): opens the account's sample if it has one. */
+async function SampleOffer() {
+  const user = await requireUser();
+  return <StartSample has={(await mySample(db(), user.id)) !== null} />;
 }

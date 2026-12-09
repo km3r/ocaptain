@@ -50,6 +50,8 @@ export interface Membership {
   label: string;
   /** The crew's emoji and decorative colour, defaults filled in (ADR 0015). */
   look: CrewLook;
+  /** A sample crew to look around in (ADR 0019): made-up people, deleted after a while. */
+  sample: boolean;
 }
 
 export interface NamedCrew {
@@ -138,6 +140,7 @@ export async function createCrew(db: Db, userId: string, input: z.input<typeof n
       ownerName: u?.name ?? null,
       label: crew.name,
       look: crewLook(crew),
+      sample: false,
     };
   });
 }
@@ -156,6 +159,7 @@ export async function listMemberships(db: Queryable, userId: string): Promise<Me
       currency: s.crews.currency,
       emoji: s.crews.emoji,
       color: s.crews.color,
+      sampleUntil: s.crews.sampleUntil,
       role: s.crewMembers.role,
     })
     .from(s.crewMembers)
@@ -167,11 +171,15 @@ export async function listMemberships(db: Queryable, userId: string): Promise<Me
     rows.map((r) => r.crewId),
   );
   const named = rows.map((r) => ({ ...r, ownerName: owners.get(r.crewId) ?? null }));
-  const labels = crewLabels(named.map((r) => ({ ...r, mine: r.role === "owner" })));
-  return named.map(({ emoji, color, ...r }) => ({
+  // A sample says so in its label, so it never reads as a second crew of the same name (ADR 0019).
+  const labels = crewLabels(
+    named.map((r) => ({ ...r, name: r.sampleUntil ? `${r.name} (sample)` : r.name, mine: r.role === "owner" })),
+  );
+  return named.map(({ emoji, color, sampleUntil, ...r }) => ({
     ...r,
     label: labels.get(r.crewId) ?? r.name,
     look: crewLook({ emoji, color }),
+    sample: sampleUntil !== null,
   }));
 }
 

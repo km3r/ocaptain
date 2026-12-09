@@ -465,7 +465,7 @@ export const draftWhoOwes = defineRead({
     if (c.status !== "final")
       throw new CommandError(
         "rejected",
-        `“${c.label}” is still a draft, so nobody owes anything yet. Finalize it first.`,
+        `“${c.label}” is still an estimate, so nobody owes anything yet. Lock the amounts first.`,
         undefined,
         "Call finalize_charge (preview, then confirm).",
       );
@@ -851,13 +851,13 @@ export const finalizeCharge = defineConsequential({
       chargeId: c.id,
       title,
       total: formatCents(total, ctx.crew.currency),
-      shares: shares.map((sh) => previewLine(ctx, x, sh, sh.settled ? "collector, settles now" : null)),
+      shares: shares.map((sh) => previewLine(ctx, x, sh, sh.settled ? "collects, counts as paid now" : null)),
     };
     const each = new Set(shares.map((sh) => sh.amountCents)).size === 1 ? `, ${changes.shares[0]?.amount} each` : "";
     return {
       targetVersion: splitVersion(c, shares),
       changes,
-      summary: `Finalize ${title}: ${changes.total} over ${shares.length} ${shares.length === 1 ? "person" : "people"}${each}.`,
+      summary: `Lock amounts for ${title}: ${changes.total} over ${shares.length} ${shares.length === 1 ? "person" : "people"}${each}.`,
     };
   },
   async apply(ctx, input, plan) {
@@ -889,7 +889,7 @@ export const finalizeCharge = defineConsequential({
     );
     return {
       result: (await loadCharge(ctx, c.id)).view,
-      summary: `Finalized ${title}: ${plan.changes.total} over ${plan.changes.shares.length}`,
+      summary: `Locked amounts for ${title}: ${plan.changes.total} over ${plan.changes.shares.length}`,
       undo: { chargeId: c.id, version, totalCents: c.totalCents },
     };
   },
@@ -963,7 +963,12 @@ export const resplitCharge = defineConsequential({
       title,
       total: formatCents(total, ctx.crew.currency),
       shares: r.shares.map((sh) =>
-        previewLine(ctx, x, sh, sh.kept ? "already paid, unchanged" : sh.settled ? "collector, settles now" : null),
+        previewLine(
+          ctx,
+          x,
+          sh,
+          sh.kept ? "already paid, unchanged" : sh.settled ? "collects, counts as paid now" : null,
+        ),
       ),
       removed: r.removed.map(name),
       added: r.added.map(name),
@@ -975,7 +980,7 @@ export const resplitCharge = defineConsequential({
     return {
       targetVersion: splitVersion(c, r.shares),
       changes,
-      summary: `Re-split ${title}: ${changes.total}${parts.length ? `, ${parts.join(", ")}` : ""}. Paid shares stay as they are.`,
+      summary: `Change the split of ${title}: ${changes.total}${parts.length ? `, ${parts.join(", ")}` : ""}. Paid shares stay as they are.`,
     };
   },
   async apply(ctx, input, plan) {
@@ -1007,7 +1012,7 @@ export const resplitCharge = defineConsequential({
     const after = await ctx.db.select().from(s.chargeShares).where(eq(s.chargeShares.chargeId, c.id));
     return {
       result: (await loadCharge(ctx, c.id)).view,
-      summary: `Re-split ${title}: ${plan.changes.total}`,
+      summary: `Changed the split of ${title}: ${plan.changes.total}`,
       undo: {
         chargeId: c.id,
         version,
@@ -1031,7 +1036,7 @@ export const resplitCharge = defineConsequential({
     if (c.version !== u.version || paymentKey(x.shares.filter((sh) => sh.chargeId === c.id)) !== u.payments)
       throw new CommandError(
         "conflict",
-        `Payments on “${c.label}” changed since the re-split. Re-split again instead.`,
+        `Payments on “${c.label}” changed since the new split. Change the split again instead.`,
       );
     await bumpChargeVersion(ctx.db, c, { totalCents: u.totalCents });
     await replaceShares(
@@ -1059,7 +1064,7 @@ async function paymentPlan(
   paid: boolean,
 ) {
   const { c, x, title } = await loadCharge(ctx, input.chargeId);
-  requireStatus(c, "final", "Finalize it first: only finalised shares can be paid.");
+  requireStatus(c, "final", "Lock the amounts first: only locked shares can be paid.");
   const people = await resolvePeople(
     ctx.db,
     ctx.crewId,

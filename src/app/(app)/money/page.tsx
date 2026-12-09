@@ -34,7 +34,7 @@ function ChargeRow({ c, aside }: { c: ChargeView; aside: React.ReactNode }) {
             {c.owner.title} · {c.label}
           </span>
           <span className="truncate text-[13px] text-muted">
-            {[c.owner.when, c.collector ? `collector ${c.collector.name}` : null].filter(Boolean).join(" · ")}
+            {[c.owner.when, c.collector ? `${c.collector.name} collects` : null].filter(Boolean).join(" · ")}
           </span>
         </span>
         {aside}
@@ -62,12 +62,12 @@ async function Content() {
               {m.byPerson.length
                 ? `owed by ${m.byPerson.length} ${m.byPerson.length === 1 ? "person" : "people"}`
                 : m.drafts.length
-                  ? `${m.drafts.length} ${m.drafts.length === 1 ? "draft" : "drafts"} to finalize`
+                  ? `${m.drafts.length} ${m.drafts.length === 1 ? "estimate" : "estimates"} to lock`
                   : "all settled"}
             </span>
           </p>
           <p className="text-[13px] text-on-dark-muted">
-            Only finalized shares count. ocaptain records payments; it never moves money.
+            Only locked amounts count. ocaptain records payments; it never moves money.
           </p>
         </section>
 
@@ -108,8 +108,8 @@ async function Content() {
 
         {m.drafts.length > 0 && (
           <Card aria-labelledby="drafts" className="flex flex-col gap-1">
-            <SectionTitle id="drafts" aside="Finalize to lock what people owe">
-              Drafts
+            <SectionTitle id="drafts" aside="Lock the amounts so people know what they owe">
+              Estimates
             </SectionTitle>
             <ul>
               {m.drafts.map((c) => (
