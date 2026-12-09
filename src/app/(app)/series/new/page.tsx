@@ -1,8 +1,10 @@
-import { EmojiField } from "@/app/_ui/LookFields";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
+import { EmojiField } from "@/app/_ui/LookFields";
+import { MoreOptions } from "@/app/_ui/MoreOptions";
+import { OwnVenueField } from "@/app/_ui/VenueField";
 import { SkipDates } from "./SkipDates";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { Card, Field, inputClass, kindLabel, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
@@ -56,42 +58,32 @@ async function NewSeriesForm() {
               </select>
             </Field>
           </div>
-          <Field label="Default venue">
-            <select name="venue" defaultValue="" className={selectClass}>
-              <option value="">None</option>
-              {venues.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Chat link">
-              <input name="chatUrl" type="url" placeholder="https://" className={inputClass} />
-            </Field>
-            <Field label="Chat name">
-              <input name="chatLabel" placeholder="GroupMe" className={inputClass} />
-            </Field>
-          </div>
-          <EmojiField
-            name="coverEmoji"
-            label="Cover"
-            hint="Every event in the series shows it, unless one sets its own. Empty = the crew emoji."
-            defaultValue={null}
-            placeholder="🏐"
+          <OwnVenueField
+            label="Default venue"
+            venues={venues.map((v) => ({ id: v.id, name: v.name }))}
+            defaultValue=""
           />
-          <Field label="Who answers RSVPs" hint="Events can override this.">
-            <select name="rsvpMode" defaultValue="" className={selectClass}>
-              <option value="">Same as the crew</option>
-              <option value="organizer">Organizers record RSVPs</option>
-              <option value="players">Players answer (own link or shared link)</option>
-            </select>
-          </Field>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" name="allowTypewriter" className="h-5 w-5 accent-accent" />
             Allow single-middle (typewriter) lineups · 6s 5-1 / 6-2 only
           </label>
+          <MoreOptions>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Chat link">
+                <input name="chatUrl" type="url" placeholder="https://" className={inputClass} />
+              </Field>
+              <Field label="Chat name">
+                <input name="chatLabel" placeholder="GroupMe" className={inputClass} />
+              </Field>
+            </div>
+            <EmojiField
+              name="coverEmoji"
+              label="Cover"
+              hint="Its events show it, unless one sets its own. Empty = the crew emoji."
+              defaultValue={null}
+              placeholder="🏐"
+            />
+          </MoreOptions>
         </Card>
 
         <Card className="flex flex-col gap-3">
