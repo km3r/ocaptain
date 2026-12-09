@@ -92,7 +92,7 @@ const eventFields = {
     .nullable()
     .optional()
     .describe(
-      "One-off events only (series events follow the series' rule, see update_series): allow single-middle (typewriter) lineups. 6s 5-1 and 6-2 only. Null = off",
+      "Allow single-middle (typewriter) lineups for this event. 6s 5-1 and 6-2 only. A series event follows its series' rule (update_series) unless set; null = the series' rule, or off for a one-off",
     ),
   hideFromCrewLink: hideFromCrewLink.optional(),
   albumUrl: url.nullable().optional().describe("A shared photo album link for recaps; overrides the series'"),
@@ -100,22 +100,21 @@ const eventFields = {
 };
 
 /**
- * The single-middle house rule lives on the series; a one-off event carries
- * its own (DESIGN §5.1). Returns the value to store.
+ * The single-middle house rule (DESIGN §5.1): a one-off event carries its
+ * own; a series event follows its series unless it says otherwise. Returns
+ * the value to store: null means "off" for a one-off and "same as the
+ * series" for a series event, so a value equal to the series' rule stays
+ * null and keeps following it.
  */
 function checkTypewriterRule(
   allow: boolean | null | undefined,
-  inSeries: boolean,
+  /** The series' rule, or null for a one-off. */
+  seriesRule: boolean | null,
   format: FormatId,
 ): boolean | null | undefined {
-  if (!allow) return allow === undefined ? undefined : null;
-  if (inSeries)
-    throw new CommandError(
-      "invalid_input",
-      "This event is in a series, so it follows the series' single-middle house rule.",
-      undefined,
-      "Use update_series with allowTypewriter.",
-    );
+  if (allow === undefined) return undefined;
+  if (allow === null || allow === seriesRule) return null;
+  if (!allow) return seriesRule === null ? null : false;
   if (!supportsSystem(getFormat(format), "typewriter"))
     throw new CommandError("invalid_input", `${getFormat(format).label} doesn't support single-middle lineups.`);
   return true;
@@ -125,7 +124,7 @@ export const createEvent = defineWrite({
   name: "create_event",
   title: "Create an event",
   description:
-    "Create one event. With seriesId it inherits kind, format, venue, chat and house rules from the series (title defaults to the series name). One-off events need title, kind and format (e.g. 6s_5-1, 6s_6-2), and can allow single-middle lineups with allowTypewriter. Times are crew-local.",
+    "Create one event. With seriesId it inherits kind, format, venue, chat and house rules from the series (title defaults to the series name). One-off events need title, kind and format (e.g. 6s_5-1, 6s_6-2). allowTypewriter allows single-middle lineups (a series event can differ from its series). Times are crew-local.",
   scope: "schedule",
   idempotent: false,
   destructive: false,
@@ -158,7 +157,7 @@ export const createEvent = defineWrite({
         "Pass seriesId to use a series' title, kind and format, or pass title, kind and format.",
       );
     }
-    const allowTypewriter = checkTypewriterRule(input.allowTypewriter, !!series, format);
+    const allowTypewriter = checkTypewriterRule(input.allowTypewriter, series?.allowTypewriter ?? null, format);
     const venueId =
       input.venue === undefined
         ? (series?.defaultVenueId ?? null)
@@ -258,7 +257,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or, for a one-off event, the single-middle house rule. Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or its single-middle house rule (allowTypewriter; null = follow the series). Pass only what changes; null clears. Moving the date or time keeps the duration.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -324,7 +323,8 @@ export const updateEvent = defineWrite({
       patch.format = input.format;
     }
     const format = patch.format ?? ev.format;
-    const allow = checkTypewriterRule(input.allowTypewriter, ev.seriesId !== null, format);
+    const seriesRule = ev.seriesId ? (await loadSeries(ctx.db, ctx.crewId, ev.seriesId)).allowTypewriter : null;
+    const allow = checkTypewriterRule(input.allowTypewriter, seriesRule, format);
     if (allow !== undefined) patch.allowTypewriter = allow;
     // A format without single middle drops the event's own rule with it.
     else if (patch.format && ev.allowTypewriter && !supportsSystem(getFormat(format), "typewriter"))

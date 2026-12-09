@@ -1,4 +1,4 @@
-import { lineupSlots, type FormatDef, type LineupSystem, type Position } from "./formats";
+import { lineupSlots, supportsSystem, type FormatDef, type LineupSystem, type Position } from "./formats";
 import type { Attendee } from "./types";
 
 export interface PositionCoverage {
@@ -71,4 +71,33 @@ export function computeCoverage(
   const headShort = format.onCourt > 0 && ins.length < format.onCourt;
   const short = headShort || positions.some((p) => p.short) || !!anySlots?.short;
   return { inCount: ins.length, onCourt: format.onCourt, positions, anySlots, short };
+}
+
+/** Slots nobody is in for yet: required positions, slots anyone can fill, and bodies under the court size. */
+function missing(c: Coverage): number {
+  const positions = c.positions.reduce((n, p) => n + (p.optional ? 0 : Math.max(0, p.need - p.have)), 0);
+  const any = c.anySlots ? Math.max(0, c.anySlots.need - c.anySlots.have) : 0;
+  return Math.max(positions + any, c.onCourt - c.inCount);
+}
+
+/**
+ * Coverage under the single-middle house rule (DESIGN §5.1). A lineup's
+ * system, when there is one, is the captain's choice and wins. Otherwise,
+ * with the rule on, both systems are tried and the one leaving fewer slots
+ * open is used: one middle in is covered, not "short 1 MB". Ties keep the
+ * standard system.
+ */
+export function coverageFor(
+  format: FormatDef,
+  attendees: readonly Attendee[],
+  { system, allowTypewriter }: { system?: LineupSystem; allowTypewriter: boolean },
+): { coverage: Coverage; system: LineupSystem } {
+  if (system) return { coverage: computeCoverage(format, attendees, system), system };
+  const standard = computeCoverage(format, attendees, "standard");
+  if (!allowTypewriter || !supportsSystem(format, "typewriter") || !standard.short)
+    return { coverage: standard, system: "standard" };
+  const single = computeCoverage(format, attendees, "typewriter");
+  return missing(single) < missing(standard)
+    ? { coverage: single, system: "typewriter" }
+    : { coverage: standard, system: "standard" };
 }

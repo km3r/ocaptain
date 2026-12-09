@@ -579,6 +579,8 @@ test("a new event asks the essentials: a series fills them in, a venue is added 
   await expect(maya.getByLabel("Kind")).toHaveValue("league");
   await expect(maya.getByLabel("Format")).toHaveValue("6s_5-1");
   await expect(venue.locator("option:checked")).toHaveText("Rec Center");
+  // Its single-middle rule shows under Format, as the series has it.
+  await expect(maya.getByLabel(/Allow a single middle/)).toBeChecked();
   // A changed kind outlives leaving the form: the restored series doesn't overwrite it.
   await maya.getByLabel("Kind").selectOption({ label: "Tournament" });
   await maya.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Money", exact: true }).click();
@@ -595,7 +597,10 @@ test("a new event asks the essentials: a series fills them in, a venue is added 
   await expect(maya.getByLabel("Format")).toHaveValue("");
   const title = `Pier pickup ${run}`;
   await maya.getByLabel("Title", { exact: true }).fill(title);
+  await maya.getByLabel("Format").selectOption({ label: "6s · 6-2" });
+  await expect(maya.getByLabel(/Allow a single middle/)).not.toBeChecked();
   await maya.getByLabel("Format").selectOption({ label: "Beach 2s" });
+  await expect(maya.getByLabel(/Allow a single middle/)).toHaveCount(0);
   await maya.getByLabel("Date", { exact: true }).fill("2027-01-16");
 
   // "+ New venue…": add it without leaving, and it's picked.

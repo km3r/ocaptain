@@ -77,6 +77,11 @@ describe("computeAttention", () => {
     expect(kinds(computeAttention(now, [base({ system: "typewriter" })]))).toEqual([]);
   });
 
+  it("with the single-middle rule on and no lineup, one middle isn't short a middle either", () => {
+    expect(kinds(computeAttention(now, [base({ allowTypewriter: true })]))).toEqual([]);
+    expect(kinds(computeAttention(now, [base({ allowTypewriter: false })]))).toEqual(["short_positions"]);
+  });
+
   it("further out than 3 days, unanswered invites don't make an event short", () => {
     const pending = [...thursdayRoster, a("mb2", ["MB"])].map((x) =>
       x.id === "maya" ? x : { ...x, status: "invited" as const },

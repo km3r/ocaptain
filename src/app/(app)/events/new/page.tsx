@@ -41,6 +41,7 @@ async function NewEventForm({ searchParams }: Pick<PageProps<"/events/new">, "se
             kind: x.kind,
             format: x.format,
             venueId: x.venue?.id ?? null,
+            allowTypewriter: x.allowTypewriter,
           }))}
           kinds={SERIES_KINDS}
           venues={venues.map((v) => ({ id: v.id, name: v.name }))}
