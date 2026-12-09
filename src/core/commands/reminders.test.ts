@@ -16,7 +16,7 @@ describe("get_attention reminder kinds (M5) and claims (M7)", () => {
     const { items } = await t.ok(t.ctx({ now: fri }), getAttention, {});
     const item = items.find((i) => i.kind === "maybes_pending" && i.eventId === t.seeded.pickupId);
     expect(item).toMatchObject({
-      title: "Saturday 4s: 3 maybe or not answered",
+      title: "Saturday 4s: 3 haven't said yes or no",
       suggestedTools: ["draft_chat_update", "set_rsvps"],
     });
     expect(item?.detail).toBe("No answer: Alex, Lena, Sam.");

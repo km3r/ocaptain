@@ -6,7 +6,7 @@ import { KindBadge, PageHeader, Skeleton } from "@/app/_ui/ui";
 import { draftWhoOwes, getEvent, listCharges, listPeople } from "@/core/commands";
 import { formatCents } from "@/domain/money";
 import { read } from "@/lib/run";
-import { requireCrewAt } from "@/lib/session";
+import { myPlayers, requireCrewAt } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Money" };
 
@@ -22,10 +22,11 @@ async function Content({ params }: Pick<PageProps<"/events/[id]/money">, "params
   const { id } = await params;
   const session = await requireCrewAt({ event: id });
   const { ctx, crew } = session;
-  const [e, charges, people] = await Promise.all([
+  const [e, charges, people, mine] = await Promise.all([
     read(ctx, getEvent, { eventId: id }),
     read(ctx, listCharges, { eventId: id }),
     read(ctx, listPeople, {}),
+    myPlayers(session.user.id),
   ]);
   const owes = await Promise.all(
     charges.map((c) =>
@@ -33,7 +34,9 @@ async function Content({ params }: Pick<PageProps<"/events/[id]/money">, "params
     ),
   );
   const money = (n: number) => formatCents(n, crew.currency);
-  const lastCollector = charges.findLast((c) => c.collector)?.collector?.id;
+  // Who collects defaults to the captain when they're on the list (review 2.7), else whoever collected last here.
+  const me = mine.find((p) => p.crewId === crew.crewId)?.personId;
+  const defaultCollector = people.some((p) => p.id === me) ? me : charges.findLast((c) => c.collector)?.collector?.id;
 
   return (
     <CrewScope session={session}>
@@ -53,16 +56,10 @@ async function Content({ params }: Pick<PageProps<"/events/[id]/money">, "params
         ))}
         {!charges.length && (
           <p className="px-1 text-sm text-ink-2">
-            No charges yet. Add the court rental or entry fee, split it over who&apos;s in, then tick people off as they
-            pay.
+            No costs yet. Add the court rental or entry fee, then tick people off as they pay.
           </p>
         )}
-        <AddChargeForm
-          owner={{ eventId: e.id }}
-          people={people}
-          canUseRoster={e.series !== null}
-          defaultCollector={lastCollector}
-        />
+        <AddChargeForm owner={{ eventId: e.id }} people={people} defaultCollector={defaultCollector} />
       </div>
     </CrewScope>
   );
