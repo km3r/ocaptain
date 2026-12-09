@@ -516,7 +516,8 @@ describe("feed", () => {
       kind: "short_positions",
       severity: "high",
       eventId: thu(),
-      title: "Week 4 vs Net Results is short: 1 MB",
+      title: "Week 4 vs Net Results: short a middle",
+      detail: "7 are in, but only Sam plays middle first (Diego can cover).",
       when: "Thu 12/3 · 7:00 pm",
     });
   });
