@@ -156,10 +156,13 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /me                     My games: one timeline across the account's crews, invites from captains on top
 /me/profile             The account's profile: name, positions, payment handle, happy to sub, findable, hidden people
 /join/[token]           Co-captain invite: sign in or up, then join
+/welcome                Start a crew, or look around a sample crew first (ADR 0019)
 /cal/[token]/games.ics  Read-only calendar feed for one person (a player link) or an account (every crew, from /me)
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
+
+**Sample crew** ([ADR 0019](decisions/0019-sample-crew.md)): a new captain can make, from `/welcome`, a copy of the demo crew to try anything in: made-up people and games around now, in their time zone, owned by them, no notifications. Every page of it shows a banner ("This is a sample crew…") with Start your own crew and Delete sample, and it's labelled "(sample)" wherever crews are listed. One per account; it deletes itself after 14 days.
 
 ### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
 
