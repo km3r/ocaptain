@@ -61,7 +61,7 @@ async function ConsentForm({ searchParams }: Pick<PageProps<"/connect">, "search
       <h1 className="font-display text-[34px] leading-tight font-bold">Connect {name}?</h1>
       <p className="text-ink-2">
         {name} will act for you in <strong className="text-ink">{crew.label}</strong>. Everything it changes shows in
-        Activity with Undo, and you can disconnect it any time in Settings → Agents.
+        Activity with Undo, and you can disconnect it any time in Settings → Advanced → Agents.
         {returnsTo && <span className="mt-1 block text-[13px] text-muted">Returns to {returnsTo}</span>}
       </p>
       <ActionForm action={consentAction}>

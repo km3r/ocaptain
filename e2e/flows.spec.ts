@@ -139,9 +139,35 @@ test("account endpoints are closed to scripts (the sign-in form still works: eve
   }
 });
 
+test("Settings is a short list of rows: each opens its page, Settings stays the tab, and Back returns", async ({
+  browser,
+}) => {
+  const page = await captain(browser);
+  await page.goto("/settings");
+  const rows = page.getByRole("list", { name: "Crew settings" });
+  await expect(rows.getByRole("link", { name: /^Captains/ })).toContainText(/\d+ captains?/);
+  await expect(rows.getByRole("link", { name: /^Venues/ })).toContainText(/venue/);
+  await rows.getByRole("link", { name: /^Venues/ }).click();
+  await expect(page).toHaveURL(/\/settings\/venues$/);
+  await expect(page.getByRole("heading", { name: "Venues", exact: true })).toBeVisible();
+  const tab = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" });
+  await expect(tab).toHaveAttribute("aria-current", "page");
+
+  // Back to the list, then Your account: short notification labels, each with its detail underneath.
+  await page.getByRole("main").getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page
+    .getByRole("list", { name: "More settings" })
+    .getByRole("link", { name: /^Your account/ })
+    .click();
+  const toYou = page.getByRole("region", { name: "Notifications to you" });
+  await expect(toYou.getByLabel(/^Urgent things/)).toBeVisible();
+  await expect(toYou).toContainText("A game soon that’s short a position");
+});
+
 test("a co-captain joins with an invite link, signing up on the way", async ({ browser }) => {
   const maya = await captain(browser);
-  await maya.goto("/settings");
+  await maya.goto("/settings/captains");
   await maya.getByRole("button", { name: "Invite a co-captain…" }).click();
   await maya.getByRole("button", { name: "Make invite link" }).click();
   const link = await maya.getByLabel("Co-captain invite link").inputValue();
@@ -156,7 +182,7 @@ test("a co-captain joins with an invite link, signing up on the way", async ({ b
   await signUp(page, casey);
   await page.getByRole("button", { name: `Join as ${casey.name}` }).click();
   await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
-  await page.goto("/settings");
+  await page.goto("/settings/captains");
   await expect(page.getByRole("region", { name: "Captains" })).toContainText("you're a co-captain");
 
   // The link is spent.
@@ -315,7 +341,7 @@ test("a captain of two crews with one name: labelled, records open in their crew
   await alex.getByLabel("Crew name").fill("Thursday Crew");
   await alex.getByRole("button", { name: "Start crew" }).click();
   await expect(alex.getByRole("heading", { name: "This week" })).toBeVisible();
-  await alex.goto("/settings");
+  await alex.goto("/settings/captains");
   await alex.getByRole("button", { name: "Invite a co-captain…" }).click();
   await alex.getByRole("button", { name: "Make invite link" }).click();
   const invite = await alex.getByLabel("Co-captain invite link").inputValue();
@@ -441,7 +467,7 @@ test("the crew link: pick a name once for every link of the crew, answer, add to
   browser,
 }) => {
   const maya = await captain(browser);
-  await maya.goto("/settings");
+  await maya.goto("/settings/links");
   const card = maya.getByRole("region", { name: "Crew RSVP link: “our games”" });
   await card.getByRole("button", { name: "Make the crew link" }).click();
   const crewLink = await maya.getByLabel("RSVP link for Thursday Crew").inputValue();

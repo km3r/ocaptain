@@ -12,7 +12,7 @@ const TABS = [
   },
   { href: "/people", label: "People", match: (p: string) => p.startsWith("/people") },
   { href: "/money", label: "Money", match: (p: string) => p.startsWith("/money") || p.endsWith("/money") },
-  { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") },
+  { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") || p === "/activity" },
 ];
 
 /**

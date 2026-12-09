@@ -239,7 +239,7 @@ function SetUp({ people, organizers }: { people: number; organizers: number }) {
     },
     { href: "/events/new", label: "Or add a one-off event", hint: "Tournament, pickup, open gym.", done: false },
     {
-      href: "/settings#captains",
+      href: "/settings/captains",
       label: "Invite a co-captain",
       hint: "Optional: someone to share the work.",
       done: organizers > 1,

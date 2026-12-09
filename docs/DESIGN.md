@@ -140,12 +140,19 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
 /series/[id]            Series: schedule, roster, settings, season charges
 /people                 Roster pool: positions, balance (attendance % later)
-/people/[id]            Person detail, history, owed
+/people/[id]            Person: positions, games and money; "Edit details" folded; one "Private link" card (link and account)
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
 /events/[id]/money      Event money: collected, charges with shares, mark paid, re-split, who-owes text
 /series/[id]/money      Series charges (season fee over the roster)
-/settings               Crew, captains and invites, player links, defaults
-/settings/agents        Connected agents and tokens, with scopes and Disconnect
+/settings               A short list of rows, each with a one-line summary, opening:
+/settings/crew          Name, emoji, colour, time zone
+/settings/captains      Captains, co-captain invites, handing over, leaving
+/settings/venues        Add and edit venues
+/settings/links         The crew RSVP link, notifications to players
+/settings/account       Notifications to you, this device's push switch, password, sign out
+/settings/advanced      Agents, people you've played with, invites waiting
+/settings/agents        Connected agents and tokens, with scopes and Disconnect (from Advanced)
+/activity               Every change with Undo (a Settings row, and Home's "new changes" banner)
 /connect[/crew]         Agent OAuth: pick a crew, approve scopes
 /mcp                    MCP endpoint for agents (not a page)
 /p/[token]              Player view (mobile): my events, RSVP, what I owe
@@ -160,6 +167,8 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 ```
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money), and a left rail on desktop. **Design for phone first.** Organizers use it courtside.
+
+Settings works like a phone's: rows that open sub-pages, each sub-page with a back link to Settings, and the Settings tab stays active on them. A card explains itself in one line; anything longer goes in a "How this works" fold (complexity review 2026-12-09 §5.4).
 
 ### 6.1 Look and voice ([ADR 0015](decisions/0015-crew-look.md))
 
@@ -239,7 +248,7 @@ Goal: an agent can do **everything an organizer can**, safely, without a human d
   - `money`: charges, finalise, mark paid (consequential)
   - `admin`: player links, people contact details, crew settings
 - Default grant for a new agent: `read rsvp lineup schedule`. Money and admin are opt-in (unticked on the consent screen). `read` is always included.
-- **Settings → Agents** (`/settings/agents`) lists connected agents for the current crew, with Disconnect, and **personal access tokens** (`ocp_…`, same scopes, shown once) for clients set up with a header, like Claude Code (`claude mcp add --transport http ocaptain <url> --header "Authorization: Bearer <token>"`).
+- **Settings → Advanced → Agents** (`/settings/agents`) lists connected agents for the current crew, with Disconnect, and **personal access tokens** (`ocp_…`, same scopes, shown once) for clients set up with a header, like Claude Code (`claude mcp add --transport http ocaptain <url> --header "Authorization: Bearer <token>"`).
 - **Revoking takes effect on the agent's next call.** `/mcp` re-checks the grant (consent or token, plus crew membership) on every request instead of waiting for the token to expire. Activity reads "Maya via <agent name>".
 - **Browser fallback**: Duet can also drive the web UI in its own browser. We keep that viable: semantic HTML (real buttons and labels), stable URLs per object, no drag-only interactions (tap-to-place lineups), no CAPTCHA on organizer flows.
 
@@ -272,7 +281,7 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 - `issue_player_link` and `revoke_player_link` take `unlinkAccount`. Replacing or turning off a link also stops the calendar feed made from it. Player and RSVP link changes can't be undone: making a link again is one tap. The UI makes a first link in one tap; replacing and turning off keep the preview.
 - `update_crew` takes `timezone`. Events keep their moment in time, so local times shift.
 - `get_person` adds `recentGames` (the last 60 days and the next 14, with the answer) and `owes`. Coverage positions list `flex` names. Charge shares are ordered by name, so a row doesn't move when it's marked paid, and carry `markedBy`.
-- Activity has its own page, `/activity`; Settings shows the last five and links to it. Home shows "N new changes since you last looked" only when others (co-captains, agents, player and RSVP links, or your other devices) changed something since this device last opened Home or Activity. A cookie per device keeps the newest entry seen and this device's own writes (`src/lib/seen-cookie.ts`); it's UI state, not crew data, so it has no command. On desktop the tab bar becomes a left rail.
+- Activity has its own page, `/activity`; Settings has an Activity row (when the last change was) that opens it. Home shows "N new changes since you last looked" only when others (co-captains, agents, player and RSVP links, or your other devices) changed something since this device last opened Home or Activity. A cookie per device keeps the newest entry seen and this device's own writes (`src/lib/seen-cookie.ts`); it's UI state, not crew data, so it has no command. On desktop the tab bar becomes a left rail.
 
 **Crew look** ([ADR 0015](decisions/0015-crew-look.md)): `update_crew` takes `emoji` and `color` (sand, sky, clay, chalk); `create_series`, `update_series`, `create_event` and `update_event` take `coverEmoji` (one emoji; null or "" inherits). Events carry a resolved `cover`, and player and RSVP link views a `look`.
 
