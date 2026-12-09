@@ -6,12 +6,14 @@
  *   ADR 0007) but were never approved by anyone, after 7 days.
  * - Expired organizer sessions and verification rows (reset links).
  * - Push notifications sent or dropped more than a week ago (ADR 0016).
+ * - Sample crews past their time (ADR 0019), with everything in them.
  * Rate-limit rows prune themselves.
  */
 import { and, inArray, lt, notInArray } from "drizzle-orm";
 import * as s from "@/db/schema";
 import type { Queryable } from "./commands/core";
 import { prunePushDeliveries } from "./push";
+import { pruneSamples } from "./sample";
 
 export const STALE_CLIENT_MS = 7 * 24 * 3600_000;
 
@@ -21,6 +23,8 @@ export interface PruneReport {
   verifications: number;
   /** Push notifications older than a week (ADR 0016). */
   pushDeliveries: number;
+  /** Sample crews whose 14 days are up (ADR 0019). */
+  sampleCrews: number;
 }
 
 export async function pruneStale(db: Queryable, now = new Date()): Promise<PruneReport> {
@@ -44,5 +48,12 @@ export async function pruneStale(db: Queryable, now = new Date()): Promise<Prune
     .where(lt(s.verification.expiresAt, now))
     .returning({ id: s.verification.id });
   const pushDeliveries = await prunePushDeliveries(db, now);
-  return { oauthClients: ids.length, sessions: sessions.length, verifications: verifications.length, pushDeliveries };
+  const sampleCrews = await pruneSamples(db, now);
+  return {
+    oauthClients: ids.length,
+    sessions: sessions.length,
+    verifications: verifications.length,
+    pushDeliveries,
+    sampleCrews,
+  };
 }
