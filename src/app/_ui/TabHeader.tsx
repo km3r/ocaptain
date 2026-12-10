@@ -24,7 +24,12 @@ export function TabHeader({
   band?: boolean;
 }) {
   return (
-    <header className={cx("flex flex-col gap-3 px-5 pt-5 pb-3", band && "mb-3 bg-crew-band pb-5")}>
+    <header
+      className={cx(
+        "flex flex-col gap-3 px-5 pt-5 pb-3",
+        band && "full-bleed mb-3 bg-crew-band pb-5 [--full-bleed-color:var(--crew-band)]",
+      )}
+    >
       <div className="flex min-h-11 items-center justify-between gap-2">
         {crew ?? (
           <Suspense fallback={<span />}>
