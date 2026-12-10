@@ -38,6 +38,7 @@ import {
   transferOwnership,
   unlinkAccount,
   markPaid,
+  mergePeople,
   revokePlayerLink,
   updateCrew,
   updateSeries,
@@ -56,6 +57,7 @@ import {
   undo,
   updateEvent,
   updatePerson,
+  type MergePreview,
 } from "@/core/commands";
 import {
   answerPlayerInvite,
@@ -455,6 +457,21 @@ export async function archivePersonAction(fd: FormData): Promise<void> {
   const r = await write(fd, archivePerson, { person: str(fd, "personId") ?? "", archived });
   if (!r.ok) throw new Error(failMessage(r));
   if (archived) redirect("/people");
+}
+
+/**
+ * Person page → More options: merge another person into this one (merge_people, ADR 0023). Preview, then
+ * confirm, like an agent; the preview lists every change and says it can't be undone.
+ */
+export async function mergePeopleAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const input = { keep: str(fd, "keep") ?? "", duplicate: str(fd, "duplicate") ?? "" };
+  const r = await write(fd, mergePeople, input, { confirmToken: str(fd, "confirmToken") });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status === "preview") {
+    const { lines } = r.changes as MergePreview;
+    return { preview: { summary: r.summary, token: r.confirmToken, lines, echo: { duplicate: input.duplicate } } };
+  }
+  return { ok: r.summary };
 }
 
 // ── Series & venues ──────────────────────────────────────────────────────
