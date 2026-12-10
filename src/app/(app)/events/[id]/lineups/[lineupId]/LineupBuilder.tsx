@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { saveLineupAction, undoLineupSaveAction } from "@/app/actions";
+import { BACK_ZONES, CourtFrame, CourtMidline, FRONT_ZONES } from "@/app/_ui/CourtView";
 import { btn, cx } from "@/app/_ui/ui";
 import type { LineupView } from "@/core/commands";
 import {
@@ -60,8 +61,6 @@ interface Props {
 }
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
-const FRONT = [4, 3, 2];
-const BACK = [5, 6, 1];
 
 function slotFlag(w: LineupWarning): [string, string] | null {
   switch (w.kind) {
@@ -409,20 +408,15 @@ export function LineupBuilder(props: Props) {
           </span>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-2xl bg-court px-2.5 pb-3">
-          <div
-            aria-hidden="true"
-            className="-mx-2.5 h-2.5 rounded-t-2xl border-b-[3px] border-ink bg-[repeating-linear-gradient(90deg,var(--color-ink)_0_2px,transparent_2px_8px)]"
-          />
-          <span className="text-center text-[11px] font-bold tracking-wider text-[#5b3a0e]">NET · FRONT ROW</span>
+        <CourtFrame>
           {format.onCourt === 6 ? (
             <>
-              <div className="grid grid-cols-3 gap-2">{FRONT.map(zoneTile)}</div>
-              <div aria-hidden="true" className="my-0.5 border-t-2 border-dashed border-[#5b3a0e]/50" />
-              <div className="grid grid-cols-3 gap-2">{BACK.map(zoneTile)}</div>
+              <div className="grid grid-cols-3 gap-2">{FRONT_ZONES.map(zoneTile)}</div>
+              <CourtMidline />
+              <div className="grid grid-cols-3 gap-2">{BACK_ZONES.map(zoneTile)}</div>
             </>
           ) : (
-            <div className={cx("grid gap-2", format.onCourt === 2 ? "grid-cols-2" : "grid-cols-2")}>
+            <div className="grid grid-cols-2 gap-2">
               {Array.from({ length: format.onCourt }, (_, i) => format.onCourt - i).map(zoneTile)}
             </div>
           )}
@@ -437,7 +431,7 @@ export function LineupBuilder(props: Props) {
               </span>
             </div>
           )}
-        </div>
+        </CourtFrame>
       </section>
 
       {/* Bench */}
