@@ -54,6 +54,7 @@ const samples = (): Record<string, unknown> => ({
   create_person: { name: "Kim" },
   update_person: { person: "Diego", nickname: "D" },
   archive_person: { person: "Jess" },
+  merge_people: { keep: "Sam", duplicate: "Ren" },
   create_venue: { name: "Bayside" },
   update_venue: { venue: "Rec Center", notes: "Bring a ball pump." },
   get_crew: {},
