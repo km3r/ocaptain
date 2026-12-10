@@ -596,6 +596,11 @@ export const rsvps = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
+    /**
+     * When they joined the waitlist (ADR 0022): the line's order, so a new note doesn't move anyone back.
+     * Null when not waitlisted, and on rows code from before ADR 0022 wrote (they fall back to updatedAt).
+     */
+    waitlistedAt: integer("waitlisted_at", { mode: "timestamp_ms" }),
   },
   (t) => [primaryKey({ columns: [t.eventId, t.personId] }), index("rsvps_person_idx").on(t.personId)],
 );

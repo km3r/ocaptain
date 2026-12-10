@@ -107,7 +107,8 @@ export function PlayerRsvp({
         <p className="text-sm font-semibold text-warn-ink">
           {status === "waitlist" && waitlistPlace
             ? `You’re #${waitlistPlace} on the waitlist.`
-            : "You’re on the waitlist."}
+            : "You’re on the waitlist."}{" "}
+          <span className="font-normal text-ink-2">You’ll move up by yourself if a spot opens.</span>
         </p>
       )}
       <details className="text-sm" open={!!note}>
