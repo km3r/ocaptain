@@ -110,7 +110,8 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
         </p>
         <p>
           <b>Coverage chips</b> show whether the court is covered: each “in” player counts toward their first-choice
-          position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short.
+          position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short. With single middle
+          allowed, one middle in counts as covered.
         </p>
         <p>
           Home’s <b>Needs attention</b> lists what to do next, most urgent first: a game soon that’s short, maybes to
@@ -147,16 +148,18 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
       <>
         <p>
           An event can have several <b>plans</b> (“Plan A 5-1”, “No Sam”); mark the one you’re using with ★.{" "}
-          <b>Suggest a lineup</b> fills spots with the best fit from who’s in. Tap a player, then a spot; Save when it
-          looks right.
+          <b>Suggest a lineup</b> fills spots with the best fit from who’s in. Pick the <b>starting rotation</b> (1–6),
+          then place players in <b>order</b> from right back going counter-clockwise: setter, outside, middle, opposite,
+          outside, middle. Tap a player, then a spot; Save when it looks right.
         </p>
         <p>
-          The court shows each rotation; use ← and → to step through them. Warnings flag players who aren’t confirmed,
-          are off-position, or break a coed rule.
+          Everyone moves one spot clockwise each rotation; use ← and → to step through them. The libero comes in for
+          whichever middle is in the back row. Warnings flag players who aren’t confirmed, are off-position, or break a
+          coed rule.
         </p>
         <p>
-          <b>Single middle</b> is an optional house rule for 6s: one middle stays at the net all match and never serves,
-          and a FLEX spot takes anyone. Turn it on under Format. Save a lineup as a{" "}
+          <b>Single middle</b> is an optional house rule for 6s: the second middle’s spot becomes the libero, and the
+          one middle trades places with the libero so they stay at the net. Turn it on under Format. Save a lineup as a{" "}
           <b>starting lineup for the season</b> to reuse it on any game in the series.
         </p>
       </>

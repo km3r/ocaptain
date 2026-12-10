@@ -1,8 +1,9 @@
 "use client";
 /**
- * The lineup builder (DESIGN §4 flow 4, mockups "Lineup builder"): tap a
- * player, then a spot. No drag-only interactions, so it works one-handed and
- * for agents driving a browser. Rotations, checks and the typewriter path are
+ * The lineup builder (DESIGN §4 flow 4, mockups "Lineup builder"): pick the
+ * starting rotation, then tap a player and a spot, in serve order from right
+ * back going counter-clockwise. No drag-only interactions, so it works
+ * one-handed and for agents driving a browser. Rotations and checks are
  * computed here with the same pure domain functions the server uses; the coed
  * rule needs lineup categories, which never reach the browser, so it's checked
  * on save.
@@ -13,11 +14,14 @@ import { saveLineupAction, undoLineupSaveAction } from "@/app/actions";
 import { btn, cx } from "@/app/_ui/ui";
 import type { LineupView } from "@/core/commands";
 import {
+  firstSlotZone,
   getFormat,
   liberoReplacesSlot,
   lineupSlots,
-  rotationCycle,
-  TYPEWRITER_PATH,
+  POSITION_LABELS,
+  rotationCount,
+  rotationSlots,
+  ZONE_NAMES,
   zonesForRotation,
   type FormatId,
   type LineupSystem,
@@ -90,9 +94,11 @@ export function LineupBuilder(props: Props) {
   );
   const [name, setName] = useState(lineup.name);
   const [system, setSystem] = useState<LineupSystem>(lineup.system);
+  const [start, setStart] = useState(lineup.startRotation);
   const [slots, setSlots] = useState<Record<string, string>>(initial);
   const [selected, setSelected] = useState<string | null>(null);
-  const [rotation, setRotation] = useState(0);
+  /** The rotation on the court (0-based); starts at the starting rotation. */
+  const [rotation, setRotation] = useState(lineup.startRotation - 1);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   /** Right after a save: "Saved · Undo" for a few seconds (the earlier review's toast pattern). */
@@ -112,6 +118,7 @@ export function LineupBuilder(props: Props) {
   const dirty =
     name.trim() !== lineup.name ||
     system !== lineup.system ||
+    start !== lineup.startRotation ||
     JSON.stringify(Object.entries(slots).sort()) !== JSON.stringify(Object.entries(initial).sort());
 
   const attendees = people.flatMap((p) => (p.status ? [{ ...p, status: p.status }] : []));
@@ -131,14 +138,26 @@ export function LineupBuilder(props: Props) {
       : []),
   ];
 
-  const cycle = Math.max(1, rotationCycle(format, system));
+  const cycle = Math.max(1, rotationCount(format, system));
   const r = mod(rotation, cycle);
   const zones = zonesForRotation(format, r, system);
   const server = zones.get(1);
   const liberoFor = liberoReplacesSlot(format, r, system);
   const libero = defs.find((d) => d.offRotation);
-  const lockedMiddle = defs.find((d) => d.frontRowLock);
-  const middleZone = system === "typewriter" ? TYPEWRITER_PATH[r % TYPEWRITER_PATH.length] : undefined;
+  const order = rotationSlots(format, system);
+  /** Single middle: the one middle, who stays at the net. */
+  const netMiddle = system === "typewriter" ? format.typewriter?.middle : undefined;
+  const first = order[0];
+  const startsAt = (rot: number) => {
+    const z = firstSlotZone(format, rot - 1, system);
+    if (!first || !z) return null;
+    const who = first.position ? POSITION_LABELS[first.position] : first.label;
+    return `${who} ${format.onCourt === 6 ? ZONE_NAMES[z] : `in zone ${z}`}`;
+  };
+  const pickStart = (n: number) => {
+    setStart(n);
+    setRotation(n - 1);
+  };
 
   const tapSlot = (key: string) => {
     setError(null);
@@ -153,12 +172,14 @@ export function LineupBuilder(props: Props) {
     if (to === system) return;
     setSlots(switchLineupSystem(format, slots, to));
     setSystem(to);
-    setRotation(0);
+    setRotation(start - 1);
     setSelected(null);
   };
   const discard = () => {
     setName(lineup.name);
     setSystem(lineup.system);
+    setStart(lineup.startRotation);
+    setRotation(lineup.startRotation - 1);
     setSlots(initial);
     setSelected(null);
     setError(null);
@@ -171,6 +192,7 @@ export function LineupBuilder(props: Props) {
         version: lineup.version,
         name: name.trim() || lineup.name,
         system,
+        startRotation: start,
         slots,
       });
       if (res.error) setError(res.error);
@@ -187,16 +209,18 @@ export function LineupBuilder(props: Props) {
   const bench = people.filter((p) => !onCourt.has(p.id) && p.status !== null && p.status !== "out");
   const selectedOnCourt = selected ? slotOf(selected) : undefined;
 
-  const tile = (def: SlotDef, zone?: number, compact = false) => {
+  const tile = (def: SlotDef, zone?: number, compact = false, order?: number) => {
     const pid = slots[def.key];
     const person = pid ? (nameOf(pid) ?? "Someone") : null;
     const flag = flags.get(def.key);
     const isSel = !!pid && pid === selected;
+    const atNet = def.key === netMiddle;
     const aria = [
+      order ? `Spot ${order}` : null,
       zone ? `Zone ${zone}` : null,
       def.label,
       person ?? "empty",
-      def.frontRowLock ? "stays in front row" : null,
+      atNet && zone ? "stays at the net" : null,
       flag ? `(${flag})` : null,
       zone === 1 ? "serving" : null,
     ]
@@ -211,28 +235,28 @@ export function LineupBuilder(props: Props) {
         aria-pressed={isSel}
         className={cx(
           "flex flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 text-ink transition-colors",
-          compact ? "min-h-13 min-w-28 px-3" : "min-h-24",
+          compact ? cx("min-h-13 px-3", !order && "min-w-28") : "min-h-24",
           !person
             ? "border-dashed border-[#a07a3a] bg-white/35"
             : flag
               ? "border-warn bg-warn-tint"
-              : def.frontRowLock
+              : atNet && zone
                 ? "border-accent bg-surface"
                 : "border-surface bg-surface",
           isSel && "ring-4 ring-accent/60",
           selected && !isSel && "outline-2 -outline-offset-4 outline-accent/50 outline-dashed",
         )}
       >
-        {!compact && (
+        {(!compact || order) && (
           <span className="text-[11px] font-bold text-[#5b3a0e]">
-            {zone ? `Z${zone} · ` : ""}
+            {zone ? `Z${zone} · ` : order ? `${order} · ` : ""}
             {def.label}
           </span>
         )}
         <span className="font-display text-[17px] leading-tight font-bold">{person ?? "+ add"}</span>
-        {def.frontRowLock && (
+        {atNet && zone && (
           <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
-            Stays front
+            Stays at net
           </span>
         )}
         {flag && <span className="text-[11px] font-semibold text-warn-ink">{flag}</span>}
@@ -303,45 +327,69 @@ export function LineupBuilder(props: Props) {
         )}
 
         {system === "typewriter" && (
-          <div className="flex flex-col gap-2 rounded-xl bg-accent-tint px-3 py-2.5 text-[13px] leading-snug text-accent-ink">
-            <span>
-              <strong>
-                {(lockedMiddle && slots[lockedMiddle.key] && nameOf(slots[lockedMiddle.key] ?? "")) || "Your middle"}
-              </strong>{" "}
-              stays in the front row and slides one zone per rotation. Everyone else rotates through the other five
-              spots.{" "}
-              {lineup.allowTypewriter
-                ? "Allowed for this event."
-                : "This event doesn't allow it yet: turn on single middle in Edit event, under Format."}
+          <p className="rounded-xl bg-accent-tint px-3 py-2.5 text-[13px] leading-snug text-accent-ink">
+            <strong>{(netMiddle && slots[netMiddle] && nameOf(slots[netMiddle] ?? "")) || "Your middle"}</strong> stays
+            at the net: when the rotation takes them to the back row, they trade places with the libero.{" "}
+            {lineup.allowTypewriter
+              ? "Allowed for this event."
+              : "This event doesn't allow it yet: turn on single middle in Edit event, under Format."}
+          </p>
+        )}
+
+        {cycle > 1 && (
+          <div className="flex flex-col gap-1.5">
+            <span id="start-rotation" className="text-sm font-semibold text-ink-2">
+              Starting rotation
             </span>
-            <span
-              className="flex items-center gap-1.5"
-              aria-label={`Middle path 4, 3, 2, then back to 4. Now in zone ${middleZone}.`}
+            <div
+              role="group"
+              aria-labelledby="start-rotation"
+              className={cx("grid gap-1 rounded-xl bg-[#ebebe6] p-1", cycle === 6 ? "grid-cols-6" : "grid-cols-4")}
             >
-              <span className="font-bold">Middle path</span>
-              {TYPEWRITER_PATH.map((z, i) => (
-                <span key={z} className="flex items-center gap-1.5" aria-hidden="true">
-                  <span
-                    className={cx(
-                      "inline-flex h-6.5 min-w-7.5 items-center justify-center rounded-full border border-accent font-bold",
-                      z === middleZone && "bg-accent text-white",
-                    )}
-                  >
-                    {z}
-                  </span>
-                  {i < TYPEWRITER_PATH.length - 1 ? "→" : "↩"}
-                </span>
+              {Array.from({ length: cycle }, (_, i) => i + 1).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={start === n}
+                  aria-label={`Rotation ${n}${startsAt(n) ? `: ${startsAt(n)}` : ""}`}
+                  onClick={() => pickStart(n)}
+                  className={cx(
+                    "min-h-11 rounded-lg text-sm",
+                    start === n ? "bg-surface font-bold text-ink" : "font-semibold text-ink-2",
+                  )}
+                >
+                  {n}
+                </button>
               ))}
-            </span>
+            </div>
+            {startsAt(start) && (
+              <span className="text-xs text-muted">Starts with the {startsAt(start)?.toLowerCase()}.</span>
+            )}
           </div>
         )}
       </div>
+
+      {/* Serve order: where everyone stands in rotation 1, from right back going counter-clockwise. */}
+      {order.length > 0 && (
+        <section aria-labelledby="order" className="flex flex-col gap-2">
+          <div className="flex flex-col">
+            <h2 id="order" className="font-display text-lg font-semibold">
+              Order
+            </h2>
+            <span className="text-xs text-muted">
+              From right back, going counter-clockwise. Everyone moves one spot clockwise each rotation.
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">{order.map((d, i) => tile(d, undefined, true, i + 1))}</div>
+        </section>
+      )}
 
       {/* Court */}
       <section aria-label="Court" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[13px] font-semibold text-ink-2" aria-live="polite">
-            Rotation {r + 1} of {cycle}
+            Rotation {r + 1}
+            {r + 1 === start ? " (start)" : ""}
             {server ? ` · ${(slots[server] && nameOf(slots[server] ?? "")) || byKey.get(server)?.label} serves` : ""}
           </span>
           <span className="flex gap-1.5">
@@ -406,11 +454,9 @@ export function LineupBuilder(props: Props) {
               <span className="text-[11px] font-bold tracking-wider text-[#5b3a0e]">LIBERO</span>
               {tile(libero, undefined, true)}
               <span className="text-[11px] text-[#5b3a0e]">
-                {system === "typewriter"
-                  ? "subs for a back-row player you choose"
-                  : liberoFor
-                    ? `in for ${(slots[liberoFor] && nameOf(slots[liberoFor] ?? "")) || byKey.get(liberoFor)?.label} this rotation`
-                    : "swaps for the back-row middle"}
+                {liberoFor
+                  ? `in for ${(slots[liberoFor] && nameOf(slots[liberoFor] ?? "")) || byKey.get(liberoFor)?.label} this rotation`
+                  : "swaps for the back-row middle"}
               </span>
             </div>
           )}

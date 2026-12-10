@@ -52,8 +52,10 @@ describe("reading lineups", () => {
   it("get_lineup gives spots in serve order, labels for the system, and no categories", async () => {
     const c = await t.ok(t.ctx(), getLineup, { lineupId: plans.c });
     expect(c.system).toBe("typewriter");
-    expect(c.slots.map((x) => x.label)).toEqual(["S", "OH1", "FLEX", "OPP", "OH2", "MB", "L"]);
-    expect(c.slots.find((x) => x.key === "MB1")?.frontRowLock).toBe(true);
+    expect(c.slots.map((x) => x.label)).toEqual(["S", "OH1", "MB", "OPP", "OH2", "L"]);
+    expect(c.slots.find((x) => x.key === "L")?.offRotation).toBe(false);
+    expect(c.startRotation).toBe(1);
+    expect(c.rotations).toBe(6);
     expect(c.allowTypewriter).toBe(true);
     expect(JSON.stringify(c)).not.toMatch(/lineupCategory|"F"/);
   });
@@ -71,7 +73,7 @@ describe("suggest_lineup", () => {
     expect(sug.system).toBe("typewriter");
     expect(sug.systemReason).toMatch(/one middle/);
     expect(sug.saveAs.MB1).toBe(t.seeded.people.sam);
-    expect(sug.slots.find((x) => x.key === "FLEX")?.person).not.toBeNull();
+    expect(sug.slots.find((x) => x.key === "L")?.person).not.toBeNull();
     expect(await t.db.select().from(s.lineups)).toHaveLength(before.length);
   });
 
@@ -98,15 +100,15 @@ describe("suggest_lineup", () => {
 describe("upsert_lineup", () => {
   it("patches one spot, benching whoever was there, and undo restores it", async () => {
     await t.ok(t.ctx(), setRsvps, { eventId: thu(), rsvps: [{ person: "Ren", status: "in" }] });
-    const r = await t.ok(t.ctx(), upsertLineup, { lineupId: plans.a, slots: { MB1: "Ren" } });
-    expect(who(r, "MB1")).toBe("Ren");
+    const r = await t.ok(t.ctx(), upsertLineup, { lineupId: plans.a, slots: { MB2: "Ren" } });
+    expect(who(r, "MB2")).toBe("Ren");
     expect(r.slots.some((x) => x.person?.name === "Diego")).toBe(false);
     expect(r.version).toBe(2);
     const [entry] = (await t.ok(t.ctx(), listActivity, { limit: 1 })).entries;
-    expect(entry?.summary).toBe("Week 4 vs Net Results: “Plan A · Diego mid” Ren at MB1");
+    expect(entry?.summary).toBe("Week 4 vs Net Results: “Plan A · Diego mid” Ren at MB2");
 
     await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
-    expect(who(await t.ok(t.ctx(), getLineup, { lineupId: plans.a }), "MB1")).toBe("Diego");
+    expect(who(await t.ok(t.ctx(), getLineup, { lineupId: plans.a }), "MB2")).toBe("Diego");
   });
 
   it("moving someone within the lineup takes them out of their old spot", async () => {
@@ -115,20 +117,33 @@ describe("upsert_lineup", () => {
     expect(who(r, "OH2")).toBeNull();
   });
 
-  it("switching to single middle moves the second middle to FLEX, and back", async () => {
+  it("switching to single middle keeps the libero, who now rotates, and benches the second middle", async () => {
     const tw = await t.ok(t.ctx(), upsertLineup, { lineupId: plans.a, system: "typewriter" });
-    expect(who(tw, "FLEX")).toBe("Sam");
-    // The automatic MB2 → FLEX move isn't reported as a change of its own.
+    expect(who(tw, "MB1")).toBe("Sam");
+    expect(who(tw, "L")).toBe("Tasha");
+    expect(tw.slots.some((x) => x.person?.name === "Diego")).toBe(false);
+    // The automatic bench isn't reported as a change of its own.
     const [entry] = (await t.ok(t.ctx(), listActivity, { limit: 1 })).entries;
     expect(entry?.summary).toBe("Week 4 vs Net Results: “Plan A · Diego mid” single middle");
     const back = await t.ok(t.ctx(), upsertLineup, { lineupId: plans.a, system: "standard" });
-    expect(who(back, "MB2")).toBe("Sam");
+    expect(who(back, "MB2")).toBeNull();
+    expect(who(back, "L")).toBe("Tasha");
+  });
+
+  it("sets the starting rotation, logs it, refuses one the format doesn't have, and undo restores it", async () => {
+    const r = await t.ok(t.ctx(), upsertLineup, { lineupId: plans.a, startRotation: 3 });
+    expect(r.startRotation).toBe(3);
+    const [entry] = (await t.ok(t.ctx(), listActivity, { limit: 1 })).entries;
+    expect(entry?.summary).toBe("Week 4 vs Net Results: “Plan A · Diego mid” starts in rotation 3");
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    expect((await t.ok(t.ctx(), getLineup, { lineupId: plans.a })).startRotation).toBe(1);
+    expect((await t.err(t.ctx(), upsertLineup, { lineupId: plans.a, startRotation: 7 })).code).toBe("invalid_input");
   });
 
   it("rejects spots the system doesn't have, naming the ones it does", async () => {
     const err = await t.err(t.ctx(), upsertLineup, { lineupId: plans.c, slots: { MB2: "Ren" } });
     expect(err.code).toBe("invalid_input");
-    expect(err.message).toContain("FLEX");
+    expect(err.message).toContain("S, OH1, MB1, OPP, OH2, L");
   });
 
   it("is idempotent: the same patch twice is a no-op", async () => {
@@ -172,7 +187,7 @@ describe("primary and delete", () => {
     await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
     const a = await t.ok(t.ctx(), getLineup, { lineupId: plans.a });
     expect(a.isPrimary).toBe(true);
-    expect(who(a, "MB1")).toBe("Diego");
+    expect(who(a, "MB2")).toBe("Diego");
     expect((await t.ok(t.ctx(), getEvent, { eventId: thu() })).lineups.filter((l) => l.isPrimary)).toHaveLength(1);
   });
 

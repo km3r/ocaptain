@@ -1,6 +1,6 @@
 # 0004: Single-middle "typewriter" as a per-lineup system, gated by a series house rule
 
-- Status: accepted (2026-12-03)
+- Status: accepted (2026-12-03); slots, rotation and coverage superseded by [ADR 0020](0020-rotation-lineups.md) (2026-12-09)
 - Decided by: project owner (behaviour, scope), Claude (model)
 
 ## Context

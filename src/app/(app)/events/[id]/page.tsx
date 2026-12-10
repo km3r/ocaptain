@@ -36,7 +36,7 @@ import {
   type CoverageView,
   type EventDetail,
 } from "@/core/commands";
-import { FORMATS, POSITION_LABELS } from "@/domain/formats";
+import { POSITION_LABELS } from "@/domain/formats";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { formatWhen, localDate } from "@/domain/time";
 import { read } from "@/lib/run";
@@ -133,9 +133,8 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           </div>
           <RsvpSummary e={e} />
           {e.coverage && (
-            <CoverageFold
+            <CoverageSummary
               coverage={e.coverage}
-              format={FORMATS[e.format].label}
               subs={
                 e.coverage.short && e.status === "scheduled" && Date.parse(e.startsAt) > now.getTime()
                   ? { ctx, eventId: e.id, timeZone: crew.timezone }
@@ -379,37 +378,38 @@ const subsFor = cache((ctx: CommandContext, eventId: string) => read(ctx, sugges
 
 type SubsProps = { ctx: CommandContext; eventId: string; timeZone: string };
 
-/** " · Ask a sub (2)" on the short line, once suggestions load; nothing when there are none. */
-async function SubCount({ ctx, eventId }: SubsProps) {
-  const s = await subsFor(ctx, eventId);
-  if (!s.playedWith.length) return null;
-  return <strong className="font-semibold"> Ask a sub ({s.playedWith.length})</strong>;
-}
-
 /**
  * A short game: people happy to sub, from games the organizer played in their other crews, who'd fill what's
- * missing (ADR 0017). "Ask to sub" is an invite for this game; they answer at their My games.
+ * missing (ADR 0017), folded under one line. "Ask to sub" is an invite for this game; they answer at their My games.
  */
 async function SubsYouPlayedWith({ ctx, eventId, timeZone }: SubsProps) {
   const s = await subsFor(ctx, eventId);
   if (!s.playedWith.length) return null;
   const short = s.event?.short.length ? s.event.short.join(", ") : "players";
   return (
-    <section aria-labelledby="subs" className="flex flex-col gap-3 border-t border-line pt-3">
-      <div className="flex flex-col gap-0.5">
-        <h3 id="subs" className="font-display text-lg font-semibold">
-          Subs you’ve played with
-        </h3>
-        <p className="text-xs text-muted">Only you see this. Happy to sub, and could play {short}.</p>
-      </div>
-      <PlayedWithList
-        people={s.playedWith}
-        unlinked={s.unlinked}
-        timeZone={timeZone}
-        eventId={eventId}
-        inviteLabel="Ask to sub"
-      />
-    </section>
+    <details className="group border-t border-line">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-accent [&::-webkit-details-marker]:hidden">
+        <span>Ask a sub ({s.playedWith.length})</span>
+        <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
+          <Chevron />
+        </span>
+      </summary>
+      <section aria-labelledby="subs" className="flex flex-col gap-3 pt-1 pb-2">
+        <div className="flex flex-col gap-0.5">
+          <h3 id="subs" className="font-display text-lg font-semibold">
+            Subs you’ve played with
+          </h3>
+          <p className="text-xs text-muted">Only you see this. Happy to sub, and could play {short}.</p>
+        </div>
+        <PlayedWithList
+          people={s.playedWith}
+          unlinked={s.unlinked}
+          timeZone={timeZone}
+          eventId={eventId}
+          inviteLabel="Ask to sub"
+        />
+      </section>
+    </details>
   );
 }
 
@@ -434,89 +434,27 @@ function shortLine(coverage: CoverageView): string | null {
 }
 
 /**
- * Coverage as one row of chips under the count (complexity review 3.1). Tapping it opens the bars, the flex hints
- * and, for a short game, subs you've played with.
+ * Coverage as one row of chips under the count (complexity review 3.1), with what's short in words and, for a
+ * short game, subs you've played with. The chips say it all, so they aren't a button.
  */
-function CoverageFold({ coverage, format, subs }: { coverage: CoverageView; format: string; subs: SubsProps | null }) {
+function CoverageSummary({ coverage, subs }: { coverage: CoverageView; subs: SubsProps | null }) {
   if (coverage.inCount === 0) {
     return <p className="px-2 pb-1 text-[13px] text-ink-2">No one’s in yet. Coverage shows once people answer.</p>;
   }
   const line = shortLine(coverage);
   return (
-    <details className="group mx-2 mb-1">
-      <summary className="flex cursor-pointer list-none flex-col gap-2 py-1 [&::-webkit-details-marker]:hidden">
-        <span className="flex min-h-11 items-center gap-2">
-          <span className="flex-1">
-            <CoverageChips coverage={coverage} />
-          </span>
-          <span className="sr-only">Show coverage details</span>
-          <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
-            <Chevron />
-          </span>
-        </span>
-        {line && (
-          <span className="rounded-xl border border-warn-line bg-warn-tint px-3 py-2 text-sm text-warn-ink">
-            {line}
-            {subs && (
-              <Suspense fallback={null}>
-                <SubCount {...subs} />
-              </Suspense>
-            )}
-          </span>
-        )}
-      </summary>
-      <div className="flex flex-col gap-3 pt-2 pb-1">
-        <CoverageBars coverage={coverage} format={format} />
-        {subs && (
-          <Suspense fallback={null}>
-            <SubsYouPlayedWith {...subs} />
-          </Suspense>
-        )}
-      </div>
-    </details>
-  );
-}
-
-function CoverageBars({ coverage, format }: { coverage: CoverageView; format: string }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-[13px] text-muted">
-        {format}
-        {coverage.system === "typewriter" ? " · single middle" : ""} · counts each player’s first-choice position
-      </p>
-      {coverage.positions.length > 0 ? (
-        <ul className="flex flex-col gap-1.5">
-          {coverage.positions.map((p) => (
-            <li key={p.position} className="flex min-h-9 flex-wrap items-center gap-x-3 text-sm">
-              <span className="w-28 flex-none font-semibold">{POSITION_LABELS[p.position]}</span>
-              <span aria-hidden="true" className="flex flex-1 gap-1">
-                {Array.from({ length: Math.max(p.need, p.have) }, (_, i) => (
-                  <span
-                    key={i}
-                    className={`h-2.5 w-6 rounded-full ${i < p.have ? "bg-accent" : "border border-dashed border-warn"}`}
-                  />
-                ))}
-              </span>
-              {p.optional && p.have === 0 ? (
-                <span className="text-muted">optional</span>
-              ) : (
-                <Chip ok={!p.short}>
-                  {p.have}/{p.need}
-                  {p.short ? " short" : ""}
-                </Chip>
-              )}
-              {p.short && p.flex.length > 0 && (
-                <span className="basis-full pl-31 text-[13px] text-ink-2">
-                  {p.flex.join(", ")} can play {p.position}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Chip ok={!coverage.short}>
-          {coverage.inCount}/{coverage.onCourt} players
-        </Chip>
+    <div className="mx-2 mb-1 flex flex-col gap-2 py-1">
+      <CoverageChips coverage={coverage} />
+      {coverage.system === "typewriter" && (
+        <p className="text-[13px] text-muted">Counts a single middle (house rule).</p>
+      )}
+      {line && (
+        <p className="rounded-xl border border-warn-line bg-warn-tint px-3 py-2 text-sm text-warn-ink">{line}</p>
+      )}
+      {subs && (
+        <Suspense fallback={null}>
+          <SubsYouPlayedWith {...subs} />
+        </Suspense>
       )}
     </div>
   );

@@ -1,7 +1,7 @@
 /**
  * Lineups (DESIGN §3, §5, §11.3): named options for an event ("Plan A",
- * "No Sam"), each with a system (standard or single-middle typewriter) and
- * slot assignments. One option can be primary; coverage follows its system.
+ * "No Sam"), each with a system (standard or single-middle typewriter), the
+ * rotation it starts in, and slot assignments. One option can be primary; coverage follows its system.
  * Checks come back in plain words with every result.
  */
 import { and, eq } from "drizzle-orm";
@@ -10,6 +10,7 @@ import {
   getFormat,
   LINEUP_SYSTEMS,
   lineupSlots,
+  rotationCount,
   supportsSystem,
   type FormatDef,
   type LineupSystem,
@@ -33,7 +34,17 @@ import {
 export const lineupId = z.string().min(1).describe("Lineup id (from get_event's lineups, or upsert_lineup)");
 const system = z
   .enum(LINEUP_SYSTEMS)
-  .describe('"standard", or "typewriter": one middle who stays in the front row, plus a FLEX spot (house rule)');
+  .describe(
+    '"standard", or "typewriter": one middle who stays at the net, and a libero (spot "L") who rotates in the second middle\'s spot (house rule)',
+  );
+const startRotation = z
+  .number()
+  .int()
+  .min(1)
+  .max(6)
+  .describe(
+    "Rotation the team starts in, 1-6. Rotation 1 has the first spot (the setter) right back (zone 1); each later rotation is one clockwise turn on (rotation 2: setter middle back)",
+  );
 
 const SYSTEM_WORDS: Record<LineupSystem, string> = { standard: "standard", typewriter: "single middle" };
 
@@ -75,11 +86,14 @@ function requireLineupFormat(b: EventBundle): FormatDef {
 interface LineupState {
   name: string;
   system: LineupSystem;
+  startRotation: number;
   slots: Record<string, string>;
 }
 const stateSchema = z.object({
   name: z.string(),
   system: z.enum(LINEUP_SYSTEMS),
+  // Undo data written before start rotations existed has none: those lineups started in rotation 1.
+  startRotation: z.number().int().default(1),
   slots: z.record(z.string(), z.string()),
 });
 
@@ -97,7 +111,7 @@ async function writeSlots(db: Queryable, id: string, slots: Record<string, strin
 export async function bumpLineupVersion(
   db: Queryable,
   row: { id: string; name: string; version: number },
-  set: { name?: string; system?: LineupSystem } = {},
+  set: { name?: string; system?: LineupSystem; startRotation?: number } = {},
 ): Promise<number> {
   const next = row.version + 1;
   const updated = await db
@@ -132,13 +146,14 @@ function nextPlanName(b: EventBundle): string {
   return `Plan ${b.lineups.length + 1}`;
 }
 
-/** "Ren at MB2, OH1 cleared, single middle" */
+/** "Ren at MB2, OH1 cleared, single middle, starts in rotation 3" */
 function describeChanges(b: EventBundle, format: FormatDef, before: LineupState | null, after: LineupState): string[] {
   const out: string[] = [];
   if (before && before.name !== after.name) out.push(`renamed “${after.name}”`);
   if (before && before.system !== after.system) out.push(SYSTEM_WORDS[after.system]);
+  if (before && before.startRotation !== after.startRotation) out.push(`starts in rotation ${after.startRotation}`);
   const label = (k: string) => lineupSlots(format, after.system).find((x) => x.key === k)?.label ?? k;
-  // A system switch moves the second middle to FLEX and back by itself: diff against that, not the raw slots.
+  // A switch to single middle benches the second middle by itself: diff against that, not the raw slots.
   const was0 =
     before && before.system !== after.system
       ? switchLineupSystem(format, before.slots, after.system)
@@ -162,7 +177,7 @@ export const getLineup = defineRead({
   name: "get_lineup",
   title: "Get a lineup",
   description:
-    "One lineup option: its system, every spot in serve order (libero last) with who's in it, and its checks in plain words (maybes, off-position, empty spots, coed counts). Rotations follow serve order: the first spot serves first.",
+    "One lineup option: its system, the rotation it starts in, every spot in serve order (the libero box last) with who's in it, and its checks in plain words (maybes, off-position, empty spots, coed counts). Serve order is where everyone stands in rotation 1: the first spot right back (zone 1), then counter-clockwise (zones 2-6). Each rotation everyone moves one zone clockwise. In single middle the middle and the libero trade places whenever the middle would be in the back row.",
   scope: "read",
   input: z.object({ lineupId }),
   async run(ctx, input): Promise<LineupView> {
@@ -210,7 +225,7 @@ export const suggestLineupCommand = defineRead({
       systemReason:
         input.system || chosen === "standard"
           ? null
-          : "Only one middle is in, and the house rule allows a single middle who stays in the front row.",
+          : "Only one middle is in, and the house rule allows a single middle who stays at the net, with a libero in the second middle's spot.",
       slots: lineupSlots(format, chosen).map((sl) => {
         const pid = assignments[sl.key];
         return { key: sl.key, label: sl.label, person: pid ? { id: pid, name: b.nameOf(pid) } : null };
@@ -237,7 +252,7 @@ export const upsertLineup = defineWrite({
   name: "upsert_lineup",
   title: "Create or edit a lineup",
   description:
-    'Create a lineup option for an event (omit lineupId), or edit one. `slots` maps spot keys to a person (id or name) or null to clear, e.g. {"MB2": "Ren", "OH1": null}; only the spots you pass change, unless replaceSlots is true. Putting someone in a spot takes them out of any other spot. Changing `system` moves the second middle to FLEX and back. The first lineup for an event becomes primary. Returns the lineup with its checks.',
+    'Create a lineup option for an event (omit lineupId), or edit one. `slots` maps spot keys to a person (id or name) or null to clear, e.g. {"MB2": "Ren", "OH1": null}; only the spots you pass change, unless replaceSlots is true. Spots in serve order (5-1): S, OH1, MB1, OPP, OH2, MB2, plus the libero box L; single middle has S, OH1, MB1, OPP, OH2, L, with the libero rotating. Putting someone in a spot takes them out of any other spot. Changing `system` to single middle benches whoever is in MB2. The first lineup for an event becomes primary. Returns the lineup with its checks.',
   scope: "lineup",
   idempotent: true,
   destructive: false,
@@ -246,6 +261,7 @@ export const upsertLineup = defineWrite({
     lineupId: lineupId.optional(),
     name: z.string().trim().min(1).max(40).optional().describe('e.g. "Plan B · no Sam". Default: the next "Plan X"'),
     system: system.optional(),
+    startRotation: startRotation.optional().describe("Rotation the team starts in, 1-6 (default 1)"),
     slots: z
       .record(z.string(), personRef.nullable())
       .optional()
@@ -275,7 +291,9 @@ export const upsertLineup = defineWrite({
         `Version is ${l.version}, you had ${input.expectedVersion}. Call get_lineup and retry.`,
       );
 
-    const before: LineupState | null = l ? { name: l.name, system: l.system, slots: { ...l.slots } } : null;
+    const before: LineupState | null = l
+      ? { name: l.name, system: l.system, startRotation: l.startRotation, slots: { ...l.slots } }
+      : null;
     const nextSystem = input.system ?? l?.system ?? "standard";
     if (!supportsSystem(format, nextSystem))
       throw new CommandError("invalid_input", `${format.label} doesn't support single-middle lineups.`);
@@ -305,7 +323,16 @@ export const upsertLineup = defineWrite({
       if (person) slots = placePlayer(slots, key, person.id);
     }
 
-    const after: LineupState = { name: input.name ?? l?.name ?? nextPlanName(b), system: nextSystem, slots };
+    const rotations = rotationCount(format, nextSystem);
+    const nextStart = input.startRotation ?? l?.startRotation ?? 1;
+    if (nextStart > rotations)
+      throw new CommandError("invalid_input", `${format.label} has ${rotations} rotations: pick 1-${rotations}.`);
+    const after: LineupState = {
+      name: input.name ?? l?.name ?? nextPlanName(b),
+      system: nextSystem,
+      startRotation: nextStart,
+      slots,
+    };
     const primaryBefore = primaryOf(b);
     const wantPrimary = input.makePrimary === true || (!l && b.lineups.length === 0);
     const changes = describeChanges(b, format, before, after);
@@ -318,11 +345,15 @@ export const upsertLineup = defineWrite({
     let version: number;
     if (l) {
       id = l.id;
-      version = await bumpLineupVersion(ctx.db, l, { name: after.name, system: after.system });
+      version = await bumpLineupVersion(ctx.db, l, {
+        name: after.name,
+        system: after.system,
+        startRotation: after.startRotation,
+      });
     } else {
       const [row] = await ctx.db
         .insert(s.lineups)
-        .values({ eventId: b.ev.id, name: after.name, system: after.system })
+        .values({ eventId: b.ev.id, name: after.name, system: after.system, startRotation: after.startRotation })
         .returning();
       if (!row) throw new Error("insert returned no row");
       id = row.id;
@@ -351,7 +382,11 @@ export const upsertLineup = defineWrite({
       if (l.isPrimary) await setPrimary(ctx.db, b.ev.id, u.primaryBefore);
       return { summary: `Removed “${l.name}” from ${b.ev.title}` };
     }
-    await bumpLineupVersion(ctx.db, l, { name: u.before.name, system: u.before.system });
+    await bumpLineupVersion(ctx.db, l, {
+      name: u.before.name,
+      system: u.before.system,
+      startRotation: u.before.startRotation,
+    });
     await writeSlots(ctx.db, l.id, u.before.slots);
     if (primaryOf(b) !== u.primaryBefore) await setPrimary(ctx.db, b.ev.id, u.primaryBefore);
     return { summary: `Restored “${u.before.name}” for ${b.ev.title}` };
@@ -418,6 +453,7 @@ export const deleteLineup = defineWrite({
         eventId: b.ev.id,
         name: l.name,
         system: l.system,
+        startRotation: l.startRotation,
         slots: l.slots,
         isPrimary: l.isPrimary,
         createdAt: l.createdAt.getTime(),
@@ -434,6 +470,7 @@ export const deleteLineup = defineWrite({
       eventId: u.eventId,
       name: u.name,
       system: u.system,
+      startRotation: u.startRotation,
       createdAt: new Date(u.createdAt),
     });
     await writeSlots(ctx.db, u.lineupId, u.slots);

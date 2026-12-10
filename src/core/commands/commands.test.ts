@@ -117,6 +117,10 @@ describe("set_rsvps", () => {
 
 describe("events", () => {
   it("lists the next two weeks in crew-local time with coverage", async () => {
+    const single = (await t.ok(t.ctx(), listEvents, {})).find((e) => e.id === thu());
+    expect(single?.coverage).toMatchObject({ short: false, system: "typewriter", needs: [] });
+    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
+    await t.db.update(s.series).set({ allowTypewriter: false });
     const evs = await t.ok(t.ctx(), listEvents, {});
     const week4 = evs.find((e) => e.id === thu());
     expect(week4).toMatchObject({
@@ -516,6 +520,8 @@ describe("people", () => {
 
 describe("feed", () => {
   it("get_attention flags tomorrow's short middle first", async () => {
+    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
+    await t.db.update(s.series).set({ allowTypewriter: false });
     const { items, generatedAt } = await t.ok(t.ctx(), getAttention, {});
     expect(generatedAt).toBe(NOW.toISOString());
     expect(items[0]).toMatchObject({
@@ -529,6 +535,8 @@ describe("feed", () => {
   });
 
   it("draft_chat_update returns paste-ready text and the chat link", async () => {
+    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
+    await t.db.update(s.series).set({ allowTypewriter: false });
     const d = await t.ok(t.ctx(), draftChatUpdate, { eventId: thu() });
     expect(d.chat).toEqual({ url: "https://groupme.com/join_group/example", label: "GroupMe" });
     expect(d.text).toContain("Thu 12/3 · 7:00 pm · Rec Center Court 2 · Week 4 vs Net Results");

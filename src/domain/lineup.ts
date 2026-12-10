@@ -1,5 +1,4 @@
 import {
-  FLEX_KEY,
   lineupSlots,
   POSITION_LABELS,
   rotationSlots,
@@ -113,26 +112,19 @@ export function placePlayer(assignments: Assignments, slot: string, personId: st
 }
 
 /**
- * Carry assignments across when a lineup switches system: the person in the
- * format's second-middle slot moves to FLEX (and back). Everyone else keeps
- * their slot.
+ * Carry assignments across when a lineup switches system. Slot keys mean the same in both systems
+ * (the libero is "L" either way), so everyone keeps their spot; whoever is in a spot the new system
+ * doesn't have (the second middle, going to single middle) goes to the bench.
  */
 export function switchLineupSystem(
   format: FormatDef,
   assignments: Assignments,
   to: LineupSystem,
 ): Record<string, string> {
-  const tw = format.typewriter;
+  if (!supportsSystem(format, to)) throw new Error(`${format.id} doesn't support the single-middle system`);
+  const keys = new Set(lineupSlots(format, to).map((s) => s.key));
   const next: Record<string, string> = {};
-  for (const [k, v] of Object.entries(assignments)) if (v) next[k] = v;
-  if (!tw) {
-    if (to === "typewriter") throw new Error(`${format.id} doesn't support the typewriter system`);
-    return next;
-  }
-  const [from, dest] = to === "typewriter" ? [tw.flex, FLEX_KEY] : [FLEX_KEY, tw.flex];
-  const who = next[from];
-  delete next[from];
-  if (who) next[dest] = who;
+  for (const [k, v] of Object.entries(assignments)) if (v && keys.has(k)) next[k] = v;
   return next;
 }
 
@@ -165,10 +157,10 @@ export function describeWarning(w: LineupWarning, { nameOf, format, system = "st
       return `${format.label} doesn't support single-middle lineups.`;
     case "system_not_allowed":
       return "Single middle isn't allowed here. Turn it on for the event (Edit, under Format) or switch to standard.";
-    case "empty_slot":
-      return w.optional
-        ? `No ${label(w.slot) === "L" ? "libero" : label(w.slot)} (optional).`
-        : `${label(w.slot)} is empty.`;
+    case "empty_slot": {
+      const name = label(w.slot) === "L" ? "libero" : label(w.slot);
+      return w.optional ? `No ${name} (optional).` : `${name === "libero" ? "The libero spot" : name} is empty.`;
+    }
     case "unknown_slot":
       return `${w.slot} isn't a spot in ${format.label}.`;
     case "unknown_player":

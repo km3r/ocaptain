@@ -1,5 +1,6 @@
 /** Command changes behind the 2026-12-05 UX and security reviews (docs/reviews/2026-12-05-*.md). */
 import { beforeEach, describe, expect, it } from "vitest";
+import * as s from "@/db/schema";
 import { getCrew, updateCrew } from "./crew";
 import { createEvent, getEvent } from "./events";
 import { execute } from "./execute";
@@ -43,6 +44,8 @@ describe("get_person history (#4)", () => {
 
 describe("coverage flex names (#6)", () => {
   it("names in players who list a short position as a later choice", async () => {
+    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
+    await t.db.update(s.series).set({ allowTypewriter: false });
     const e = await t.ok(t.ctx(), getEvent, { eventId: t.seeded.thursdayId });
     const mb = e.coverage?.positions.find((p) => p.position === "MB");
     expect(mb).toMatchObject({ short: true, flex: ["Diego"] });

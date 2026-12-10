@@ -29,8 +29,8 @@ describe("suggestLineup", () => {
     expect(assignments).toEqual({
       S: "maya",
       OPP: "alex",
-      MB1: "sam",
-      MB2: "diego", // second choice MB; Jordan and Priya are first-choice OH
+      MB1: "diego", // second choice MB; Jordan and Priya are first-choice OH
+      MB2: "sam",
       OH1: "jordan",
       OH2: "priya",
       L: "tasha",
@@ -72,11 +72,20 @@ describe("suggestLineup", () => {
     expect(assignments.MB1 === "diego" || assignments.MB2 === "diego").toBe(true);
   });
 
-  it("typewriter: one locked middle and a FLEX for anyone", () => {
+  it("single middle: one middle, and the libero in the second middle's spot", () => {
     const { assignments } = suggestLineup(f51, thursday, "typewriter");
     expect(assignments.MB1).toBe("sam");
-    expect(assignments.FLEX).toBeDefined();
+    expect(assignments.L).toBe("tasha");
     expect(assignments.MB2).toBeUndefined();
+  });
+
+  it("single middle with no libero in: someone still fills the libero spot", () => {
+    const { assignments } = suggestLineup(
+      f51,
+      thursday.filter((a) => a.id !== "tasha"),
+      "typewriter",
+    );
+    expect(assignments.L).toBeDefined();
   });
 
   it("rec 6s fills P1..P6 in name order and benches the rest", () => {
@@ -132,5 +141,8 @@ describe("describeWarning", () => {
     expect(
       describeWarning({ kind: "empty_slot", slot: "MB1", optional: false }, { ...ctx, system: "typewriter" }),
     ).toBe("MB is empty.");
+    expect(describeWarning({ kind: "empty_slot", slot: "L", optional: false }, { ...ctx, system: "typewriter" })).toBe(
+      "The libero spot is empty.",
+    );
   });
 });

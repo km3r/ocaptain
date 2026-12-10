@@ -3,7 +3,7 @@
  * agent tool `get_attention` (DESIGN §11.5). Pure: callers pass snapshots.
  */
 import { coverageFor, type Coverage } from "./coverage";
-import { POSITION_LABELS, type FormatDef, type LineupSystem } from "./formats";
+import { POSITION_LABELS, type FormatDef } from "./formats";
 import { formatCents, summarizeShares, type ShareState } from "./money";
 import type { Attendee } from "./types";
 
@@ -31,9 +31,7 @@ export interface EventSnapshot {
   rsvpDeadline?: Date | null;
   status: "scheduled" | "cancelled";
   format: FormatDef;
-  /** System of the primary lineup, if any. */
-  system?: LineupSystem;
-  /** The single-middle house rule: without a lineup, coverage then also tries a single middle (DESIGN §5.1). */
+  /** The single-middle house rule: coverage then also tries a single middle (DESIGN §5.1). */
   allowTypewriter?: boolean;
   attendees: readonly Attendee[];
   lineupCount: number;
@@ -218,7 +216,7 @@ export function computeAttention(
     const sev = (urgent: boolean): Severity => (urgent ? "high" : "medium");
 
     if (upcoming && ev.format.onCourt > 0) {
-      const rule = { system: ev.system, allowTypewriter: ev.allowTypewriter ?? false };
+      const rule = { allowTypewriter: ev.allowTypewriter ?? false };
       const cov = coverageFor(ev.format, ev.attendees, rule).coverage;
       // Further out than 3 days, only flag a definite shortage: still short even
       // if everyone who hasn't answered says yes. "Nobody's answered yet" isn't short.
