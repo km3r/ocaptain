@@ -312,32 +312,15 @@ export function LineupBuilder(props: Props) {
         </label>
 
         {lineup.supportsTypewriter && (
-          <div role="group" aria-label="Rotation system" className="grid grid-cols-2 gap-1 rounded-xl bg-[#ebebe6] p-1">
-            {(["standard", "typewriter"] as const).map((sy) => (
-              <button
-                key={sy}
-                type="button"
-                aria-pressed={system === sy}
-                onClick={() => switchSystem(sy)}
-                className={cx(
-                  "min-h-11 rounded-lg text-sm",
-                  system === sy ? "bg-surface font-bold text-ink" : "font-semibold text-ink-2",
-                )}
-              >
-                {sy === "standard" ? `Standard ${format.label.split("· ")[1] ?? ""}`.trim() : "Single middle"}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {system === "typewriter" && (
-          <p className="rounded-xl bg-accent-tint px-3 py-2.5 text-[13px] leading-snug text-accent-ink">
-            <strong>{(netMiddle && slots[netMiddle] && nameOf(slots[netMiddle] ?? "")) || "Your middle"}</strong> stays
-            at the net: when the rotation takes them to the back row, they trade places with the libero.{" "}
-            {lineup.allowTypewriter
-              ? "Allowed for this event."
-              : "This event doesn't allow it yet: turn on single middle in Edit event, under Format."}
-          </p>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={system === "typewriter"}
+              onChange={(e) => switchSystem(e.target.checked ? "typewriter" : "standard")}
+              className="h-5 w-5 accent-accent"
+            />
+            Middle typewrites
+          </label>
         )}
 
         {cycle > 1 && (

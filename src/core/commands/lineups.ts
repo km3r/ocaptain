@@ -46,7 +46,7 @@ const startRotation = z
     "Rotation the team starts in, 1-6. Rotation 1 has the first spot (the setter) right back (zone 1); each later rotation is one clockwise turn on (rotation 2: setter middle back)",
   );
 
-const SYSTEM_WORDS: Record<LineupSystem, string> = { standard: "standard", typewriter: "single middle" };
+const SYSTEM_WORDS: Record<LineupSystem, string> = { standard: "standard", typewriter: "middle typewriting" };
 
 // ── Loading ──────────────────────────────────────────────────────────────
 
@@ -177,7 +177,7 @@ export const getLineup = defineRead({
   name: "get_lineup",
   title: "Get a lineup",
   description:
-    "One lineup option: its system, the rotation it starts in, every spot in serve order (the libero box last) with who's in it, and its checks in plain words (maybes, off-position, empty spots, coed counts). Serve order is where everyone stands in rotation 1: the first spot right back (zone 1), then counter-clockwise (zones 2-6). Each rotation everyone moves one zone clockwise. In single middle the middle and the libero trade places whenever the middle would be in the back row.",
+    "One lineup option: its system, the rotation it starts in, every spot in serve order (the libero box last) with who's in it, and its checks in plain words (maybes, off-position, empty spots, coed counts). Serve order is where everyone stands in rotation 1: the first spot right back (zone 1), then counter-clockwise (zones 2-6). Each rotation everyone moves one zone clockwise. With middle typewriting the middle and the libero trade places whenever the middle would be in the back row.",
   scope: "read",
   input: z.object({ lineupId }),
   async run(ctx, input): Promise<LineupView> {
@@ -202,7 +202,7 @@ export const suggestLineupCommand = defineRead({
   name: "suggest_lineup",
   title: "Suggest a lineup",
   description:
-    "Proposes a lineup from who's in, using each person's ranked positions (best overall fit; first choices before second choices before off-position). Doesn't save anything: show it to the user, then save with upsert_lineup using `saveAs` as `slots`. Without `system`, picks single middle when the house rule (series, or a one-off event's own) allows it and exactly one middle is in.",
+    "Proposes a lineup from who's in, using each person's ranked positions (best overall fit; first choices before second choices before off-position). Doesn't save anything: show it to the user, then save with upsert_lineup using `saveAs` as `slots`. Without `system`, picks middle typewriting when the house rule (series, or a one-off event's own) allows it and exactly one middle is in.",
   scope: "read",
   input: z.object({ eventId, system: system.optional() }),
   async run(ctx, input): Promise<SuggestionView> {
@@ -217,7 +217,7 @@ export const suggestLineupCommand = defineRead({
     }));
     const chosen = input.system ?? suggestSystem(format, attendees, allow);
     if (!supportsSystem(format, chosen))
-      throw new CommandError("invalid_input", `${format.label} doesn't support single-middle lineups.`);
+      throw new CommandError("invalid_input", `${format.label} doesn't support middle typewriting.`);
     const { assignments, bench } = suggestLineup(format, attendees, chosen);
     return {
       eventId: b.ev.id,
@@ -225,7 +225,7 @@ export const suggestLineupCommand = defineRead({
       systemReason:
         input.system || chosen === "standard"
           ? null
-          : "Only one middle is in, and the house rule allows a single middle who stays at the net, with a libero in the second middle's spot.",
+          : "Only one middle is in, and the house rule allows middle typewriting: the middle stays at the net, with a libero in the second middle's spot.",
       slots: lineupSlots(format, chosen).map((sl) => {
         const pid = assignments[sl.key];
         return { key: sl.key, label: sl.label, person: pid ? { id: pid, name: b.nameOf(pid) } : null };
@@ -252,7 +252,7 @@ export const upsertLineup = defineWrite({
   name: "upsert_lineup",
   title: "Create or edit a lineup",
   description:
-    'Create a lineup option for an event (omit lineupId), or edit one. `slots` maps spot keys to a person (id or name) or null to clear, e.g. {"MB2": "Ren", "OH1": null}; only the spots you pass change, unless replaceSlots is true. Spots in serve order (5-1): S, OH1, MB1, OPP, OH2, MB2, plus the libero box L; single middle has S, OH1, MB1, OPP, OH2, L, with the libero rotating. Putting someone in a spot takes them out of any other spot. Changing `system` to single middle benches whoever is in MB2. The first lineup for an event becomes primary. Returns the lineup with its checks.',
+    'Create a lineup option for an event (omit lineupId), or edit one. `slots` maps spot keys to a person (id or name) or null to clear, e.g. {"MB2": "Ren", "OH1": null}; only the spots you pass change, unless replaceSlots is true. Spots in serve order (5-1): S, OH1, MB1, OPP, OH2, MB2, plus the libero box L; middle typewriting (typewriter) has S, OH1, MB1, OPP, OH2, L, with the libero rotating. Putting someone in a spot takes them out of any other spot. Changing `system` to typewriter benches whoever is in MB2. The first lineup for an event becomes primary. Returns the lineup with its checks.',
   scope: "lineup",
   idempotent: true,
   destructive: false,
@@ -296,7 +296,7 @@ export const upsertLineup = defineWrite({
       : null;
     const nextSystem = input.system ?? l?.system ?? "standard";
     if (!supportsSystem(format, nextSystem))
-      throw new CommandError("invalid_input", `${format.label} doesn't support single-middle lineups.`);
+      throw new CommandError("invalid_input", `${format.label} doesn't support middle typewriting.`);
 
     let slots: Record<string, string> = before ? { ...before.slots } : {};
     if (before && before.system !== nextSystem) slots = switchLineupSystem(format, slots, nextSystem);
@@ -368,7 +368,7 @@ export const upsertLineup = defineWrite({
       result: lineupView(fresh.b, fresh.l),
       summary: l
         ? `${b.ev.title}: “${after.name}” ${brief(what)}`
-        : `${b.ev.title}: new lineup “${after.name}”${after.system === "typewriter" ? " (single middle)" : ""}`,
+        : `${b.ev.title}: new lineup “${after.name}”${after.system === "typewriter" ? " (middle typewriting)" : ""}`,
       undo: { lineupId: id, eventId: b.ev.id, created: !l, before, version, primaryBefore },
     };
   },
@@ -397,7 +397,7 @@ export const setPrimaryLineup = defineWrite({
   name: "set_primary_lineup",
   title: "Make a lineup primary",
   description:
-    "Mark one lineup option as the event's primary (the plan). Coverage follows the primary's system: single middle needs one MB plus anyone.",
+    "Mark one lineup option as the event's primary (the plan). Coverage follows the primary's system: middle typewriting needs one MB plus anyone.",
   scope: "lineup",
   idempotent: true,
   destructive: false,

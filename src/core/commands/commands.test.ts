@@ -244,7 +244,7 @@ describe("one-off events: format and single-middle rule", () => {
     expect(ev.houseRules.allowTypewriter).toBe(false);
     const l = await t.ok(t.ctx(), upsertLineup, { eventId: ev.id, name: "Plan A", system: "typewriter" });
     expect(l.checks).toContain(
-      "Single middle isn't allowed here. Turn it on for the event (Edit, under Format) or switch to standard.",
+      "Middle typewriting isn't allowed here. Turn it on for the event (Edit, under Format) or uncheck Middle typewrites.",
     );
   });
 
