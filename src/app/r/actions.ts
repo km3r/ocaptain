@@ -42,7 +42,7 @@ export async function pickNameAction(_prev: FormState, fd: FormData): Promise<Fo
 
 /**
  * "Not on the list?": add a name, find the person who has it, or bring back an archived one, and pick it.
- * Signed in (ADR 0024), a brand-new name is kept on the account.
+ * Signed in (ADR 0025), a brand-new name is kept on the account.
  */
 export async function joinAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const token = str(fd, "token") ?? "";
@@ -78,7 +78,7 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
 }
 
 /**
- * "This is me: keep it on my account" (ADR 0024): the picked name, on the signed-in account. An honor system,
+ * "This is me: keep it on my account" (ADR 0025): the picked name, on the signed-in account. An honor system,
  * like the link; undone by taking the account off at My games, or by a captain unlinking it.
  */
 export async function linkClaimAction(_prev: FormState, fd: FormData): Promise<FormState> {

@@ -352,7 +352,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                 {recap.unfinalized.map((c) => c.label).join(", ")} {recap.unfinalized.length === 1 ? "is" : "are"} still
                 a draft, so the amounts are estimates.{" "}
                 <Link href={`/events/${e.id}/money`} className="font-semibold underline underline-offset-4">
-                  Finalize first
+                  Lock amounts first
                 </Link>
               </p>
             )}

@@ -64,7 +64,7 @@ Push to `main`, or redeploy by hand: Actions → CI → Run workflow (on `main`)
 
 A deploy never cancels another one halfway.
 
-**Push notifications** ([ADR 0016](decisions/0016-web-push.md)): `.github/workflows/push.yml` calls `<PRODUCTION_URL>/api/push` every 15 minutes with `CRON_SECRET` (from the `production` environment). It queues game reminders and "RSVPs close soon" and sends anything queued. "You moved up" goes out right after the change; the run retries it if that failed. To turn push off, remove the VAPID keys from Vercel (or disable the workflow). Afterwards: sign up as the first organizer, create the crew, and connect an agent (Settings → Agents, or `claude mcp add --transport http ocaptain https://<origin>/mcp`). `vercel.json` schedules `/api/maintenance` daily.
+**Push notifications** ([ADR 0016](decisions/0016-web-push.md)): `.github/workflows/push.yml` calls `<PRODUCTION_URL>/api/push` every 15 minutes with `CRON_SECRET` (from the `production` environment). It queues game reminders and "RSVPs close soon" and sends anything queued. "You moved up" goes out right after the change; the run retries it if that failed. To turn push off, remove the VAPID keys from Vercel (or disable the workflow). Afterwards: sign up as the first organizer, create the crew, and connect an agent (Settings → Advanced → Agents, or `claude mcp add --transport http ocaptain https://<origin>/mcp`). `vercel.json` schedules `/api/maintenance` daily.
 
 **Migrations must be backward compatible.** The previous deployment keeps serving for a minute after the migration runs. Add columns and tables freely. Rename or drop in two releases: first stop using the old one, then remove it.
 

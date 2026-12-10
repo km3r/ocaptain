@@ -20,6 +20,7 @@
     "push:keys": "tsx scripts/vapid-keys.mts",
     "check": "npm run typecheck && npm run lint && npm run test",
     "mcp:smoke": "tsx scripts/mcp-smoke.mts",
+    "screenshots": "tsx scripts/readme-screenshots.mts",
     "e2e": "playwright test",
     "e2e:serve": "tsx scripts/e2e-server.mts"
   },

@@ -1,6 +1,6 @@
 # 0023: Merging two people in one crew
 
-- Status: **proposed** (2026-12-09), for the owner to confirm before ocaptain is shared with other crews
+- Status: **proposed** (2026-12-09) and built (`merge_people`; People → a person → More options → Merge), for the owner to confirm before ocaptain is shared with other crews
 - Proposed by: Claude, from the owner's tech-debt review (2026-12-09: "merging duplicate people is wanted before sharing the app")
 - Builds on: ADR 0003 (money shares), ADR 0011 (`people.user_id`), ADR 0017 and its addendum (merge on joining)
 

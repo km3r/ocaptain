@@ -1,4 +1,4 @@
-# 0024: Accounts from shared links, and the same games however you came in
+# 0025: Accounts from shared links, and the same games however you came in
 
 - Status: **accepted** (2026-12-10), the owner's answers to the [player entry review](../reviews/2026-12-10-player-entry-review.md)
 - Decided by: the owner ("private single player links are a higher friction way in, so more common will be the other options"); written up by Claude

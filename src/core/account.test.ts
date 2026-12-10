@@ -164,7 +164,7 @@ describe("player accounts (ADR 0011)", () => {
     expect(entry).toMatchObject({ actorKind: "player", actorPersonId: t.seeded.people.jordan, actorUserId: "u-jo" });
   });
 
-  it("keeps a name picked on a shared link on an account; undone by taking it off (ADR 0024)", async () => {
+  it("keeps a name picked on a shared link on an account; undone by taking it off (ADR 0025)", async () => {
     const crewId = t.seeded.crewId;
     const jordan = t.seeded.people.jordan;
     expect(await sharedLinkAccount(t.db, null, crewId, jordan)).toBe("sign_in");
