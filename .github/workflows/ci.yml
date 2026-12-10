@@ -134,6 +134,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
       - name: Deploy
-        run: npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+        # One tgz instead of every file: the free plan allows 5,000 file uploads a day,
+        # and a prebuilt Next output is thousands of files.
+        run: npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --archive=tgz --token="$VERCEL_TOKEN"
       - name: Health check
         run: curl --fail --silent --show-error --retry 6 --retry-delay 10 --retry-all-errors "${{ vars.PRODUCTION_URL }}/api/health"

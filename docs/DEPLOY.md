@@ -59,7 +59,7 @@ Push to `main`, or redeploy by hand: Actions → CI → Run workflow (on `main`)
 1. checks the settings above are present;
 2. builds with the Vercel CLI (pinned), using the project's production settings;
 3. runs `npm run db:migrate` against Turso, only after the build succeeded;
-4. deploys the prebuilt output to production;
+4. deploys the prebuilt output to production, uploaded as one `tgz` archive (`--archive=tgz`; file by file, a few deploys a day hit the free plan's 5,000-uploads-a-day limit);
 5. checks `/api/health` until it answers `{"ok":true}`.
 
 A deploy never cancels another one halfway.
