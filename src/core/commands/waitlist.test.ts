@@ -41,7 +41,7 @@ async function fill() {
   expect(await statusOf(t.seeded.people.ren)).toBe("waitlist");
 }
 
-describe("waitlist auto-promote (ADR 0021)", () => {
+describe("waitlist auto-promote (ADR 0022)", () => {
   it("moves the first in line up when someone in drops, in the same write", async () => {
     await fill();
     const before = (await t.ok(t.ctx(), listActivity, {})).entries.length;

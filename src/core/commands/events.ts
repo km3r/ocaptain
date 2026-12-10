@@ -344,7 +344,7 @@ export const updateEvent = defineWrite({
     const before = Object.fromEntries(Object.keys(changed).map((k) => [k, ev[k as keyof EventPatch]])) as EventPatch;
     const version = await bumpEventVersion(ctx.db, ev, input.expectedVersion);
     await ctx.db.update(s.events).set(changed).where(eq(s.events.id, ev.id));
-    // More room: the waitlist moves up into it, in this same write (ADR 0021).
+    // More room: the waitlist moves up into it, in this same write (ADR 0022).
     let promoted: PromotedRow[] = [];
     if ("capacity" in changed) {
       const [n] = await ctx.db

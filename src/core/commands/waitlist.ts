@@ -1,4 +1,4 @@
-/** Waitlist auto-promote (ADR 0021): the write side, shared by set_rsvps and update_event. */
+/** Waitlist auto-promote (ADR 0022): the write side, shared by set_rsvps and update_event. */
 import { and, eq, inArray } from "drizzle-orm";
 import { promotions } from "@/domain/waitlist";
 import * as s from "@/db/schema";
@@ -13,7 +13,7 @@ export interface PromotedRow {
 }
 
 /**
- * After a write that may have opened a spot: move the first in line up (ADR 0021), in the same
+ * After a write that may have opened a spot: move the first in line up (ADR 0022), in the same
  * transaction, and queue their "you moved up" (delivered after the response; commands never send).
  * `before` is the event's capacity and number in before the write; `touched` the people it set.
  */

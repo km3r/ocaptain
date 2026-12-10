@@ -385,7 +385,7 @@ async function queue(
 
 /**
  * Someone moved from the waitlist to in: by an organizer's set_rsvps, or by themselves when a spot
- * opened (ADR 0021). Queued in the same transaction.
+ * opened (ADR 0022). Queued in the same transaction.
  */
 export async function queueMovedUp(
   db: Queryable,

@@ -1,4 +1,4 @@
-# 0021: The waitlist moves up by itself while RSVPs are open
+# 0022: The waitlist moves up by itself while RSVPs are open
 
 - Status: accepted (2026-12-09)
 - Amends: [ADR 0016](0016-web-push.md) (`moved_up` now also follows an automatic move), DESIGN §9 Q1 (answered)

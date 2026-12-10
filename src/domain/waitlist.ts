@@ -1,5 +1,5 @@
 /**
- * The waitlist (DESIGN §4, ADR 0021): who's next in line on a full event, and who moves up by
+ * The waitlist (DESIGN §4, ADR 0022): who's next in line on a full event, and who moves up by
  * themselves when a spot opens. Pure, so set_rsvps, update_event, the player views and Needs
  * attention agree on one order.
  */
@@ -9,7 +9,7 @@ import type { RsvpStatus } from "./types";
 export interface WaitlistRow {
   personId: string;
   status: RsvpStatus;
-  /** When they joined the waitlist (this time round). Null on rows from before ADR 0021. */
+  /** When they joined the waitlist (this time round). Null on rows from before ADR 0022. */
   waitlistedAt: Date | null;
   /** When the row last changed: the fallback for rows without `waitlistedAt`. */
   updatedAt: Date;
@@ -77,7 +77,7 @@ export interface PromotionInput {
 /**
  * Who moves up from the waitlist to in, first in line first. Only when this write opened a spot
  * (someone in dropped, or the capacity went up or was cleared) and the waitlist moves by itself;
- * then it fills every open spot, so spots left open before (by hand, before ADR 0021) fill too.
+ * then it fills every open spot, so spots left open before (by hand, before ADR 0022) fill too.
  * Swapping one person in for another opens nothing.
  */
 export function promotions({ event, before, rows, touched, now }: PromotionInput): string[] {

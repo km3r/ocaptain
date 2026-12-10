@@ -17,7 +17,7 @@ export interface RsvpChange {
   name: string;
   from: RsvpStatus | null;
   to: RsvpStatus;
-  /** True when they moved up from the waitlist by themselves, because this write opened a spot (ADR 0021). */
+  /** True when they moved up from the waitlist by themselves, because this write opened a spot (ADR 0022). */
   promoted?: true;
 }
 
@@ -25,7 +25,7 @@ const rowState = z.object({
   status: rsvpStatus,
   note: z.string().nullable(),
   setBy: z.enum(["organizer", "player"]),
-  /** ms; absent in undo data from before ADR 0021. */
+  /** ms; absent in undo data from before ADR 0022. */
   waitlistedAt: z.number().nullable().optional(),
 });
 
@@ -93,7 +93,7 @@ export const setRsvps = defineWrite({
       const cur = existing.find((r) => r.personId === p.id);
       const note = want.note === undefined ? (cur?.note ?? null) : want.note;
       if (cur && cur.status === want.status && cur.note === note) continue;
-      // The line's order: a new note keeps your place (ADR 0021).
+      // The line's order: a new note keeps your place (ADR 0022).
       const waitlistedAt = nextWaitlistedAt(cur, want.status, ctx.now);
       if (cur) {
         await ctx.db
@@ -130,7 +130,7 @@ export const setRsvps = defineWrite({
       });
     }
 
-    // Someone in dropped: the first in line moves up, in this same write (ADR 0021).
+    // Someone in dropped: the first in line moves up, in this same write (ADR 0022).
     if (undo.length) {
       const promoted = await promoteFromWaitlist(
         ctx,

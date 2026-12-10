@@ -373,7 +373,7 @@ export interface RsvpView {
   note: string | null;
   setBy: "organizer" | "player";
   updatedAt: string;
-  /** Their place on the waitlist (1 = next in, ADR 0021), or null. */
+  /** Their place on the waitlist (1 = next in, ADR 0022), or null. */
   waitlistPlace: number | null;
 }
 
