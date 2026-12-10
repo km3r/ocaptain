@@ -113,8 +113,8 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
           position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short.
         </p>
         <p>
-          Home’s <b>Needs attention</b> lists what to do next, most urgent first: a game soon that’s short, maybes to
-          chase, money to lock.
+          Home’s <b>Needs attention</b> lists what to do next for the games ahead, most urgent first: a game soon that’s
+          short, maybes to chase. From games that are over, only money still owed stays on it.
         </p>
       </>
     ),
