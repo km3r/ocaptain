@@ -251,7 +251,6 @@ export function snapshot(b: EventBundle): EventSnapshot {
     lineupCount: b.lineups.length,
     capacity: b.ev.capacity,
     waitlist: waitlistOrder(b.rsvps.map((r) => ({ ...r, name: r.person.name }))).map((r) => r.personId),
-    hasAlbum: !!(b.ev.albumUrl ?? b.series?.albumUrl),
     charges: b.charges.map((c) => ({ id: c.id, label: c.label, status: c.status, shares: c.shares })),
   };
 }

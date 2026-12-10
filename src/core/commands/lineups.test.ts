@@ -124,7 +124,7 @@ describe("upsert_lineup", () => {
     expect(tw.slots.some((x) => x.person?.name === "Diego")).toBe(false);
     // The automatic bench isn't reported as a change of its own.
     const [entry] = (await t.ok(t.ctx(), listActivity, { limit: 1 })).entries;
-    expect(entry?.summary).toBe("Week 4 vs Net Results: “Plan A · Diego mid” single middle");
+    expect(entry?.summary).toBe("Week 4 vs Net Results: “Plan A · Diego mid” middle typewriting");
     const back = await t.ok(t.ctx(), upsertLineup, { lineupId: plans.a, system: "standard" });
     expect(who(back, "MB2")).toBeNull();
     expect(who(back, "L")).toBe("Tasha");

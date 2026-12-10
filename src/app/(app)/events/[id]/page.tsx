@@ -233,7 +233,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                             {l.isPrimary && <span className="text-accent"> ★ (using this one)</span>}
                           </span>
                           <span className="text-[13px] text-muted">
-                            {l.system === "typewriter" ? "Single middle" : "Standard"}
+                            {l.system === "typewriter" ? "Middle typewrites" : "Standard"}
                           </span>
                         </span>
                         <span className="flex items-center gap-2">
@@ -450,9 +450,7 @@ function CoverageSummary({ coverage, subs }: { coverage: CoverageView; subs: Sub
   return (
     <div className="mx-2 mb-1 flex flex-col gap-2 py-1">
       <CoverageChips coverage={coverage} />
-      {coverage.system === "typewriter" && (
-        <p className="text-[13px] text-muted">Counts a single middle (house rule).</p>
-      )}
+      {coverage.system === "typewriter" && <p className="text-[13px] text-muted">Middle typewriting</p>}
       {line && (
         <p className="rounded-xl border border-warn-line bg-warn-tint px-3 py-2 text-sm text-warn-ink">{line}</p>
       )}
