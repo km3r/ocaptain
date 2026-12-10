@@ -53,7 +53,7 @@ Crew ──< Person ──< PersonPosition
 ```
 
 - **Crew**: the top-level pool ("Our volleyball people"). Owns everything. One user can belong to multiple crews. Has an optional emoji and a decorative colour (§6.1).
-- **Person**: a player in the pool. Name, nickname, **positions ranked by preference**, optional contact (phone), payment handle (Venmo/CashApp/Zelle, free text), optional _lineup category_ for coed rules (see §5), notes, active/archived.
+- **Person**: a player in the pool. Name, nickname, **positions ranked by preference**, optional contact (phone), payment handle (Venmo/CashApp/Zelle, free text), optional _lineup category_ for coed rules (see §5), notes, active/archived. One human on the list twice ("Sam" and "Sam R") can be **merged** into one person ([ADR 0023](decisions/0023-merge-people.md)): the kept person's name and details stay (blanks filled from the other), and everything else moves to them: RSVPs (where both answered, the later answer), lineup spots, rosters, shares as they are (two shares of one charge become one line with both amounts), links, account and devices. Refused when each has their own account, or when one charge has a paid and an unpaid share of theirs. It can't be undone; the preview lists every change.
 - **Venue**: name, address, map link, court notes ("court 3 is the bad one", parking).
 - **Series**: a group of events that share settings. Kind (`league | tournament | pickup | open_gym`), **format** (see §5), default venue, **chat link** (+ label like "GroupMe"), season roster (subset of people), fee, **house rules** (coed minimum; whether single-middle typewriter lineups are allowed, §5.1). A finished season can be **archived**: hidden from the series list, its shared RSVP link off, history and money kept, events left as they are.
   - Pickup events can live without a series (ad-hoc).
@@ -142,7 +142,7 @@ In rotation 3 the plain rotation would put the middle right back (zone 1) and th
 /events/[id]/lineups/[l] Lineup builder (starting rotation, order, court, options, checks)
 /series/[id]            Series: next games (rest folded), roster (folded), share, settings, season charges
 /people                 Roster pool: positions, balance (attendance % later)
-/people/[id]            Person: positions, games and money; "Edit details" folded; one "Private link" card (link and account)
+/people/[id]            Person: positions, games and money; "Edit details" folded; one "Private link" card (link and account); "More options": merge a duplicate in
 /money                  Outstanding balances across everything (who owes, drafts, open, settled)
 /events/[id]/money      Event money: collected, charges with shares, mark paid, change the split, who-owes text
 /series/[id]/money      Series charges (season fee over the roster)
@@ -307,6 +307,8 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 - `suggest_people` (read; also checks `community`): people the organizer played with who are findable and not in this crew, with a plain reason and any open invite, plus `fromYourCrews` (people in other crews they organize). With `eventId`: only people happy to sub who'd fill what the game is short of.
 - `invite_player` (write, `community` plus `schedule`; not consequential, owner's call; undo takes it back while unanswered; `personId` names an unlinked person already on the list, from `suggest_people` `onList` / `unlinked`, whom joining links instead of adding someone new) and `revoke_player_invite` (`schedule`). `create_person` takes `copyFrom` (needs `community`): name and positions only. `get_person` returns `profile` (positions, happy to sub) for linked people. `update_crew` takes `playedWithSuggestions`; `get_crew` returns it and `playerInvites`.
 - Account-level, not commands (like claiming a link): saving a profile, answering an invite, hiding someone, the account calendar feed and account push (`src/core/community.ts`, `src/core/push.ts`).
+
+**Merging people** ([ADR 0023](decisions/0023-merge-people.md)): `merge_people { keep, duplicate }` (consequential, `admin`, plus `money` when shares or collected charges move; not undoable). The preview's `lines` say what moves; `undoable` is false. Refused (`rejected`) for two accounts (hint: `unlink_account`) or a charge with one paid and one unpaid share of theirs (hint: `resplit_charge` without the unpaid one).
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 
