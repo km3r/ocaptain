@@ -4,6 +4,8 @@ import { createDb } from "@/db/client";
 import { migrateDb } from "@/db/migrate";
 import * as s from "@/db/schema";
 import {
+  accountPersonIn,
+  claimFromSharedLink,
   claimPlayerLink,
   createCrew,
   crewHolding,
@@ -12,6 +14,8 @@ import {
   labelCrews,
   listMemberships,
   listMyPlayers,
+  sharedLinkAccount,
+  sharedLinkOpensAs,
   unlinkMyAccount,
 } from "./account";
 import { execute, issuePlayerLink } from "./commands";
@@ -156,7 +160,60 @@ describe("player accounts (ADR 0011)", () => {
     await expect(claimPlayerLink(t.db, "u-jo", LINK_SECRET, priyaLink, NOW)).rejects.toThrow(/already Jordan/);
 
     const [entry] = await t.db.select().from(s.activity).where(eq(s.activity.command, "claim_player_link"));
-    expect(entry).toMatchObject({ actorKind: "player", actorPersonId: t.seeded.people.jordan });
+    // The account is named, so a captain who claimed someone's link shows as one (review 2026-12-10 #2).
+    expect(entry).toMatchObject({ actorKind: "player", actorPersonId: t.seeded.people.jordan, actorUserId: "u-jo" });
+  });
+
+  it("keeps a name picked on a shared link on an account; undone by taking it off (ADR 0024)", async () => {
+    const crewId = t.seeded.crewId;
+    const jordan = t.seeded.people.jordan;
+    expect(await sharedLinkAccount(t.db, null, crewId, jordan)).toBe("sign_in");
+    expect(await sharedLinkAccount(t.db, "u-jo", crewId, jordan)).toBe("claim");
+
+    const mine = await claimFromSharedLink(t.db, "u-jo", crewId, jordan, NOW);
+    expect(mine).toMatchObject({ personId: jordan, crewName: "Thursday Crew" });
+    expect(await listMyPlayers(t.db, "u-jo")).toEqual([mine]);
+    expect(await accountPersonIn(t.db, "u-jo", crewId)).toEqual({ id: jordan, name: "Jordan", archived: false });
+    expect(await sharedLinkAccount(t.db, "u-jo", crewId, jordan)).toBe("yours");
+    // Someone else's now, and one person per account in a crew.
+    expect(await sharedLinkAccount(t.db, "u-other", crewId, jordan)).toBeNull();
+    expect(await sharedLinkAccount(t.db, null, crewId, jordan)).toBeNull();
+    expect(await sharedLinkAccount(t.db, "u-jo", crewId, t.seeded.people.priya)).toBeNull();
+    await expect(claimFromSharedLink(t.db, "u-other", crewId, jordan, NOW)).rejects.toThrow(/another account/);
+    await expect(claimFromSharedLink(t.db, "u-jo", crewId, t.seeded.people.priya, NOW)).rejects.toThrow(
+      /already Jordan/,
+    );
+    const [entry] = await t.db.select().from(s.activity).where(eq(s.activity.command, "claim_from_shared_link"));
+    expect(entry).toMatchObject({ actorKind: "player", actorPersonId: jordan, actorUserId: "u-jo" });
+
+    // A mistake comes undone the way any claim does.
+    await unlinkMyAccount(t.db, "u-jo", jordan, NOW);
+    expect(await sharedLinkAccount(t.db, "u-other", crewId, jordan)).toBe("claim");
+  });
+
+  it("opens a shared link as the picked name, unless that's another account's person and this one is on the list", async () => {
+    const crewId = t.seeded.crewId;
+    const { jordan, priya } = t.seeded.people;
+    expect(await sharedLinkOpensAs(t.db, null, crewId, null)).toBeNull();
+    expect(await sharedLinkOpensAs(t.db, null, crewId, priya)).toBe(priya);
+    await claimFromSharedLink(t.db, "u-jo", crewId, jordan, NOW);
+    // Signed in and on the list: their own person when nothing's picked, or when the pick is someone else's account.
+    expect(await sharedLinkOpensAs(t.db, "u-jo", crewId, null)).toBe(jordan);
+    expect(await sharedLinkOpensAs(t.db, "u-jo", crewId, priya)).toBe(priya); // an unlinked pick: answering for them
+    await claimFromSharedLink(t.db, "u-other", crewId, priya, NOW);
+    expect(await sharedLinkOpensAs(t.db, "u-jo", crewId, priya)).toBe(jordan);
+    // Not on the list: the pick stands.
+    expect(await sharedLinkOpensAs(t.db, "u-new", crewId, priya)).toBe(priya);
+  });
+
+  it("can't keep an archived person or one from another crew from a shared link", async () => {
+    await t.db.update(s.people).set({ archivedAt: NOW }).where(eq(s.people.id, t.seeded.people.jordan));
+    await expect(claimFromSharedLink(t.db, "u-jo", t.seeded.crewId, t.seeded.people.jordan, NOW)).rejects.toThrow(
+      /isn't in the crew/,
+    );
+    await expect(claimFromSharedLink(t.db, "u-jo", "another-crew", t.seeded.people.priya, NOW)).rejects.toThrow(
+      /isn't in the crew/,
+    );
   });
 
   it("refuses dead links, and stops listing archived people", async () => {

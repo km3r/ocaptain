@@ -16,7 +16,16 @@ import { DEAD_LINK_PREVIEW, linkPreview, publicOrigin } from "@/lib/link-preview
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, picked } from "@/lib/rsvp-link";
 import { read } from "@/lib/run";
-import { answerAllAction, joinAction, linkPushAction, linkRsvpAction, pickNameAction } from "./actions";
+import { sharedLinkAccount, sharedLinkOpensAs } from "@/core/account";
+import { getSessionUser } from "@/lib/session";
+import {
+  answerAllAction,
+  joinAction,
+  linkClaimAction,
+  linkPushAction,
+  linkRsvpAction,
+  pickNameAction,
+} from "./actions";
 import { NameButtons } from "./NameButtons";
 
 /*
@@ -81,8 +90,12 @@ async function SharedRsvpContent({ token: tokenP }: { token: Promise<string> }) 
   if (limited) return <Notice title="Slow down a little">{limited}</Notice>;
   const session = await linkSession(token);
   if (!session) return <Notice title="Link not working">{DEAD_RSVP_LINK}</Notice>;
-  const personId = await picked(session.target.crewId);
+  const crewId = session.target.crewId;
+  // Who's answering: the name picked on this device, else the signed-in account's own person here (ADR 0024).
+  const user = await getSessionUser();
+  const personId = await sharedLinkOpensAs(db(), user?.id ?? null, crewId, await picked(crewId));
   const v = await read(session.ctx, getRsvpLinkView, personId ? { person: personId } : {});
+  const account = v.me ? await sharedLinkAccount(db(), user?.id ?? null, crewId, v.me.id) : null;
   const series = v.link.kind === "series";
   const crewLink = v.link.kind === "crew";
   // An event link's header shows the event itself; its card then only needs the answer and who's in.
@@ -131,8 +144,32 @@ async function SharedRsvpContent({ token: tokenP }: { token: Promise<string> }) 
             <p className="flex min-h-11 items-center">
               <span>
                 Answering as <strong>{v.me.name}</strong>
+                {account === "yours" && <span className="text-ink-2"> · on your account</span>}
               </span>
             </p>
+            {account === "claim" && (
+              <ActionForm action={linkClaimAction} className="border-t border-line py-2">
+                <input type="hidden" name="token" value={token} />
+                <input type="hidden" name="personId" value={v.me.id} />
+                <p className="text-ink-2">
+                  Signed in as {user?.name}. Keep {v.me.greeting}’s games on your account, to see them at My games on
+                  any device.
+                </p>
+                <SubmitButton className={btn.secondary} pendingLabel="Saving…">
+                  This is me: keep it on my account
+                </SubmitButton>
+              </ActionForm>
+            )}
+            {account === "sign_in" && (
+              <p className="flex min-h-11 items-center border-t border-line">
+                <a
+                  href={`/sign-in?next=${encodeURIComponent(`/r/${token}`)}`}
+                  className="text-ink-2 underline underline-offset-4"
+                >
+                  Keep your games on an account (optional)
+                </a>
+              </p>
+            )}
             <details className="border-t border-line">
               <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-accent">
                 Not {v.me.greeting}? Switch or add your name

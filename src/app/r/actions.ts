@@ -9,6 +9,7 @@ import { answered as answeredOne, answeredAll } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { answerByLink, execute, getRsvpLinkView, joinByLink } from "@/core/commands";
 import { PushError, removePushSubscription, saveSharedPushSubscription } from "@/core/push";
+import { AccountError, accountPersonIn, claimFromSharedLink } from "@/core/account";
 import { db } from "@/db/client";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import { str, type FormState } from "@/lib/forms";
@@ -16,6 +17,7 @@ import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
 import { flushPushSoon } from "@/lib/push";
 import { failMessage } from "@/lib/run";
+import { getSessionUser } from "@/lib/session";
 
 /**
  * Refresh the link page, whichever URL it was opened at: /r/<token> or /r/<slug>/<token> (ADR 0018). Link pages
@@ -38,7 +40,10 @@ export async function pickNameAction(_prev: FormState, fd: FormData): Promise<Fo
   return null;
 }
 
-/** "Not on the list?": add a name (or find the person who has it) and pick it. */
+/**
+ * "Not on the list?": add a name, find the person who has it, or bring back an archived one, and pick it.
+ * Signed in (ADR 0024), a brand-new name is kept on the account.
+ */
 export async function joinAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const token = str(fd, "token") ?? "";
   const ip = await clientIp();
@@ -48,16 +53,54 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
   if (!session) return { error: DEAD_RSVP_LINK };
   const limited = await overLimit(["linkJoin", `${session.target.kind}:${session.target.id}`]);
   if (limited) return { error: limited };
+  const crewId = session.target.crewId;
   const r = await execute(session.ctx, joinByLink, { name: str(fd, "name") ?? "" });
   if (!r.ok) return { error: failMessage(r) };
   if (r.status !== "done") return null;
-  await rememberPick(session.target.crewId, r.result.person.id);
+  const person = r.result.person;
+  const user = await getSessionUser();
+  // Only a name this account just made: an existing one is someone's history, kept with "This is me" instead.
+  if (user && r.result.created && !(await accountPersonIn(db(), user.id, crewId)))
+    await claimFromSharedLink(db(), user.id, crewId, person.id).catch((e) => {
+      if (!(e instanceof AccountError)) throw e;
+    });
+  await rememberPick(crewId, person.id);
   refreshLinks();
-  // join_by_link queued "new name" for captains who turned it on.
-  if (r.result.created) flushPushSoon(session.target.crewId);
+  // join_by_link queued "new name" (or "is back") for captains who turned it on.
+  if (r.result.created || r.result.restored) flushPushSoon(crewId);
   return {
-    ok: r.result.created ? `Added ${r.result.person.name}. Now answer below.` : `Found you, ${r.result.person.name}.`,
+    ok: r.result.created
+      ? `Added ${person.name}. Now answer below.`
+      : r.result.restored
+        ? `Welcome back, ${person.name}. Now answer below.`
+        : `Found you, ${person.name}.`,
   };
+}
+
+/**
+ * "This is me: keep it on my account" (ADR 0024): the picked name, on the signed-in account. An honor system,
+ * like the link; undone by taking the account off at My games, or by a captain unlinking it.
+ */
+export async function linkClaimAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  if (!user) return { error: "Sign in first." };
+  const token = str(fd, "token") ?? "";
+  const limited = await overLimit(["linkIp", await clientIp()], ["claimUser", user.id]);
+  if (limited) return { error: limited };
+  const session = await linkSession(token);
+  if (!session) return { error: DEAD_RSVP_LINK };
+  const view = await execute(session.ctx, getRsvpLinkView, { person: str(fd, "personId") ?? "" });
+  if (!view.ok) return { error: failMessage(view) };
+  if (view.status !== "done" || !view.result.me) return { error: "That name isn't in the crew anymore. Pick again." };
+  try {
+    await claimFromSharedLink(db(), user.id, session.target.crewId, view.result.me.id);
+  } catch (e) {
+    if (e instanceof AccountError) return { error: e.message };
+    throw e;
+  }
+  await rememberPick(session.target.crewId, view.result.me.id);
+  refreshLinks();
+  return { ok: "Saved. Your games are at My games too. Not you? Take it off there." };
 }
 
 /** Series links: one answer for every game the person can still answer. Each is its own answer_by_link. */

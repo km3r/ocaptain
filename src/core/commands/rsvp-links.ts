@@ -48,9 +48,8 @@ import { setRsvps } from "./rsvps";
 import { optText } from "./schemas";
 import { loadEventBundles, type EventBundle } from "./views";
 
-/** How far ahead a series link lists events, and how many at most. */
-export const SERIES_LINK_DAYS = 120;
-const SERIES_LINK_MAX_EVENTS = 20;
+/** A series link lists the whole rest of the series (review 2026-12-10), up to this many games. */
+const SERIES_LINK_MAX_EVENTS = 100;
 /** How far ahead the crew link lists games (ADR 0014), and how many at most. */
 export const CREW_LINK_DAYS = 30;
 const CREW_LINK_MAX_EVENTS = 30;
@@ -298,7 +297,7 @@ export interface RsvpLinkView {
   look: CrewLook;
   link: { kind: RsvpLinkKind; id: string; title: string };
   /**
-   * The event; the series' events in the next SERIES_LINK_DAYS days; or, on the crew link, its games in the
+   * The event; the rest of the series' events; or, on the crew link, its games in the
    * next CREW_LINK_DAYS days (once a name is picked, the ones that person can answer: like their player link).
    * `my*` fields are for `me`.
    */
@@ -355,7 +354,6 @@ async function linkBundles(ctx: RunContext, t: Target): Promise<EventBundle[]> {
   return loadEventBundles(ctx.db, ctx.crewId, {
     seriesId: t.id,
     from: new Date(ctx.now.getTime() - RECENT_MS),
-    to: new Date(ctx.now.getTime() + SERIES_LINK_DAYS * 86_400_000),
     includeCancelled: true,
     limit: SERIES_LINK_MAX_EVENTS,
   });
@@ -534,7 +532,7 @@ export const joinByLink = defineWrite({
   name: "join_by_link",
   title: "Add my name on a shared link",
   description:
-    "Someone on a shared RSVP link who isn't on its list adds their name. If an active person in the crew already has that name (or nickname), that person is picked instead of adding a duplicate. Only while someone can answer on the link. Shared links only.",
+    "Someone on a shared RSVP link who isn't on its list adds their name. If an active person in the crew already has that name (or nickname), that person is picked instead of adding a duplicate; if an archived one does, they're brought back (restored: true). Only while someone can answer on the link. Shared links only.",
   scope: "rsvp",
   forLinks: true,
   idempotent: false,
@@ -549,18 +547,43 @@ export const joinByLink = defineWrite({
       throw new CommandError("rejected", "Nobody can answer here right now, so there's nothing to add your name to.");
 
     const lower = name.toLocaleLowerCase();
-    const [same] = (
-      await ctx.db
-        .select()
-        .from(s.people)
-        .where(and(eq(s.people.crewId, ctx.crewId), isNull(s.people.archivedAt)))
-    ).filter((p) => p.name.toLocaleLowerCase() === lower || p.nickname?.toLocaleLowerCase() === lower);
+    const named = (p: PersonRow) => p.name.toLocaleLowerCase() === lower || p.nickname?.toLocaleLowerCase() === lower;
+    const crewPeople = await ctx.db.select().from(s.people).where(eq(s.people.crewId, ctx.crewId));
+    const same = crewPeople.find((p) => !p.archivedAt && named(p));
     if (same)
       return {
-        result: { person: { id: same.id, name: same.name }, created: false },
+        result: { person: { id: same.id, name: same.name }, created: false, restored: false },
         summary: `${same.name} picked their name on the ${t.title} link`,
         noop: true,
       };
+
+    // Someone the captain archived comes back as themselves, history and all, not as a second person
+    // (review 2026-12-10 #7). The most recently archived, if two had the name.
+    const gone = crewPeople
+      .filter((p) => p.archivedAt && named(p))
+      .sort((a, z) => (z.archivedAt?.getTime() ?? 0) - (a.archivedAt?.getTime() ?? 0))[0];
+    if (gone) {
+      await ctx.db.update(s.people).set({ archivedAt: null }).where(eq(s.people.id, gone.id));
+      await queueCaptains(
+        ctx.db,
+        ctx.crewId,
+        {
+          kind: "new_name",
+          key: `new_name:${gone.id}:${ctx.now.getTime()}`,
+          title: `${gone.name} is back`,
+          body: `They added their name on ${link.kind === "crew" ? "the crew’s RSVP link" : `the link for ${t.title}`}, so they’re on your list again.`,
+          url: `/people/${gone.id}`,
+          eventId: null,
+        },
+        ctx.now,
+      );
+      return {
+        result: { person: { id: gone.id, name: gone.name }, created: false, restored: true },
+        summary: `${gone.name} came back on the ${t.title} link`,
+        // Undo archives them again, as undoing an added name does.
+        undo: { personId: gone.id },
+      };
+    }
 
     const [p] = await ctx.db.insert(s.people).values({ crewId: ctx.crewId, name, positions: [] }).returning();
     if (!p) throw new Error("insert returned no row");
@@ -579,7 +602,7 @@ export const joinByLink = defineWrite({
       ctx.now,
     );
     return {
-      result: { person: { id: p.id, name: p.name }, created: true },
+      result: { person: { id: p.id, name: p.name }, created: true, restored: false },
       summary:
         link.kind === "crew"
           ? `${p.name} added their name on the crew's RSVP link`

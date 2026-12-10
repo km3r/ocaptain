@@ -44,7 +44,7 @@ export function InviteCard({ invite }: { invite: MyInvite }) {
       <form action={action} className="flex flex-col gap-2">
         <input type="hidden" name="inviteId" value={invite.id} />
         <div className="flex flex-wrap gap-2">
-          {invite.event ? (
+          {invite.event?.open ? (
             <>
               <SubmitButton
                 name="answer"
