@@ -49,6 +49,23 @@ describe("reading lineups", () => {
     );
   });
 
+  it("get_event shows who's in each spot, the same as get_lineup, and no categories", async () => {
+    const e = await t.ok(t.ctx(), getEvent, { eventId: thu() });
+    for (const id of Object.values(plans)) {
+      const fromEvent = e.lineups.find((l) => l.id === id);
+      expect(fromEvent?.slots).toEqual((await t.ok(t.ctx(), getLineup, { lineupId: id })).slots);
+    }
+    expect(e.lineups.find((l) => l.id === plans.c)?.slots.map((x) => x.label)).toEqual([
+      "S",
+      "OH1",
+      "MB",
+      "OPP",
+      "OH2",
+      "L",
+    ]);
+    expect(JSON.stringify(e.lineups)).not.toMatch(/lineupCategory|"F"/);
+  });
+
   it("get_lineup gives spots in serve order, labels for the system, and no categories", async () => {
     const c = await t.ok(t.ctx(), getLineup, { lineupId: plans.c });
     expect(c.system).toBe("typewriter");
