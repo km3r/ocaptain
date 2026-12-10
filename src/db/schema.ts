@@ -503,7 +503,7 @@ export const series = sqliteTable(
     rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     coedCategory: text("coed_category"),
     coedMinOnCourt: integer("coed_min_on_court"),
-    /** House rule: lineups may use a single front-row-locked middle (typewriter). */
+    /** House rule: lineups may use a single middle who stays at the net, with a rotating libero (typewriter). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }).notNull().default(false),
     /** Cover emoji its events show unless they set their own (ADR 0015). Null = the crew emoji. */
     coverEmoji: text("cover_emoji"),
@@ -617,6 +617,8 @@ export const lineups = sqliteTable(
     name: text("name").notNull(),
     /** "typewriter" only where the house rule allows it (checked by checkLineup). */
     system: text("system", { enum: LINEUP_SYSTEMS }).notNull().default("standard"),
+    /** Rotation the team starts in, 1..n: rotation 1 has the first serve-order slot (the setter) in zone 1. */
+    startRotation: integer("start_rotation").notNull().default(1),
     isPrimary: integer("is_primary", { mode: "boolean" }).notNull().default(false),
     version: version(),
     createdAt: createdAt(),

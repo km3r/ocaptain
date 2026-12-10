@@ -6,7 +6,7 @@
  *    versatile OH/MB isn't spent on outside when they're the only middle.
  *    A format has at most 7 slots, so a DP over filled-slot sets is instant.
  * 2. The libero, from people who list it.
- * 3. The "anyone" slots (FLEX, rec 6s, hitters), with whoever's left.
+ * 3. The "anyone" slots (rec 6s, hitters), with whoever's left.
  */
 import { lineupSlots, type FormatDef, type LineupSystem, type SlotDef } from "./formats";
 import type { Attendee } from "./types";

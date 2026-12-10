@@ -26,8 +26,6 @@ export interface SlotDef {
   offRotation?: boolean;
   /** Optional slots don't count as "short" in coverage when empty. */
   optional?: boolean;
-  /** Typewriter middle: never leaves the front row (4 → 3 → 2 → back to 4). */
-  frontRowLock?: boolean;
 }
 
 export interface FormatDef {
@@ -35,26 +33,28 @@ export interface FormatDef {
   label: string;
   /** Players on court at once (0 for headcount-only formats). */
   onCourt: number;
-  /** Slots in serve order first (rotation order), then off-rotation slots. */
+  /**
+   * Rotation slots in serve order, which is also where they stand in rotation 1: zone 1 (right back),
+   * then counter-clockwise 2, 3, 4, 5, 6. Off-rotation slots (the libero box) come last.
+   */
   slots: readonly SlotDef[];
   /** Position the libero replaces when that player is in the back row. */
   liberoReplaces?: Position;
   /**
-   * Single-middle "typewriter" house rule, if this format supports it:
-   * `middle` becomes the front-row-locked MB, `flex` becomes a FLEX slot
-   * (anyone). See docs/DESIGN.md §5 and ADR 0004.
+   * Single-middle "typewriter" house rule, if this format supports it: the `libero` slot (the second
+   * middle) becomes a libero who rotates with everyone else, and the libero box goes away. The one middle
+   * and that libero trade places whenever the rotation takes the middle to the back row. See DESIGN §5.1
+   * and ADR 0020.
    */
-  typewriter?: { middle: string; flex: string };
+  typewriter?: { middle: string; libero: string };
 }
 
-/** How a lineup rotates. `typewriter` = single middle locked to the front row. */
+/** How a lineup rotates. `typewriter` = single middle who stays at the net. */
 export const LINEUP_SYSTEMS = ["standard", "typewriter"] as const;
 export type LineupSystem = (typeof LINEUP_SYSTEMS)[number];
 
-/** Slot key that replaces the second middle in a typewriter lineup. */
-export const FLEX_KEY = "FLEX";
-/** Front-row zones the typewriter middle walks through, left to right, then back to 4. */
-export const TYPEWRITER_PATH = [4, 3, 2] as const;
+/** Slot key of the libero (the box in standard lineups, a rotation spot in single-middle ones). */
+export const LIBERO_KEY = "L";
 
 export const FORMAT_IDS = ["6s_5-1", "6s_6-2", "6s_rec", "4s", "2s", "open"] as const;
 export type FormatId = (typeof FORMAT_IDS)[number];
@@ -67,9 +67,8 @@ const slot = (key: string, position: Position | null, extra: Partial<SlotDef> = 
 });
 
 /**
- * 5-1 serve order puts the setter in zone 1 for rotation 1, with the
- * opposite across from the setter and the outsides and middles split
- * front/back.
+ * Rotation 1 (5-1): setter right back, then counter-clockwise outside, middle, opposite, outside, middle.
+ * The opposite sits across from the setter, and the outsides and middles split front/back.
  */
 export const FORMATS: Record<FormatId, FormatDef> = {
   "6s_5-1": {
@@ -77,14 +76,14 @@ export const FORMATS: Record<FormatId, FormatDef> = {
     label: "6s · 5-1",
     onCourt: 6,
     liberoReplaces: "MB",
-    typewriter: { middle: "MB1", flex: "MB2" },
+    typewriter: { middle: "MB1", libero: "MB2" },
     slots: [
       slot("S", "S"),
       slot("OH1", "OH"),
-      slot("MB2", "MB"),
+      slot("MB1", "MB"),
       slot("OPP", "OPP"),
       slot("OH2", "OH"),
-      slot("MB1", "MB"),
+      slot("MB2", "MB"),
       slot("L", "L", { offRotation: true, optional: true }),
     ],
   },
@@ -93,14 +92,14 @@ export const FORMATS: Record<FormatId, FormatDef> = {
     label: "6s · 6-2",
     onCourt: 6,
     liberoReplaces: "MB",
-    typewriter: { middle: "MB1", flex: "MB2" },
+    typewriter: { middle: "MB1", libero: "MB2" },
     slots: [
       slot("S1", "S"),
       slot("OH1", "OH"),
-      slot("MB2", "MB"),
+      slot("MB1", "MB"),
       slot("S2", "S"),
       slot("OH2", "OH"),
-      slot("MB1", "MB"),
+      slot("MB2", "MB"),
       slot("L", "L", { offRotation: true, optional: true }),
     ],
   },
@@ -139,43 +138,47 @@ export function supportsSystem(format: FormatDef, system: LineupSystem): boolean
 }
 
 /**
- * The slots a lineup actually uses. Typewriter turns the format's second
- * middle into FLEX and locks the other middle to the front row.
+ * The slots a lineup actually uses. Single middle turns the second middle into a libero who rotates with
+ * everyone (no libero box); the one middle is labelled plain "MB".
  */
 export function lineupSlots(format: FormatDef, system: LineupSystem = "standard"): SlotDef[] {
   if (system === "standard") return [...format.slots];
   const tw = format.typewriter;
-  if (!tw) throw new Error(`${format.id} doesn't support the typewriter system`);
-  return format.slots.map((s) => {
-    if (s.key === tw.middle) return { ...s, label: "MB", frontRowLock: true };
-    if (s.key === tw.flex) return { key: FLEX_KEY, label: FLEX_KEY, position: null };
-    return s;
+  if (!tw) throw new Error(`${format.id} doesn't support the single-middle system`);
+  return format.slots.flatMap((s) => {
+    if (s.offRotation) return [];
+    if (s.key === tw.middle) return [{ ...s, label: "MB" }];
+    if (s.key === tw.libero) return [{ key: LIBERO_KEY, label: LIBERO_KEY, position: "L" as const }];
+    return [s];
   });
 }
 
-/** Slots that rotate, in serve order (excludes the libero). */
+/** Slots that rotate, in serve order (excludes the libero box). */
 export function rotationSlots(format: FormatDef, system: LineupSystem = "standard"): SlotDef[] {
   return lineupSlots(format, system).filter((s) => !s.offRotation);
 }
 
-/** Rotations before the court repeats: n for standard, lcm(3, 5) = 15 for typewriter. */
-export function rotationCycle(format: FormatDef, system: LineupSystem = "standard"): number {
-  const n = rotationSlots(format, system).length;
-  return system === "typewriter" ? TYPEWRITER_PATH.length * (n - 1) : n;
+/** Rotations before the court repeats: one per player on the rotation. */
+export function rotationCount(format: FormatDef, system: LineupSystem = "standard"): number {
+  return rotationSlots(format, system).length;
 }
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
+/** Front-row zones for 6-person formats. */
+const FRONT_ROW_6: ReadonlySet<number> = new Set([2, 3, 4]);
+/** Back-row zones for 6-person formats. */
+const BACK_ROW_6 = [5, 6, 1] as const;
+
 /**
- * Map court zones (1..n) to slot keys for a rotation index (0-based).
+ * Map court zones (1..n) to slot keys for a rotation index (0-based: index 0 is rotation 1).
  *
- * Standard: players rotate clockwise (zone 2 moves to zone 1 to serve); at
- * rotation 0 the first serve-order slot is in zone 1.
+ * In rotation 1 the serve order stands in zones 1..n: zone 1 is right back, then counter-clockwise.
+ * Each rotation everyone moves one zone clockwise (zone 2 → 1 to serve, 1 → 6, …).
  *
- * Typewriter: the locked middle walks 4 → 3 → 2 → 4. The other five keep
- * their serve order and fill the remaining zones in zone order 1..6, so
- * each still moves one spot clockwise except on the carriage return, and
- * everyone but the middle serves in turn. Repeats every 15 rotations.
+ * Single middle: the middle and the libero stand opposite each other, so one is always front row and one
+ * back row. When the rotation brings the middle to the back row, they trade places: the middle stays at
+ * the net and the libero never plays front row.
  */
 export function zonesForRotation(
   format: FormatDef,
@@ -186,35 +189,41 @@ export function zonesForRotation(
   const zones = new Map<number, string>();
   const n = order.length;
   if (n === 0) return zones;
-
-  if (system === "standard") {
-    const r = mod(rotation, n);
-    order.forEach((s, i) => zones.set(mod(i - r, n) + 1, s.key));
-    return zones;
+  const r = mod(rotation, n);
+  order.forEach((s, i) => zones.set(mod(i - r, n) + 1, s.key));
+  const tw = format.typewriter;
+  if (system === "typewriter" && tw && n === 6) {
+    const zoneOf = (key: string) => [...zones].find(([, k]) => k === key)?.[0];
+    const mz = zoneOf(tw.middle);
+    const lz = zoneOf(LIBERO_KEY);
+    if (mz !== undefined && lz !== undefined && !FRONT_ROW_6.has(mz)) {
+      zones.set(lz, tw.middle);
+      zones.set(mz, LIBERO_KEY);
+    }
   }
-
-  const middle = order.find((s) => s.frontRowLock);
-  if (!middle || n !== 6) throw new Error("Typewriter needs a 6-person format with a locked middle");
-  const r = mod(rotation, rotationCycle(format, system));
-  const middleZone = TYPEWRITER_PATH[r % TYPEWRITER_PATH.length] ?? 4;
-  zones.set(middleZone, middle.key);
-  const free = [1, 2, 3, 4, 5, 6].filter((z) => z !== middleZone);
-  const others = order.filter((s) => s !== middle);
-  others.forEach((s, i) => {
-    const z = free[mod(i - r, others.length)];
-    if (z !== undefined) zones.set(z, s.key);
-  });
   return zones;
 }
 
-/** Back-row zones for 6-person formats. */
-const BACK_ROW_6 = [5, 6, 1] as const;
+/** The zone the first serve-order slot (the setter, in 5-1 and 6-2) stands in for a rotation index. */
+export function firstSlotZone(format: FormatDef, rotation: number, system: LineupSystem = "standard"): number | null {
+  const first = rotationSlots(format, system)[0];
+  if (!first) return null;
+  return [...zonesForRotation(format, rotation, system)].find(([, k]) => k === first.key)?.[0] ?? null;
+}
+
+/** Plain names for the six zones. */
+export const ZONE_NAMES: Record<number, string> = {
+  1: "right back",
+  2: "right front",
+  3: "middle front",
+  4: "left front",
+  5: "left back",
+  6: "middle back",
+};
 
 /**
- * Which slot the libero replaces in this rotation: the back-row slot whose
- * position is `liberoReplaces`. Null when the format has no libero rule, or
- * for typewriter lineups (no middle ever reaches the back row; the libero
- * subs for whoever the captain chooses).
+ * Which slot the libero replaces in this rotation: the back-row slot whose position is `liberoReplaces`.
+ * Null when the format has no libero rule, or for single-middle lineups (the libero is on the rotation).
  */
 export function liberoReplacesSlot(
   format: FormatDef,

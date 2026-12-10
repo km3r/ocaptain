@@ -605,6 +605,7 @@ export async function saveLineupAction(input: {
   version: number;
   name: string;
   system: LineupSystem;
+  startRotation: number;
   slots: Record<string, string>;
 }): Promise<SaveLineupResult> {
   const r = await write(input.crewId, upsertLineup, {
@@ -612,6 +613,7 @@ export async function saveLineupAction(input: {
     expectedVersion: input.version,
     name: input.name,
     system: input.system,
+    startRotation: input.startRotation,
     slots: input.slots,
     replaceSlots: true,
   });

@@ -62,7 +62,7 @@ describe("typewriter lineup", () => {
     const plan = row(await db.select().from(s.lineups).where(eq(s.lineups.name, "Plan C · single middle")));
     expect(plan.system).toBe("typewriter");
     const slots = await db.select().from(s.lineupSlots).where(eq(s.lineupSlots.lineupId, plan.id));
-    expect(slots.map((x) => x.slotKey).sort()).toEqual(["FLEX", "L", "MB1", "OH1", "OH2", "OPP", "S"]);
+    expect(slots.map((x) => x.slotKey).sort()).toEqual(["L", "MB1", "OH1", "OH2", "OPP", "S"]);
     const league = row(await db.select().from(s.series).where(eq(s.series.name, "Coed 6s Winter")));
     expect(league.allowTypewriter).toBe(true);
   });

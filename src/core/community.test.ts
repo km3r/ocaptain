@@ -198,6 +198,8 @@ describe("people you've played with", () => {
   });
 
   it("for a short game: only people happy to sub", async () => {
+    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
+    await t.db.update(s.series).set({ allowTypewriter: false });
     await tuesdayCoed();
     const forGame = () => t.ok(t.ctx(), suggestPeople, { eventId: t.seeded.thursdayId });
     expect((await forGame()).playedWith).toEqual([]);

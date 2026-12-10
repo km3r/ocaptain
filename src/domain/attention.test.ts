@@ -73,11 +73,7 @@ describe("computeAttention", () => {
     expect(words(flexers)[1]).toBe("8 are in, but only diego plays outside first (kim or lee can cover).");
   });
 
-  it("is system-aware: a single-middle primary lineup isn't short a middle", () => {
-    expect(kinds(computeAttention(now, [base({ system: "typewriter" })]))).toEqual([]);
-  });
-
-  it("with the single-middle rule on and no lineup, one middle isn't short a middle either", () => {
+  it("with the single-middle rule on, one middle isn't short a middle (whatever the lineups say)", () => {
     expect(kinds(computeAttention(now, [base({ allowTypewriter: true })]))).toEqual([]);
     expect(kinds(computeAttention(now, [base({ allowTypewriter: false })]))).toEqual(["short_positions"]);
   });
@@ -127,7 +123,7 @@ describe("computeAttention", () => {
   });
 
   it("asks for a lineup for positional events within 3 days, not for open gym", () => {
-    expect(kinds(computeAttention(now, [base({ lineupCount: 0, system: "typewriter" })]))).toEqual(["no_lineup"]);
+    expect(kinds(computeAttention(now, [base({ lineupCount: 0, allowTypewriter: true })]))).toEqual(["no_lineup"]);
     expect(computeAttention(now, [base({ format: FORMATS.open, lineupCount: 0, attendees: [a("x", [])] })])).toEqual(
       [],
     );
@@ -158,7 +154,7 @@ describe("computeAttention", () => {
       ],
     };
     const names = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
-    const upcoming = computeAttention(now, [base({ system: "typewriter", charges: [charge] })], { names });
+    const upcoming = computeAttention(now, [base({ allowTypewriter: true, charges: [charge] })], { names });
     expect(upcoming).toEqual([
       expect.objectContaining({ kind: "unpaid", severity: "medium", chargeId: "c1", detail: "Diego owes." }),
     ]);

@@ -1,87 +1,79 @@
 import { describe, expect, it } from "vitest";
 import { computeCoverage } from "./coverage";
-import { FLEX_KEY, FORMATS, liberoReplacesSlot, lineupSlots, rotationCycle, zonesForRotation } from "./formats";
+import { FORMATS, LIBERO_KEY, liberoReplacesSlot, lineupSlots, rotationCount, zonesForRotation } from "./formats";
 import { checkLineup, switchLineupSystem } from "./lineup";
 import type { Attendee } from "./types";
 
 const f51 = FORMATS["6s_5-1"];
 const tw = (r: number) => zonesForRotation(f51, r, "typewriter");
 const zoneOf = (zones: Map<number, string>, key: string) => [...zones].find(([, k]) => k === key)?.[0];
-/** Clockwise neighbour: the zone a player moves to on a normal rotation. */
+/** Clockwise neighbour: the zone a player moves to on a rotation. */
 const CLOCKWISE: Record<number, number> = { 2: 1, 1: 6, 6: 5, 5: 4, 4: 3, 3: 2 };
 const FRONT = new Set([2, 3, 4]);
 
-describe("typewriter slots", () => {
-  it("locks one middle to the front row and turns the other into FLEX", () => {
+describe("single-middle slots", () => {
+  it("keeps one middle and puts the libero in the second middle's spot, with no libero box", () => {
     const slots = lineupSlots(f51, "typewriter");
-    expect(slots.map((s) => s.key)).toEqual(["S", "OH1", FLEX_KEY, "OPP", "OH2", "MB1", "L"]);
-    expect(slots.find((s) => s.key === "MB1")).toMatchObject({ position: "MB", frontRowLock: true });
-    expect(slots.find((s) => s.key === FLEX_KEY)?.position).toBeNull();
+    expect(slots.map((s) => s.key)).toEqual(["S", "OH1", "MB1", "OPP", "OH2", LIBERO_KEY]);
+    expect(slots.find((s) => s.key === "MB1")).toMatchObject({ position: "MB", label: "MB" });
+    const libero = slots.find((s) => s.key === LIBERO_KEY);
+    expect(libero).toMatchObject({ position: "L" });
+    expect(libero?.offRotation).toBeFalsy();
+    expect(libero?.optional).toBeFalsy();
+  });
+
+  it("6-2 keeps both setters", () => {
+    expect(lineupSlots(FORMATS["6s_6-2"], "typewriter").map((s) => s.key)).toEqual([
+      "S1",
+      "OH1",
+      "MB1",
+      "S2",
+      "OH2",
+      LIBERO_KEY,
+    ]);
   });
 
   it("is only offered on 5-1 and 6-2", () => {
-    expect(FORMATS["6s_6-2"].typewriter).toBeDefined();
     for (const id of ["6s_rec", "4s", "2s", "open"] as const) {
       expect(() => lineupSlots(FORMATS[id], "typewriter")).toThrow();
     }
   });
 });
 
-describe("typewriter rotation", () => {
-  it("rotation 0: middle in zone 4, the rest in serve order around it", () => {
-    expect(Object.fromEntries(tw(0))).toEqual({ 1: "S", 2: "OH1", 3: FLEX_KEY, 4: "MB1", 5: "OPP", 6: "OH2" });
+describe("single-middle rotation", () => {
+  it("rotation 1: serve order from right back, counter-clockwise", () => {
+    expect(Object.fromEntries(tw(0))).toEqual({ 1: "S", 2: "OH1", 3: "MB1", 4: "OPP", 5: "OH2", 6: LIBERO_KEY });
   });
 
-  it("matches the rotation table in DESIGN §5.1", () => {
-    const row = (r: number) => [1, 2, 3, 4, 5, 6].map((z) => tw(r).get(z));
-    expect(row(1)).toEqual(["OH1", FLEX_KEY, "MB1", "OPP", "OH2", "S"]);
-    expect(row(2)).toEqual([FLEX_KEY, "MB1", "OPP", "OH2", "S", "OH1"]);
-    expect(row(3)).toEqual(["OPP", "OH2", "S", "MB1", "OH1", FLEX_KEY]);
-  });
-
-  it("the middle walks 4 → 3 → 2 and carriage-returns to 4", () => {
-    expect([0, 1, 2, 3, 4, 5].map((r) => zoneOf(tw(r), "MB1"))).toEqual([4, 3, 2, 4, 3, 2]);
-  });
-
-  it("fills all six zones with six different slots, every rotation", () => {
-    for (let r = 0; r < 15; r++) {
-      const z = tw(r);
-      expect([...z.keys()].sort()).toEqual([1, 2, 3, 4, 5, 6]);
-      expect(new Set(z.values()).size).toBe(6);
-    }
-  });
-
-  it("everyone else moves one spot clockwise, except on the carriage return", () => {
-    for (let r = 0; r < 15; r++) {
-      const carriageReturn = zoneOf(tw(r), "MB1") === 2;
-      if (carriageReturn) continue;
-      for (const key of ["S", "OH1", FLEX_KEY, "OPP", "OH2"]) {
+  it("everyone but the middle/libero pair moves one zone clockwise every rotation", () => {
+    for (let r = 0; r < 6; r++) {
+      for (const key of ["S", "OH1", "OPP", "OH2"]) {
         const from = zoneOf(tw(r), key);
-        expect(zoneOf(tw(r + 1), key), `${key} at rotation ${r}`).toBe(from && CLOCKWISE[from]);
+        expect(zoneOf(tw(r + 1), key), `${key} at rotation ${r + 1}`).toBe(from && CLOCKWISE[from]);
       }
     }
   });
 
-  it("the middle never serves or goes back row; the other five serve in turn", () => {
-    const servers = Array.from({ length: 15 }, (_, r) => tw(r).get(1));
-    expect(servers.slice(0, 5)).toEqual(["S", "OH1", FLEX_KEY, "OPP", "OH2"]);
-    expect(servers).not.toContain("MB1");
-    for (let r = 0; r < 15; r++) expect(FRONT.has(zoneOf(tw(r), "MB1") ?? 0)).toBe(true);
+  it("the middle stays at the net and the libero in the back row: they trade places", () => {
+    for (let r = 0; r < 6; r++) {
+      expect(FRONT.has(zoneOf(tw(r), "MB1") ?? 0), `rotation ${r + 1}`).toBe(true);
+      expect(FRONT.has(zoneOf(tw(r), LIBERO_KEY) ?? 0), `rotation ${r + 1}`).toBe(false);
+    }
+    // Rotation 3: the middle would be right back (zone 1), so the libero serves from there instead.
+    expect(Object.fromEntries(tw(2))).toEqual({ 1: LIBERO_KEY, 2: "OPP", 3: "OH2", 4: "MB1", 5: "S", 6: "OH1" });
   });
 
-  it("repeats every 15 rotations, not sooner", () => {
-    expect(rotationCycle(f51, "typewriter")).toBe(15);
-    expect(rotationCycle(f51, "standard")).toBe(6);
-    expect(tw(15)).toEqual(tw(0));
-    expect(tw(-1)).toEqual(tw(14));
-    for (let p = 1; p < 15; p++) expect(tw(p)).not.toEqual(tw(0));
+  it("fills all six zones and repeats every 6 rotations", () => {
+    expect(rotationCount(f51, "typewriter")).toBe(6);
+    for (let r = 0; r < 6; r++) {
+      expect([...tw(r).keys()].sort()).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(new Set(tw(r).values()).size).toBe(6);
+    }
+    expect(tw(6)).toEqual(tw(0));
+    expect(tw(-1)).toEqual(tw(5));
   });
 
-  it("standard rotation is unchanged", () => {
-    expect(zonesForRotation(f51, 1, "standard")).toEqual(zonesForRotation(f51, 1));
-  });
-
-  it("libero has no automatic replacement in typewriter", () => {
+  it("the libero is on the rotation, so there's no automatic replacement", () => {
     expect(liberoReplacesSlot(f51, 0, "typewriter")).toBeNull();
   });
 });
@@ -101,46 +93,49 @@ const people = [
   p("alex", ["OPP"]),
   p("tasha", ["L"]),
 ];
-const planC = { S: "maya", OH1: "jordan", FLEX: "diego", OPP: "alex", OH2: "priya", MB1: "sam", L: "tasha" };
+const planC = { S: "maya", OH1: "jordan", MB1: "sam", OPP: "alex", OH2: "priya", L: "tasha" };
 
-describe("typewriter checks and coverage", () => {
-  it("a clean single-middle lineup has no warnings when the series allows it", () => {
+describe("single-middle checks and coverage", () => {
+  it("a clean single-middle lineup has no warnings when the house rule allows it", () => {
     expect(checkLineup(f51, planC, people, { system: "typewriter", allowTypewriter: true })).toEqual([]);
   });
 
-  it("warns when the series house rule doesn't allow it", () => {
+  it("warns when the house rule doesn't allow it", () => {
     expect(checkLineup(f51, planC, people, { system: "typewriter" })).toContainEqual({
       kind: "system_not_allowed",
       system: "typewriter",
     });
   });
 
-  it("refuses formats without a typewriter system", () => {
+  it("refuses formats without a single-middle system", () => {
     expect(checkLineup(FORMATS["4s"], {}, people, { system: "typewriter", allowTypewriter: true })).toEqual([
       { kind: "system_unsupported", system: "typewriter" },
     ]);
   });
 
-  it("FLEX takes anyone without off-position warnings", () => {
-    const w = checkLineup(f51, { ...planC, FLEX: "tasha", L: undefined }, people, {
-      system: "typewriter",
-      allowTypewriter: true,
-    });
-    expect(w.filter((x) => x.kind === "off_position" || x.kind === "second_choice")).toEqual([]);
+  it("an empty libero spot is a real gap (it's on the rotation)", () => {
+    const w = checkLineup(f51, { ...planC, L: undefined }, people, { system: "typewriter", allowTypewriter: true });
+    expect(w).toEqual([{ kind: "empty_slot", slot: LIBERO_KEY, optional: false }]);
   });
 
-  it("coverage needs one middle plus a FLEX body", () => {
+  it("coverage needs one middle; the libero spot only counts towards the headcount", () => {
     const cov = computeCoverage(f51, people, "typewriter");
     expect(cov.positions.find((x) => x.position === "MB")).toMatchObject({ need: 1, have: 1, short: false });
-    expect(cov.anySlots).toEqual({ need: 1, have: 1, short: false });
+    expect(cov.positions.find((x) => x.position === "L")).toMatchObject({ need: 1, have: 1, optional: true });
+    expect(cov.short).toBe(false);
+    // No libero in, but six players: still covered (anyone can play the libero spot).
+    const noLibero = people.filter((x) => x.id !== "tasha");
+    expect(computeCoverage(f51, noLibero, "typewriter").short).toBe(false);
+    // Five players: a body short.
+    expect(computeCoverage(f51, noLibero.slice(1), "typewriter").short).toBe(true);
     expect(computeCoverage(f51, people, "standard").positions.find((x) => x.position === "MB")?.short).toBe(true);
   });
 
-  it("switching systems carries the second-middle player to FLEX and back", () => {
-    const std = { S: "maya", MB1: "sam", MB2: "diego" };
+  it("switching systems keeps everyone in their spot; the second middle goes to the bench", () => {
+    const std = { S: "maya", MB1: "sam", MB2: "diego", L: "tasha" };
     const toTw = switchLineupSystem(f51, std, "typewriter");
-    expect(toTw).toEqual({ S: "maya", MB1: "sam", FLEX: "diego" });
-    expect(switchLineupSystem(f51, toTw, "standard")).toEqual(std);
+    expect(toTw).toEqual({ S: "maya", MB1: "sam", L: "tasha" });
+    expect(switchLineupSystem(f51, toTw, "standard")).toEqual(toTw);
     expect(() => switchLineupSystem(FORMATS["4s"], {}, "typewriter")).toThrow();
   });
 });

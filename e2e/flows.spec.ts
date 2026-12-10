@@ -634,7 +634,7 @@ test("a sub the captain played with: asked from a short game, joins at My games,
   browser,
 }) => {
   // Seeded (src/db/seed.ts, seedDemoCommunity): Maya and Noa played together in Tuesday coed; Noa is
-  // happy to sub as a middle, and Week 4 is short one MB.
+  // happy to sub as a middle, and Week 4 has one MB in.
   const maya = await captain(browser);
   await maya.goto("/");
   await maya.goto(
@@ -643,7 +643,15 @@ test("a sub the captain played with: asked from a short game, joins at My games,
       .first()
       .getAttribute("href")) ?? "/",
   );
-  // Short a middle: the line under the coverage chips offers the subs, in the coverage fold.
+  // The league allows a single middle, so one middle in is covered. Tonight plays standard: short a middle.
+  const game = maya.url().split("#")[0] ?? maya.url();
+  await maya.goto(`${game}/edit`);
+  await maya.getByLabel(/Allow a single middle/).uncheck();
+  await maya.getByRole("button", { name: "Save changes" }).click();
+  await maya.waitForURL(game);
+  await maya.goto(game);
+  await expect(maya.getByText("Short a middle.", { exact: false })).toBeVisible();
+  // Under the short line, "Ask a sub" opens the subs.
   await maya.getByText(/Ask a sub \(1\)/).click();
   const subs = maya.getByRole("region", { name: "Subs you’ve played with" });
   await expect(subs).toContainText("Noa Brooks");

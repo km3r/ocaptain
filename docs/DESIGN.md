@@ -60,7 +60,7 @@ Crew ──< Person ──< PersonPosition
 - **Event**: one occurrence. Start/end, venue, opponent/court (league), notes, **chat link override**, capacity, RSVP deadline, status (`scheduled | cancelled`). Inherits format, chat and venue from its series. A one-off event (no series) picks its own format and can carry its own single-middle house rule (§5.1). The format can change only while the event has no lineups.
 - **Rsvp**: (event, person) → `in | maybe | out | invited | waitlist`, plus a note ("late, 7:30"), who set it (organizer/self) and when.
 - **Lineup**: a _named option_ for an event ("Plan A — 5-1", "No Sam"). An event can have many, and one can be marked **primary**. Each lineup has a **system**: `standard` or `typewriter` (§5.1), so Plan A can be a normal 5-1 and Plan C a single-middle option for the same night. Lineups can also be saved as **series templates** and applied to any event in that series as a new option (people since archived are left out). The UI says "plan" for an option, "★ (using this one)" for the primary, and "starting lineup for the season" for a template; code and tools keep the domain names.
-- **LineupSlot**: (lineup, slot key, person). Slot keys come from the format (e.g. `S`, `OH1`, `MB2`, `L`, `BENCH*`). Order matters for rotation.
+- **LineupSlot**: (lineup, slot key, person). Slot keys come from the format (e.g. `S`, `OH1`, `MB2`, `L`). The format's order is the serve order, which is where everyone stands in rotation 1. Each lineup also has a **starting rotation** (1-6).
 - **Charge**: money attached to an event _or_ a series. Total amount, label ("court rental", "league fee"), split rule, who collects (a person), status `draft | final`.
 - **ChargeShare**: (charge, person) → amount owed (cents), `paid_at`, method note, `marked_by` (audit and undo). Shares are **materialised**, so changing the attendee list prompts "re-split?" instead of silently changing what people owe.
 
@@ -101,47 +101,45 @@ Crew ──< Person ──< PersonPosition
 
 | Format   | On court | Slots                         | Notes                                   |
 | -------- | -------- | ----------------------------- | --------------------------------------- |
-| `6s_5-1` | 6        | S, OH1, OH2, MB1, MB2, OPP, L | Libero optional                         |
-| `6s_6-2` | 6        | S1, S2, OH1, OH2, MB1, MB2, L | Setters double as right side            |
+| `6s_5-1` | 6        | S, OH1, MB1, OPP, OH2, MB2, L | Serve order; libero box optional        |
+| `6s_6-2` | 6        | S1, OH1, MB1, S2, OH2, MB2, L | Setters double as right side            |
 | `6s_rec` | 6        | P1–P6                         | No fixed positions, rotation order only |
 | `4s`     | 4        | S, H1, H2, H3 (or P1–P4)      |                                         |
 | `2s`     | 2        | Blocker, Defender             | Beach                                   |
 | `open`   | n/a      | none                          | Open gym/pickup: headcount only         |
 
 - **Positions** (person preference): `S, OH, MB, OPP, L, DS`, ranked with the first preferred. An empty list means "plays anywhere" and never triggers off-position warnings.
-- **Coverage** = for an event, the count of `in` players whose **first choice** is each position, against the format's need. Players who list it as a later choice show as **flex** (informational). Optional slots (libero) are never "short". This is a deliberately simple heuristic, not optimal matching. It drives the chips. Needs follow the **primary lineup's system**: a typewriter primary needs 1 MB + 1 FLEX instead of 2 MB. When MB is short and the series allows typewriter, the coverage hint suggests it.
+- **Coverage** = for an event, the count of `in` players whose **first choice** is each position, against the format's need. Players who list it as a later choice show as **flex** (informational). Optional slots (libero) are never "short", and neither is the libero spot of a single-middle court (anyone can play it; it counts toward the headcount). This is a deliberately simple heuristic, not optimal matching. It drives the chips, which are plain text, not a button. With the single-middle house rule on, coverage uses whichever system leaves fewer gaps (§5.1), whatever the lineups say.
 - **Coed rules** (optional per series): e.g. "≥ 2 of category F on court" or "reverse coed: men can't attack from front row" (just a note for MVP). The person's _lineup category_ is optional, only used for these checks, never shown to players and never required. The "≥ N on court" rule is set through an agent (`create_series`); the new-series form leaves it out to stay short (owner's call, 2026-12-04; TECH_DEBT).
 - **Suggested lineups** (`suggest_lineup`, "Suggest a lineup" in the app): the positional spots get the **best overall fit** from who's in (as many filled as possible, then the lowest total preference rank: first choice before plays-anywhere before second choice before off-position). It's an exact assignment over at most 7 spots, so a player who can play middle isn't spent at outside when they're the only one. Then the libero from people who list it, then the "anyone" spots in name order. With no system given, it picks single middle when the series allows it and exactly one middle is in.
 - **Builder**: tap a player, then a spot. Tapping someone on court selects them: tap another spot to move or swap, or send them to the bench. Edits are local until **Save**, which is one activity entry with Undo. The coed check needs lineup categories, which never reach the browser, so it runs on save.
-- **Rotation view**: the court diagram shows zones 1–6 for the selected rotation, with ← / → buttons to rotate. Serve order = slot order. Standard lineups repeat every 6 rotations, typewriter lineups every 15.
+- **Order and rotations** ([ADR 0020](decisions/0020-rotation-lineups.md)): the captain picks the **starting rotation** (1-6) and places players **in order**, starting right back and going counter-clockwise: setter, outside, middle, opposite (a second setter in 6-2), outside, middle. That order is rotation 1; rotation k is k-1 turns later (rotation 2 has the setter middle back). Each rotation everyone moves one zone clockwise. The builder shows the order as six numbered spots and the court in the starting rotation, with ← / → to preview the others. Standard lineups keep a separate libero box; the libero comes in for whichever middle is in the back row.
 
 ### 5.1 Single-middle "typewriter" (house rule)
 
 Some rec leagues let a team with **one middle** keep that player at the net the whole match. It's off by default and set per series (`allowTypewriter`) and per event (`events.allowTypewriter`): a checkbox right under Format on New/Edit event and New series, whenever the format has it, and `create_event` / `update_event` / `update_series`. A series event follows its series unless it says otherwise; the event's checkbox starts at the series' rule, and a value equal to the series' is stored as "follow the series" (null). Lineups can then pick system `typewriter`. Supported on `6s_5-1` and `6s_6-2`.
 
-- **Who's coming**: with the rule on and no lineup yet, coverage tries both systems and uses the one that leaves fewer slots open, so one middle in reads as covered ("· single middle"), not "short 1 MB". The attention feed does the same. Once there's a lineup, its system decides.
+- **Who's coming**: with the rule on, coverage tries both systems and uses the one that leaves fewer slots open, so one middle in reads as covered ("Counts a single middle"), not "short 1 MB". A lineup's system doesn't change that: Who's coming is about who's coming. The attention feed does the same.
+- **Slots** (ADR 0020): `S, OH1, MB1, OPP, OH2, L`. The one middle keeps `MB1`; the second middle's spot becomes the **libero**, who rotates with everyone. No libero box, no FLEX. With no libero in, anyone can take the spot (the checks say they don't list libero).
+- **Rotation**: everyone moves one zone clockwise each rotation. The middle and the libero stand opposite, so one is always in the front row; when the rotation would take the middle to the back row, they **trade places**: the middle stays at the net and the libero never plays front row. Six rotations.
+- **Checks**: a single-middle lineup where the house rule is off gets a `system_not_allowed` warning. Formats without the system get `system_unsupported`. Switching a lineup to single middle benches whoever is in `MB2`; the libero keeps the `L` key in both systems (`switchLineupSystem`).
 
-- **Slots**: the format's `MB1` becomes the **locked middle** (shown "Stays front"). `MB2` becomes **FLEX**, which takes anyone and never raises an off-position warning.
-- **The middle's path**: zone **4 → 3 → 2 → back to 4** (carriage return), one step per rotation. The middle never reaches the back row and so **never serves**.
-- **Everyone else**: the other five keep their serve order and fill the five free zones in zone order (1, 2, 3, 5, 6 when the middle is in 4). Each moves one spot clockwise per rotation, except on the carriage return when a few shift two spots. All five serve in turn.
-- **Cycle**: lcm(3, 5) = 15 rotations before the court repeats.
-- **Libero**: no automatic replacement (no back-row middle). The libero subs for a back-row player of the captain's choosing.
-- **Checks**: a typewriter lineup where the house rule is off gets a `system_not_allowed` warning. Formats without the system get `system_unsupported`. Switching a lineup's system moves the second middle's player to FLEX and back (`switchLineupSystem`).
+| Rotation | Z1 (serves) | Z2     | Z3     | Z4     | Z5  | Z6  |
+| -------- | ----------- | ------ | ------ | ------ | --- | --- |
+| 1        | S           | OH1    | **MB** | OPP    | OH2 | L   |
+| 2        | OH1         | **MB** | OPP    | OH2    | L   | S   |
+| 3        | L           | OPP    | OH2    | **MB** | S   | OH1 |
+| 4        | OPP         | OH2    | **MB** | S      | OH1 | L   |
 
-| Rotation | Z1 (serves) | Z2     | Z3     | Z4     | Z5  | Z6   |
-| -------- | ----------- | ------ | ------ | ------ | --- | ---- |
-| 1        | S           | OH1    | FLEX   | **MB** | OPP | OH2  |
-| 2        | OH1         | FLEX   | **MB** | OPP    | OH2 | S    |
-| 3        | FLEX        | **MB** | OPP    | OH2    | S   | OH1  |
-| 4        | OPP         | OH2    | S      | **MB** | OH1 | FLEX |
+In rotation 3 the plain rotation would put the middle right back (zone 1) and the libero left front (zone 4); they trade.
 
 ## 6. Screens (IA)
 
 ```
 /                       Home: upcoming events, needs-attention, quick add
 /events                 List/calendar, filter by kind
-/events/[id]            Event: header · Who's coming (count, coverage chips; details and subs folded) · Lineups · Money · Share
-/events/[id]/lineups/[l] Lineup builder (court, options, rotations, checks)
+/events/[id]            Event: header · Who's coming (count, coverage chips, what's short; subs folded) · Lineups · Money · Share
+/events/[id]/lineups/[l] Lineup builder (starting rotation, order, court, options, checks)
 /series/[id]            Series: next games (rest folded), roster (folded), share, settings, season charges
 /people                 Roster pool: positions, balance (attendance % later)
 /people/[id]            Person: positions, games and money; "Edit details" folded; one "Private link" card (link and account)

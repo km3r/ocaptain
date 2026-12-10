@@ -115,9 +115,12 @@ describe("coverageFor — single middle (DESIGN §5.1)", () => {
     expect(r.system).toBe("standard");
   });
 
-  it("follows a lineup's system when there is one", () => {
-    expect(coverageFor(f, oneMiddle, { system: "standard", allowTypewriter: true }).system).toBe("standard");
-    expect(coverageFor(f, oneMiddle, { system: "typewriter", allowTypewriter: false }).system).toBe("typewriter");
+  it("with the rule on, one middle and a libero make six: covered", () => {
+    const withLibero = [...oneMiddle.filter((x) => x.id !== "diego"), a("tasha", ["L"])];
+    expect(coverageFor(f, withLibero, { allowTypewriter: false }).coverage.short).toBe(true);
+    const r = coverageFor(f, withLibero, { allowTypewriter: true });
+    expect(r.system).toBe("typewriter");
+    expect(r.coverage.short).toBe(false);
   });
 
   it("formats without the system stay standard", () => {

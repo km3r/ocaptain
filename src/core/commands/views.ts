@@ -13,6 +13,7 @@ import { coverageFor, type Coverage } from "@/domain/coverage";
 import {
   getFormat,
   lineupSlots,
+  rotationCount,
   supportsSystem,
   type FormatId,
   type LineupSystem,
@@ -210,19 +211,15 @@ export function allowsTypewriter(b: Pick<EventBundle, "ev" | "series">): boolean
   return b.ev.allowTypewriter ?? b.series?.allowTypewriter ?? false;
 }
 
-function primarySystem(b: EventBundle): LineupSystem | undefined {
-  return (b.lineups.find((l) => l.isPrimary) ?? b.lineups[0])?.system;
-}
-
 /**
- * Position coverage from who's in, and the system it's for: the primary lineup's, else whichever of
- * standard and single middle (when the house rule allows it) leaves fewer gaps. Null for formats with
+ * Position coverage from who's in, and the system it's for: whichever of standard and single middle
+ * (when the house rule allows it) leaves fewer gaps, whatever the lineups say. Null for formats with
  * no court to fill. Counts only.
  */
 function coverageAndSystem(b: EventBundle): { coverage: Coverage; system: LineupSystem } | null {
   const format = getFormat(b.ev.format);
   return format.onCourt > 0
-    ? coverageFor(format, b.rsvps.map(attendee), { system: primarySystem(b), allowTypewriter: allowsTypewriter(b) })
+    ? coverageFor(format, b.rsvps.map(attendee), { allowTypewriter: allowsTypewriter(b) })
     : null;
 }
 
@@ -240,7 +237,6 @@ export function snapshot(b: EventBundle): EventSnapshot {
     rsvpDeadline: b.ev.rsvpDeadline,
     status: b.ev.status,
     format: getFormat(b.ev.format),
-    system: primarySystem(b),
     allowTypewriter: allowsTypewriter(b),
     attendees: [
       ...b.rsvps.map(attendee),
@@ -272,7 +268,7 @@ export interface CoverageView {
   positions: { position: Position; need: number; have: number; short: boolean; optional: boolean; flex: string[] }[];
   /** Slots anyone can fill (4s hitters, rec, beach): players beyond the positional slots. */
   anySlots: { need: number; have: number; short: boolean } | null;
-  /** The system coverage was computed for: the primary lineup's, else the one that fits who's in (single middle only when allowed). */
+  /** The system coverage was computed for: the one that fits who's in (single middle only when the house rule allows it). */
   system: LineupSystem;
 }
 
@@ -534,8 +530,6 @@ export interface LineupSlotView {
   position: Position | null;
   optional: boolean;
   offRotation: boolean;
-  /** Typewriter middle: stays in the front row. */
-  frontRowLock: boolean;
   person: { id: string; name: string } | null;
 }
 
@@ -545,6 +539,10 @@ export interface LineupView {
   eventTitle: string;
   name: string;
   system: LineupSystem;
+  /** Rotation the team starts in (1 = the first spot, the setter, right back). */
+  startRotation: number;
+  /** Rotations before the court repeats (6 for 6s). */
+  rotations: number;
   isPrimary: boolean;
   version: number;
   format: FormatId;
@@ -553,7 +551,7 @@ export interface LineupView {
   supportsTypewriter: boolean;
   /** …and the house rule (the series', or a one-off event's own) allows it. */
   allowTypewriter: boolean;
-  /** Serve order first, then off-rotation slots (libero). */
+  /** Serve order first (where everyone stands in rotation 1: zone 1, then counter-clockwise), then the libero box. */
   slots: LineupSlotView[];
   /** Plain words; empty means nothing to flag. */
   checks: string[];
@@ -568,6 +566,8 @@ export function lineupView(b: EventBundle, l: LineupWithSlots): LineupView {
     eventTitle: b.ev.title,
     name: l.name,
     system: l.system,
+    startRotation: l.startRotation,
+    rotations: rotationCount(format, system),
     isPrimary: l.isPrimary,
     version: l.version,
     format: format.id,
@@ -582,7 +582,6 @@ export function lineupView(b: EventBundle, l: LineupWithSlots): LineupView {
         position: sl.position,
         optional: !!sl.optional,
         offRotation: !!sl.offRotation,
-        frontRowLock: !!sl.frontRowLock,
         person: pid ? { id: pid, name: b.nameOf(pid) } : null,
       };
     }),

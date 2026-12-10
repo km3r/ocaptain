@@ -17,6 +17,8 @@ export interface LineupTemplateView {
   seriesId: string;
   name: string;
   system: LineupSystem;
+  /** Rotation the team starts in. */
+  startRotation: number;
   /** Spots in serve order; archived people show as empty (they're skipped when applied). */
   slots: { key: string; label: string; person: { id: string; name: string } | null }[];
   filled: number;
@@ -77,6 +79,7 @@ export async function templateViews(
       seriesId: series.id,
       name: r.name,
       system: r.system,
+      startRotation: r.startRotation,
       slots,
       filled: slots.filter((x) => x.person).length,
     };
@@ -106,6 +109,8 @@ const slotsKey = (slots: Record<string, string>) => JSON.stringify(Object.entrie
 const stateSchema = z.object({
   name: z.string(),
   system: z.enum(LINEUP_SYSTEMS),
+  // Undo data written before start rotations existed has none: rotation 1.
+  startRotation: z.number().int().default(1),
   slots: z.record(z.string(), z.string()),
 });
 
@@ -113,7 +118,7 @@ export const saveLineupTemplate = defineWrite({
   name: "save_lineup_template",
   title: "Save a lineup as a series template",
   description:
-    "Copy an event's lineup option (its system and who's in which spot) onto the event's series as a template, to apply to other weeks with apply_lineup_template. Saving under a name the series already has replaces that template.",
+    "Copy an event's lineup option (its system, starting rotation and who's in which spot) onto the event's series as a template, to apply to other weeks with apply_lineup_template. Saving under a name the series already has replaces that template.",
   scope: "lineup",
   idempotent: true,
   destructive: false,
@@ -133,11 +138,11 @@ export const saveLineupTemplate = defineWrite({
     let id: string;
     if (existing) {
       id = existing.id;
-      await bumpLineupVersion(ctx.db, existing, { system: l.system });
+      await bumpLineupVersion(ctx.db, existing, { system: l.system, startRotation: l.startRotation });
     } else {
       const [row] = await ctx.db
         .insert(s.lineups)
-        .values({ seriesId: b.series.id, name, system: l.system })
+        .values({ seriesId: b.series.id, name, system: l.system, startRotation: l.startRotation })
         .returning({ id: s.lineups.id });
       if (!row) throw new Error("insert returned no row");
       id = row.id;
@@ -149,8 +154,15 @@ export const saveLineupTemplate = defineWrite({
       summary: `${existing ? "Replaced" : "Saved"} the ${b.series.name} lineup template “${name}”`,
       undo: {
         templateId: id,
-        after: { system: l.system, slots: l.slots },
-        before: existing ? { name: existing.name, system: existing.system, slots: existing.slots } : null,
+        after: { system: l.system, startRotation: l.startRotation, slots: l.slots },
+        before: existing
+          ? {
+              name: existing.name,
+              system: existing.system,
+              startRotation: existing.startRotation,
+              slots: existing.slots,
+            }
+          : null,
       },
     };
   },
@@ -168,13 +180,18 @@ export const saveLineupTemplate = defineWrite({
       })
       .parse(data);
     const { t } = await loadTemplate(ctx, id);
-    if (after && (t.system !== after.system || slotsKey(t.slots) !== slotsKey(after.slots)))
+    if (
+      after &&
+      (t.system !== after.system ||
+        t.startRotation !== after.startRotation ||
+        slotsKey(t.slots) !== slotsKey(after.slots))
+    )
       throw new CommandError("conflict", `The lineup template “${t.name}” was changed since. Save it again instead.`);
     if (!before) {
       await ctx.db.delete(s.lineups).where(eq(s.lineups.id, t.id));
       return { summary: `Removed the lineup template “${t.name}”` };
     }
-    await bumpLineupVersion(ctx.db, t, { system: before.system });
+    await bumpLineupVersion(ctx.db, t, { system: before.system, startRotation: before.startRotation });
     await writeSlots(ctx.db, t.id, before.slots);
     return { summary: `Restored the lineup template “${t.name}”` };
   },
@@ -184,7 +201,7 @@ export const applyLineupTemplate = defineWrite({
   name: "apply_lineup_template",
   title: "Apply a lineup template to an event",
   description:
-    "Add a new lineup option to an event from one of its series' templates (same spots, same people). People since archived are left out. The result's checks flag anyone who isn't in for this event. The event's lineups stay as they are.",
+    "Add a new lineup option to an event from one of its series' templates (same spots, same people, same starting rotation). People since archived are left out. The result's checks flag anyone who isn't in for this event. The event's lineups stay as they are.",
   scope: "lineup",
   idempotent: false,
   destructive: false,
@@ -218,7 +235,14 @@ export const applyLineupTemplate = defineWrite({
     );
     let name = t.name;
     for (let n = 2; taken.has(name); n++) name = `${t.name} (${n})`.slice(0, 40);
-    const out = await upsertLineup.run(ctx, { eventId: ev.id, name, system: t.system, slots, replaceSlots: true });
+    const out = await upsertLineup.run(ctx, {
+      eventId: ev.id,
+      name,
+      system: t.system,
+      startRotation: t.startRotation,
+      slots,
+      replaceSlots: true,
+    });
     const left = ids.length - Object.keys(slots).length;
     return {
       ...out,
@@ -245,7 +269,11 @@ export const deleteLineupTemplate = defineWrite({
     return {
       result: { deleted: t.id },
       summary: `Deleted the ${series.name} lineup template “${t.name}”`,
-      undo: { id: t.id, seriesId: series.id, state: { name: t.name, system: t.system, slots: t.slots } },
+      undo: {
+        id: t.id,
+        seriesId: series.id,
+        state: { name: t.name, system: t.system, startRotation: t.startRotation, slots: t.slots },
+      },
     };
   },
   async undo(ctx, data) {
@@ -256,9 +284,13 @@ export const deleteLineupTemplate = defineWrite({
       ? await ctx.db.select({ id: s.people.id }).from(s.people).where(inArray(s.people.id, people))
       : [];
     const keep = new Set(still.map((p) => p.id));
-    await ctx.db
-      .insert(s.lineups)
-      .values({ id: u.id, seriesId: u.seriesId, name: u.state.name, system: u.state.system });
+    await ctx.db.insert(s.lineups).values({
+      id: u.id,
+      seriesId: u.seriesId,
+      name: u.state.name,
+      system: u.state.system,
+      startRotation: u.state.startRotation,
+    });
     await writeSlots(
       ctx.db,
       u.id,

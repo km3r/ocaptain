@@ -225,29 +225,28 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
     ...slotRows(planA.id, {
       S: "maya",
       OH1: "jordan",
-      MB2: "sam",
+      MB1: "sam",
       OPP: "alex",
       OH2: "priya",
-      MB1: "diego",
+      MB2: "diego",
       L: "tasha",
     }),
     ...slotRows(planB.id, {
       S: "maya",
       OH1: "jordan",
-      MB2: "sam",
+      MB1: "sam",
       OPP: "alex",
       OH2: "diego",
-      MB1: "ren",
+      MB2: "ren",
       L: "tasha",
     }),
-    // Single middle: Sam stays front row; Diego takes the FLEX spot.
+    // Single middle: Sam stays at the net; Tasha rotates in the second middle's spot.
     ...slotRows(planC.id, {
       S: "maya",
       OH1: "jordan",
-      FLEX: "diego",
+      MB1: "sam",
       OPP: "alex",
       OH2: "priya",
-      MB1: "sam",
       L: "tasha",
     }),
   ]);

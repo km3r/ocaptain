@@ -28,8 +28,9 @@ export interface Coverage {
  * position, against what the format needs. Deliberately simple and
  * explainable (no optimal matching): organizers read it as a hint.
  *
- * `system` is the primary lineup's system: a typewriter lineup needs one
- * middle plus a FLEX (anyone) instead of two middles.
+ * `system`: a single-middle (typewriter) court needs one middle and a
+ * libero spot instead of two middles. A libero spot is never short: with no
+ * libero in, anyone can play it, so it only counts towards the headcount.
  */
 export function computeCoverage(
   format: FormatDef,
@@ -47,7 +48,7 @@ export function computeCoverage(
     }
     const cur = needs.get(s.position) ?? { need: 0, optional: true };
     cur.need++;
-    cur.optional = cur.optional && !!s.optional;
+    cur.optional = cur.optional && (!!s.optional || s.position === "L");
     needs.set(s.position, cur);
   }
 
@@ -81,18 +82,17 @@ function missing(c: Coverage): number {
 }
 
 /**
- * Coverage under the single-middle house rule (DESIGN §5.1). A lineup's
- * system, when there is one, is the captain's choice and wins. Otherwise,
- * with the rule on, both systems are tried and the one leaving fewer slots
- * open is used: one middle in is covered, not "short 1 MB". Ties keep the
- * standard system.
+ * Coverage under the single-middle house rule (DESIGN §5.1): with the rule
+ * on, both systems are tried and the one leaving fewer slots open is used, so
+ * one middle in is covered, not "short 1 MB". This is about who's coming, not
+ * about one plan: a lineup's system doesn't change it. Ties keep the standard
+ * system.
  */
 export function coverageFor(
   format: FormatDef,
   attendees: readonly Attendee[],
-  { system, allowTypewriter }: { system?: LineupSystem; allowTypewriter: boolean },
+  { allowTypewriter }: { allowTypewriter: boolean },
 ): { coverage: Coverage; system: LineupSystem } {
-  if (system) return { coverage: computeCoverage(format, attendees, system), system };
   const standard = computeCoverage(format, attendees, "standard");
   if (!allowTypewriter || !supportsSystem(format, "typewriter") || !standard.short)
     return { coverage: standard, system: "standard" };
