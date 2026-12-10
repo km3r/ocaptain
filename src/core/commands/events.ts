@@ -16,7 +16,6 @@ import {
   isoDate,
   localTime,
   optText,
-  rsvpMode,
   seriesKind,
   storedEmoji,
   url,
@@ -85,14 +84,13 @@ const eventFields = {
     .nullable()
     .optional()
     .describe("Local date and time RSVPs close"),
-  rsvpMode: rsvpMode.nullable().optional(),
   coverEmoji,
   allowTypewriter: z
     .boolean()
     .nullable()
     .optional()
     .describe(
-      "Allow single-middle (typewriter) lineups for this event. 6s 5-1 and 6-2 only. A series event follows its series' rule (update_series) unless set; null = the series' rule, or off for a one-off",
+      "Allow middle typewriting (typewriter) lineups for this event. 6s 5-1 and 6-2 only. A series event follows its series' rule (update_series) unless set; null = the series' rule, or off for a one-off",
     ),
   hideFromCrewLink: hideFromCrewLink.optional(),
   albumUrl: url.nullable().optional().describe("A shared photo album link for recaps; overrides the series'"),
@@ -116,7 +114,7 @@ function checkTypewriterRule(
   if (allow === null || allow === seriesRule) return null;
   if (!allow) return seriesRule === null ? null : false;
   if (!supportsSystem(getFormat(format), "typewriter"))
-    throw new CommandError("invalid_input", `${getFormat(format).label} doesn't support single-middle lineups.`);
+    throw new CommandError("invalid_input", `${getFormat(format).label} doesn't support middle typewriting.`);
   return true;
 }
 
@@ -124,7 +122,7 @@ export const createEvent = defineWrite({
   name: "create_event",
   title: "Create an event",
   description:
-    "Create one event. With seriesId it inherits kind, format, venue, chat and house rules from the series (title defaults to the series name). One-off events need title, kind and format (e.g. 6s_5-1, 6s_6-2). allowTypewriter allows single-middle lineups (a series event can differ from its series). Times are crew-local.",
+    "Create one event. With seriesId it inherits kind, format, venue, chat and house rules from the series (title defaults to the series name). One-off events need title, kind and format (e.g. 6s_5-1, 6s_6-2). allowTypewriter allows middle typewriting lineups (a series event can differ from its series). Times are crew-local.",
   scope: "schedule",
   idempotent: false,
   destructive: false,
@@ -257,7 +255,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or its single-middle house rule (allowTypewriter; null = follow the series). Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or its middle typewriting house rule (allowTypewriter; null = follow the series). Pass only what changes; null clears. Moving the date or time keeps the duration.",
   scope: "schedule",
   idempotent: true,
   destructive: false,

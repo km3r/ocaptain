@@ -154,9 +154,9 @@ export function describeWarning(w: LineupWarning, { nameOf, format, system = "st
   const pos = (p: Position) => POSITION_LABELS[p].toLowerCase();
   switch (w.kind) {
     case "system_unsupported":
-      return `${format.label} doesn't support single-middle lineups.`;
+      return `${format.label} doesn't support middle typewriting.`;
     case "system_not_allowed":
-      return "Single middle isn't allowed here. Turn it on for the event (Edit, under Format) or switch to standard.";
+      return "Middle typewriting isn't allowed here. Turn it on for the event (Edit, under Format) or uncheck Middle typewrites.";
     case "empty_slot": {
       const name = label(w.slot) === "L" ? "libero" : label(w.slot);
       return w.optional ? `No ${name} (optional).` : `${name === "libero" ? "The libero spot" : name} is empty.`;

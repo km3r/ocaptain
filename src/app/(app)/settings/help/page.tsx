@@ -110,8 +110,8 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
         </p>
         <p>
           <b>Coverage chips</b> show whether the court is covered: each “in” player counts toward their first-choice
-          position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short. With single middle
-          allowed, one middle in counts as covered.
+          position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short. With middle
+          typewriting allowed, one middle in counts as covered.
         </p>
         <p>
           Home’s <b>Needs attention</b> lists what to do next for the games ahead, most urgent first: a game soon that’s
@@ -159,9 +159,9 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
           coed rule.
         </p>
         <p>
-          <b>Single middle</b> is an optional house rule for 6s: the second middle’s spot becomes the libero, and the
-          one middle trades places with the libero so they stay at the net. Turn it on under Format. Save a lineup as a{" "}
-          <b>starting lineup for the season</b> to reuse it on any game in the series.
+          <b>Middle typewriting</b> is an optional house rule for 6s: the second middle’s spot becomes the libero, and
+          the one middle trades places with the libero so they stay at the net. Turn it on under Format. Save a lineup
+          as a <b>starting lineup for the season</b> to reuse it on any game in the series.
         </p>
       </>
     ),

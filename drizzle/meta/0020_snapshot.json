@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f84e6c44-9926-45cb-ad67-a03468459f1f",
+  "id": "f5718b94-77ab-4654-816c-c33f3e1996e8",
   "prevId": "00ff31ee-80a8-4dd8-998f-b583dae43989",
   "tables": {
     "account": {
@@ -532,101 +532,6 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "attention_dismissals": {
-      "name": "attention_dismissals",
-      "columns": {
-        "crew_id": {
-          "name": "crew_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "event_id": {
-          "name": "event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "event_starts_at": {
-          "name": "event_starts_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "dismissed_at": {
-          "name": "dismissed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "attention_dismissals_crew_idx": {
-          "name": "attention_dismissals_crew_idx",
-          "columns": [
-            "crew_id"
-          ],
-          "isUnique": false
-        },
-        "attention_dismissals_starts_idx": {
-          "name": "attention_dismissals_starts_idx",
-          "columns": [
-            "event_starts_at"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "attention_dismissals_crew_id_crews_id_fk": {
-          "name": "attention_dismissals_crew_id_crews_id_fk",
-          "tableFrom": "attention_dismissals",
-          "tableTo": "crews",
-          "columnsFrom": [
-            "crew_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "attention_dismissals_event_id_events_id_fk": {
-          "name": "attention_dismissals_event_id_events_id_fk",
-          "tableFrom": "attention_dismissals",
-          "tableTo": "events",
-          "columnsFrom": [
-            "event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "attention_dismissals_event_id_kind_pk": {
-          "columns": [
-            "event_id",
-            "kind"
-          ],
-          "name": "attention_dismissals_event_id_kind_pk"
-        }
-      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -1523,14 +1428,6 @@
           "autoincrement": false,
           "default": "'USD'"
         },
-        "rsvp_mode": {
-          "name": "rsvp_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'organizer'"
-        },
         "rsvp_link_token": {
           "name": "rsvp_link_token",
           "type": "text",
@@ -1708,13 +1605,6 @@
         "rsvp_deadline": {
           "name": "rsvp_deadline",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rsvp_mode": {
-          "name": "rsvp_mode",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -4046,13 +3936,6 @@
         },
         "chat_label": {
           "name": "chat_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rsvp_mode": {
-          "name": "rsvp_mode",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
