@@ -105,6 +105,11 @@ test("names pasted from the chat that aren't in the crew yet: the rest save, one
   await add.getByRole("button", { name: `Add ${newbie} and mark them In` }).click();
   await expect(add.getByText(`Added ${newbie} to the crew and marked them In.`)).toBeVisible();
   await page.reload();
+  // The list folds under the chips: open while the game is short, closed once the lineup is full.
+  const list = page.locator("details").filter({ has: page.locator("summary", { hasText: /^Everyone \(\d+\)$/ }) });
+  const short = await page.getByText(/^Short /).isVisible();
+  expect(await list.evaluate((d) => (d as HTMLDetailsElement).open)).toBe(short);
+  if (!short) await list.locator("summary").first().click();
   await expect(page.getByRole("link", { name: newbie })).toBeVisible();
 });
 
@@ -121,6 +126,11 @@ test("enough people: invites nobody answered come off the list in one tap, or on
     .getAttribute("href");
   await page.goto(href ?? "/events");
   const rsvps = page.getByRole("region", { name: "Who’s coming" });
+  // The list folds once the lineup is full: open it before tapping people.
+  const openList = async () => {
+    const list = rsvps.locator("details").filter({ has: page.locator("summary", { hasText: /^Everyone \(\d+\)$/ }) });
+    if (!(await list.evaluate((d) => (d as HTMLDetailsElement).open))) await list.locator("summary").first().click();
+  };
   // Week 7's regulars show as no answer through the roster; ask three subs too.
   const add = page.locator("details").filter({ hasText: "Add people" });
   await add.locator("summary").click();
@@ -131,6 +141,7 @@ test("enough people: invites nobody answered come off the list in one tap, or on
 
   // One at a time, from the status popover.
   await page.goto(href ?? "/events");
+  await openList();
   await rsvps.getByLabel("Marcus: Not answered. Change").click();
   await rsvps.getByRole("button", { name: "Remove Marcus from this game" }).click();
   await expect(rsvps.getByRole("link", { name: "Marcus" })).toHaveCount(0);
@@ -140,6 +151,7 @@ test("enough people: invites nobody answered come off the list in one tap, or on
   await rsvps.getByRole("button", { name: "Remove the 2 with no answer" }).click();
   await expect(rsvps.getByText("Week 7 vs Sideout: removed Lena and Omar. Undo in Activity.")).toBeVisible();
   await page.goto(href ?? "/events");
+  await openList();
   await expect(rsvps.getByRole("link", { name: "Omar" })).toHaveCount(0);
   await expect(rsvps.getByRole("button", { name: /with no answer/ })).toHaveCount(0);
   await rsvps.getByLabel("Diego: Not answered. Change").click();

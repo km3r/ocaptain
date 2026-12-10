@@ -66,7 +66,7 @@ export const getEvent = defineRead({
   name: "get_event",
   title: "Get an event",
   description:
-    "Everything about one event: when/where, chat link, RSVPs by status (roster regulars not yet asked count as invited), position coverage, lineups, charges with who's unpaid, house rules, and `version` for expectedVersion.",
+    "Everything about one event: when/where, chat link, RSVPs by status (roster regulars not yet asked count as invited), position coverage, lineups with who's in each spot, charges with who's unpaid, house rules, and `version` for expectedVersion.",
   scope: "read",
   input: z.object({ eventId }),
   run: (ctx, input) => eventDetailById(ctx, input.eventId),

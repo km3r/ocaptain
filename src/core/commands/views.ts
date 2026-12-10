@@ -407,8 +407,18 @@ export interface EventDetail extends EventSummary {
   mapUrl: string | null;
   /** Grouped in status order; "invited" includes roster regulars not yet asked (`setBy` organizer). */
   rsvps: RsvpView[];
-  /** Each option with its checks in plain words (empty = nothing to flag). Details: get_lineup. */
-  lineups: { id: string; name: string; system: LineupSystem; isPrimary: boolean; checks: string[] }[];
+  /**
+   * Each option with who's in each slot (serve order, then the libero box) and its checks in plain words
+   * (empty = nothing to flag). Rotations and the rest: get_lineup.
+   */
+  lineups: {
+    id: string;
+    name: string;
+    system: LineupSystem;
+    isPrimary: boolean;
+    slots: LineupSlotView[];
+    checks: string[];
+  }[];
   charges: ChargeLine[];
   /** allowTypewriter is the rule in force; allowTypewriterOverride is the event's own setting (one-off events). */
   houseRules: {
@@ -471,13 +481,10 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     venueAddress: b.venue?.address ?? null,
     mapUrl: b.venue?.mapUrl ?? null,
     rsvps,
-    lineups: b.lineups.map((l) => ({
-      id: l.id,
-      name: l.name,
-      system: l.system,
-      isPrimary: l.isPrimary,
-      checks: lineupChecks(b, l.system, l.slots),
-    })),
+    lineups: b.lineups.map((l) => {
+      const { slots, checks } = lineupView(b, l);
+      return { id: l.id, name: l.name, system: l.system, isPrimary: l.isPrimary, slots, checks };
+    }),
     charges: b.charges.map((c) => {
       const sum = summarizeShares(c.shares);
       return {
