@@ -28,7 +28,7 @@ People and events can be referred to by id or by an unambiguous name ("Diego"). 
 
 Writes are logged and most can be undone (undo with the activity id). Pass idempotencyKey on writes you might retry. cancel_event is consequential: call it without confirmToken to get a preview, show the user exactly what it says, then call again with the same arguments plus confirmToken.
 
-ocaptain never sends messages: draft_chat_update (before a game; nudge names who hasn't answered) and draft_recap (after it) return text and the chat link for you to send with your own tools, after the user approves. get_attention's game_soon, maybes_pending and waitlist_spot items say when an update is due; offer a recap after a game. The only thing ocaptain sends itself is push notifications that players turned on for their own devices (update_crew pushKinds).
+ocaptain never sends messages: draft_chat_update (before a game; nudge names who hasn't answered) and draft_recap (after it) return text and the chat link for you to send with your own tools, after the user approves. get_attention's game_soon, maybes_pending and waitlist_spot items say when an update is due (once you've sent a game_soon one, dismiss_attention_item takes it off everyone's list); offer a recap after a game. The only thing ocaptain sends itself is push notifications that players turned on for their own devices (update_crew pushKinds).
 
 repeat_event runs a one-off game back (same game a week later, the same people invited). A player who says "I sent it" on their link shows up as payment_claimed: check, then mark_paid.
 

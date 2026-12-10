@@ -54,6 +54,7 @@ import {
   setSeriesRoster,
   setMyRsvp,
   undo,
+  dismissAttentionItem,
   updateEvent,
   updatePerson,
 } from "@/core/commands";
@@ -74,6 +75,7 @@ import {
   saveAccountPushSubscription,
   setCaptainPushKinds,
 } from "@/core/push";
+import type { DismissableKind } from "@/domain/attention";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
 import { isCrewColor, type CrewColor } from "@/domain/look";
@@ -992,6 +994,16 @@ export async function myAccountCalendarAction(_prev: FormState, fd: FormData): P
 export async function undoAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const r = await write(fd, undo, { activityId: str(fd, "activityId") ?? "" });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/** Home's Needs attention: put a reminder away for the crew (ADR 0021). Undo lives in Activity. */
+export async function dismissAttentionAction(fd: FormData): Promise<void> {
+  const r = await write(fd, dismissAttentionItem, {
+    // Checked by the command's schema: only reminder kinds pass.
+    kind: (str(fd, "kind") ?? "") as DismissableKind,
+    eventId: str(fd, "eventId") ?? "",
+  });
+  if (!r.ok) throw new Error(failMessage(r));
 }
 
 // ── Captains (ADR 0011) ──────────────────────────────────────────────────

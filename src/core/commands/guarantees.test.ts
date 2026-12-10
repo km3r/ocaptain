@@ -45,6 +45,7 @@ const samples = (): Record<string, unknown> => ({
   set_primary_lineup: { lineupId: "__lineup2__" },
   delete_lineup: { lineupId: "__lineup2__" },
   set_rsvps: { eventId: t.seeded.thursdayId, rsvps: [{ person: "Ren", status: "in" }] },
+  dismiss_attention_item: { kind: "game_soon", eventId: t.seeded.thursdayId },
   create_event: { title: "Pickup", kind: "pickup", format: "6s_rec", date: "2026-12-13", time: "15:00" },
   update_event: { eventId: t.seeded.thursdayId, court: "Court 4" },
   cancel_event: { eventId: t.seeded.thursdayId },

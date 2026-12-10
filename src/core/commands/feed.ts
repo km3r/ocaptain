@@ -1,16 +1,17 @@
 /** What an agent polls: the attention brief, the activity log, and paste-ready chat text. */
 import { and, asc, desc, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { computeAttention, type AttentionItem } from "@/domain/attention";
+import { computeAttention, DISMISSABLE_KINDS, type AttentionItem, type DismissableKind } from "@/domain/attention";
 import { buildRecapText, buildUpdateText } from "@/domain/chatUpdate";
 import { paymentLink } from "@/domain/money";
 import { computeCoverage } from "@/domain/coverage";
 import { getFormat } from "@/domain/formats";
 import { formatWhen } from "@/domain/time";
 import * as s from "@/db/schema";
-import { CommandError, defineRead, notFound, type RunContext } from "./core";
+import { CommandError, defineRead, defineWrite, notFound, type RunContext } from "./core";
 import { getCommand } from "./registry";
 import { eventRsvpUrl } from "./rsvp-links";
+import { loadEvent } from "./resolve";
 import { eventId } from "./schemas";
 import { chargeViews } from "./money";
 import { eventDetail, loadEventBundles, snapshot, type EventBundle } from "./views";
@@ -28,7 +29,7 @@ export const getAttention = defineRead({
   name: "get_attention",
   title: "What needs attention",
   description:
-    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), players who say they paid (payment_claimed), and reminders to draft (game_soon, maybes_pending, waitlist_spot: draft them with draft_chat_update and send them with your own connector after the user approves; ocaptain sends nothing to the chat). It looks ahead: from games that are over, only money still owed shows (never urgent); recaps (draft_recap) and draft charges (finalize_charge) are yours to offer after a game. Captains who turned on notifications also get urgent items, spots opening and new names on their own devices. Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
+    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), players who say they paid (payment_claimed), and reminders to draft (game_soon, maybes_pending, waitlist_spot: draft them with draft_chat_update and send them with your own connector after the user approves; ocaptain sends nothing to the chat). Items with `dismissable: true` (game_soon) can be put away for the whole crew with dismiss_attention_item, e.g. once the reminder is sent. It looks ahead: from games that are over, only money still owed shows (never urgent); recaps (draft_recap) and draft charges (finalize_charge) are yours to offer after a game. Captains who turned on notifications also get urgent items, spots opening and new names on their own devices. Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
   scope: "read",
   input: z.object({ horizonDays: z.number().int().min(1).max(60).default(10) }),
   async run(ctx, input): Promise<{ generatedAt: string; items: AttentionView[] }> {
@@ -44,6 +45,16 @@ export const getAttention = defineRead({
     const seasonFees = await seriesChargeSnapshots(ctx);
     for (const sh of seasonFees.flatMap((c) => c.shares)) if (sh.name) names.set(sh.personId, sh.name);
     for (const b of bundles) for (const r of b.rsvps) names.set(r.personId, r.person.name);
+    const dismissed = await ctx.db
+      .select()
+      .from(s.attentionDismissals)
+      .where(
+        and(
+          eq(s.attentionDismissals.crewId, ctx.crewId),
+          // Only events still in view; the domain also checks each one's start hasn't moved.
+          gt(s.attentionDismissals.eventStartsAt, new Date(ctx.now.getTime() - LOOKBACK_DAYS * DAY)),
+        ),
+      );
     const items = computeAttention(
       ctx.now,
       // Every event has its shared link (ADR 0018), so there's always somewhere to send a reminder.
@@ -53,6 +64,7 @@ export const getAttention = defineRead({
         names: (id) => names.get(id) ?? "someone",
         seriesCharges: seasonFees,
         currency: ctx.crew.currency,
+        dismissed,
       },
     );
     const when = new Map(bundles.map((b) => [b.ev.id, b.ev.startsAt]));
@@ -74,6 +86,67 @@ export const getAttention = defineRead({
         };
       }),
     };
+  },
+});
+
+const REMINDER_WORDS: Record<DismissableKind, string> = { game_soon: "game reminder" };
+
+/**
+ * Put a reminder away for the whole crew (ADR 0021): one captain or agent sending it is enough. Keyed by kind
+ * and event, so the next game's reminder still shows, and by the event's start, so moving the game brings it back.
+ */
+export const dismissAttentionItem = defineWrite({
+  name: "dismiss_attention_item",
+  title: "Dismiss a reminder",
+  description:
+    "Take a reminder off get_attention (and Home's Needs attention) for the whole crew, e.g. after you've sent it. Only items with `dismissable: true`: game_soon. Problems (short positions, unpaid, no lineup) and chases that can turn urgent (maybes_pending, waitlist_spot) can't be dismissed: fix them instead. It comes back if the event moves to another time. Undo (list_activity → undo) brings it back.",
+  scope: "schedule",
+  idempotent: true,
+  destructive: false,
+  input: z.object({
+    kind: z.enum(DISMISSABLE_KINDS).describe("The item's kind from get_attention: game_soon"),
+    eventId: eventId.describe("The item's eventId from get_attention"),
+  }),
+  async run(ctx, input) {
+    const ev = await loadEvent(ctx.db, ctx.crewId, input.eventId);
+    const key = and(eq(s.attentionDismissals.eventId, ev.id), eq(s.attentionDismissals.kind, input.kind));
+    const summary = `Dismissed the ${REMINDER_WORDS[input.kind]} for ${ev.title}`;
+    const result = { kind: input.kind, eventId: ev.id, dismissed: true as const };
+    const before = await ctx.db.query.attentionDismissals.findFirst({ where: key });
+    if (before?.eventStartsAt.getTime() === ev.startsAt.getTime()) return { result, summary, noop: true };
+    await ctx.db
+      .insert(s.attentionDismissals)
+      .values({
+        crewId: ctx.crewId,
+        eventId: ev.id,
+        kind: input.kind,
+        eventStartsAt: ev.startsAt,
+        dismissedAt: ctx.now,
+      })
+      .onConflictDoUpdate({
+        target: [s.attentionDismissals.eventId, s.attentionDismissals.kind],
+        set: { eventStartsAt: ev.startsAt, dismissedAt: ctx.now },
+      });
+    return {
+      result,
+      summary,
+      undo: { eventId: ev.id, kind: input.kind, eventStartsAt: ev.startsAt.getTime(), title: ev.title },
+    };
+  },
+  async undo(ctx, data) {
+    const d = data as { eventId: string; kind: DismissableKind; eventStartsAt: number; title: string };
+    // A stale row (the game moved since) dismisses nothing, so deleting this one is the whole undo.
+    await ctx.db
+      .delete(s.attentionDismissals)
+      .where(
+        and(
+          eq(s.attentionDismissals.crewId, ctx.crewId),
+          eq(s.attentionDismissals.eventId, d.eventId),
+          eq(s.attentionDismissals.kind, d.kind),
+          eq(s.attentionDismissals.eventStartsAt, new Date(d.eventStartsAt)),
+        ),
+      );
+    return { summary: `Brought back the ${REMINDER_WORDS[d.kind]} for ${d.title}` };
   },
 });
 

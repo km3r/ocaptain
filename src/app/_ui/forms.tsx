@@ -47,6 +47,7 @@ export function SubmitButton({
   pendingLabel?: string;
   name?: string;
   value?: string;
+  "aria-label"?: string;
 }) {
   const { pending: formPending } = useFormStatus();
   const ctxPending = useContext(Pending);

@@ -310,6 +310,8 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 
+**Added with dismissable reminders** ([ADR 0021](decisions/0021-dismissable-reminders.md)): `dismiss_attention_item` (`schedule`, idempotent, undoable; `kind` is `game_soon`, plus `eventId`) takes the reminder off `get_attention` for the whole crew. `get_attention` items carry `dismissable`.
+
 The table below is the full v1 set, including what M2–M4 add.
 
 | Tool                                                                                                                     | Kind              | Notes                                                                                                               |
@@ -356,6 +358,8 @@ MCP **tool annotations** are set on every tool (`readOnlyHint`, `destructiveHint
 | `payment_claimed` | A player said "I sent it" on an unpaid share                                                                                                                  | `get_charge`, `mark_paid`                                       |
 
 The feed looks ahead (2026-12-09): from a game that's over, only money still owed (`unpaid`, `payment_claimed`) stays. The recap and locking a draft charge are on the event page, not here. Severity is `high` when it affects an event within 48h, or a season fee unpaid for two weeks. Home's card always starts collapsed; its heading counts the items and the urgent ones. The reminder kinds (ideation review M5) are how ocaptain says when a message is due; the agent or the organizer sends the draft. The same feed powers the Home "Needs attention" card, so agent and UI agree on what matters.
+
+The low-severity reminder, `game_soon`, can be dismissed (`dismiss_attention_item`, ADR 0021): **for the whole crew**, since one captain or agent posting the message is enough. A dismissal is keyed by kind and event, so the next game's reminder still shows, and holds while the event keeps its start time (moving the game brings it back). Undo is in Activity. Everything else stays until it's resolved: problems (short, unpaid, no lineup) and chases that can turn urgent (`maybes_pending`, `waitlist_spot`, `rsvp_deadline`). Home shows **Dismiss** (44px) beside it. Captains' pushes never included reminders, so they're unaffected. `/api/maintenance` prunes dismissals a month after their game.
 
 ### 11.6 Activity log
 
