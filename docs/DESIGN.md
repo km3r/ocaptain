@@ -156,6 +156,7 @@ Some rec leagues let a team with **one middle** keep that player at the net the 
 /settings/account       Notifications to you, this device's push switch, password, sign out
 /settings/advanced      Agents, people you've played with, invites waiting
 /settings/agents        Connected agents and tokens, with scopes and Disconnect (from Advanced)
+/settings/help          Help: how the app works, one folded topic each (keep in step with this doc)
 /activity               Every change with Undo (a Settings row, and Home's "new changes" banner)
 /connect[/crew]         Agent OAuth: pick a crew, approve scopes
 /mcp                    MCP endpoint for agents (not a page)

@@ -80,6 +80,9 @@ async function SettingsContent() {
             summary={last ? `Last change ${timeAgo(last.at, activity.asOf)}, with Undo` : "Every change, with Undo"}
           />
         </ul>
+        <ul aria-label="Help" className={group}>
+          <SettingsRow href="/settings/help" title="Help" summary="How ocaptain works, topic by topic" />
+        </ul>
       </div>
     </CrewScope>
   );
