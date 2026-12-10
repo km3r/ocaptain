@@ -138,7 +138,7 @@ In rotation 3 the plain rotation would put the middle right back (zone 1) and th
 ```
 /                       Home: upcoming events, needs-attention, quick add
 /events                 List/calendar, filter by kind
-/events/[id]            Event: header · Who's coming (count, coverage chips, what's short; subs folded) · Lineups · Money · Share
+/events/[id]            Event: header · Who's coming (count, coverage chips, what's short; subs folded; the list folded once the lineup is full) · Lineups · Money · Share
 /events/[id]/lineups/[l] Lineup builder (starting rotation, order, court, options, checks)
 /series/[id]            Series: next games (rest folded), roster (folded), share, settings, season charges
 /people                 Roster pool: positions, balance (attendance % later)
