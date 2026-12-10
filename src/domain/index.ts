@@ -7,3 +7,4 @@ export * from "./recurrence";
 export * from "./chatUpdate";
 export * from "./time";
 export * from "./attention";
+export * from "./waitlist";
