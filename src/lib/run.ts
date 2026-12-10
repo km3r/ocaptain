@@ -54,8 +54,9 @@ export async function write<C extends AnyCommand>(
     revalidatePath("/", "layout");
     // Home's "new changes" counts other people's and devices' changes, not this one's.
     if (r.activityId && !r.replayed) await rememberOwnWrite(ctx.crewId, r.activityId);
-    // set_rsvps may have queued "you moved up" (ADR 0016); invite_player an invite notice (ADR 0017).
-    if (cmd.name === "set_rsvps" || cmd.name === "invite_player") flushPushSoon(ctx.crewId);
+    // set_rsvps and update_event may have queued "you moved up" (ADRs 0016, 0021); invite_player an invite notice (ADR 0017).
+    if (cmd.name === "set_rsvps" || cmd.name === "update_event" || cmd.name === "invite_player")
+      flushPushSoon(ctx.crewId);
   }
   return r;
 }

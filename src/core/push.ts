@@ -43,7 +43,7 @@ export const PUSH_KIND_LABELS: Record<s.PushKind, string> = {
 /** The detail under each label in Settings. */
 export const PUSH_KIND_DETAILS: Record<s.PushKind, string> = {
   game_reminder: "A day before, to people who are in.",
-  moved_up: "When a captain moves someone up from the waitlist.",
+  moved_up: "When a spot opens and someone moves up from the waitlist.",
   rsvp_closing: "2 hours before, to people who haven’t answered or said maybe.",
 };
 
@@ -58,7 +58,8 @@ export const CAPTAIN_PUSH_KIND_LABELS: Record<s.CaptainPushKind, string> = {
 export const CAPTAIN_PUSH_KIND_DETAILS: Record<s.CaptainPushKind, string> = {
   attention_urgent:
     "A game soon that’s short a position or has no lineup, or RSVPs about to close with people unanswered.",
-  waitlist_spot: "On a full game, when someone is on the waitlist.",
+  waitlist_spot:
+    "On a full game after RSVPs close, when someone is on the waitlist (before that, they move up by themselves).",
   new_name: "Someone new added their name on a shared RSVP link.",
 };
 
@@ -382,7 +383,10 @@ async function queue(
   return r.length > 0;
 }
 
-/** set_rsvps: an organizer moved someone from the waitlist to in. Queued in the same transaction. */
+/**
+ * Someone moved from the waitlist to in: by an organizer's set_rsvps, or by themselves when a spot
+ * opened (ADR 0021). Queued in the same transaction.
+ */
 export async function queueMovedUp(
   db: Queryable,
   crew: Crew,

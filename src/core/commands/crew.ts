@@ -182,7 +182,7 @@ export const updateCrew = defineWrite({
       .array(z.enum(s.PUSH_KINDS))
       .optional()
       .describe(
-        "The push notifications players may get, if they turn them on on their own device: game_reminder (a day before, to people who are in), moved_up (when an organizer moves someone off the waitlist), rsvp_closing (2 hours before RSVPs close, to maybes and people who haven't answered). Kinds left out are off. ocaptain sends nothing else.",
+        "The push notifications players may get, if they turn them on on their own device: game_reminder (a day before, to people who are in), moved_up (when someone moves up from the waitlist, by themselves or by an organizer), rsvp_closing (2 hours before RSVPs close, to maybes and people who haven't answered). Kinds left out are off. ocaptain sends nothing else.",
       ),
     playedWithSuggestions: z
       .boolean()

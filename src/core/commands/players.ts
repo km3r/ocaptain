@@ -20,6 +20,7 @@ import { formatCents, paymentLink } from "@/domain/money";
 import { describeSelfRsvpBlock, SELF_RSVP_CHOICES, selfRsvpBlock, selfRsvpStatus } from "@/domain/selfRsvp";
 import { formatWhen } from "@/domain/time";
 import type { RsvpStatus } from "@/domain/types";
+import { waitlistPlace } from "@/domain/waitlist";
 import * as s from "@/db/schema";
 import { dropPushSubscriptions } from "../push";
 import { calendarFeedUrl, linkVersion, newLinkNonce, playerLinkSecret, playerLinkUrl } from "../player-links";
@@ -502,13 +503,12 @@ export function playerEvent(
       // With nobody in yet, "need everyone" says nothing.
       return cov && cov.inCount > 0 ? describeNeeds(cov) : [];
     })(),
-    waitlistPlace:
-      mine?.status === "waitlist"
-        ? b.rsvps
-            .filter((r) => r.status === "waitlist")
-            .sort((a, z) => a.updatedAt.getTime() - z.updatedAt.getTime())
-            .findIndex((r) => r.personId === mine.personId) + 1
-        : null,
+    waitlistPlace: mine
+      ? waitlistPlace(
+          b.rsvps.map((r) => ({ ...r, name: r.person.name })),
+          mine.personId,
+        )
+      : null,
     whoIsIn: b.rsvps
       .filter((r) => r.status === "in")
       .map((r) => r.person.name)

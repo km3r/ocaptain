@@ -14,6 +14,7 @@ import { POSITIONS, type Position } from "@/domain/formats";
 import { parseEmoji } from "@/domain/look";
 import { playedWith, PLAYED_WITH_WINDOW_MS, type PlayedWith } from "@/domain/playedWith";
 import { selfRsvpStatus } from "@/domain/selfRsvp";
+import { nextWaitlistedAt } from "@/domain/waitlist";
 import { formatWhen } from "@/domain/time";
 import type { Db } from "@/db/client";
 import * as s from "@/db/schema";
@@ -643,17 +644,25 @@ export async function answerPlayerInvite(
       const [ev] = await tx.select().from(s.events).where(eq(s.events.id, i.eventId));
       if (ev && ev.status === "scheduled" && ev.startsAt > now) {
         const answers = await tx.select().from(s.rsvps).where(eq(s.rsvps.eventId, ev.id));
+        const mine = answers.find((r) => r.personId === personId);
         const status = selfRsvpStatus("in", {
           capacity: ev.capacity,
           inCount: answers.filter((r) => r.status === "in").length,
-          current: answers.find((r) => r.personId === personId)?.status ?? null,
+          current: mine?.status ?? null,
         });
         await tx
           .insert(s.rsvps)
-          .values({ eventId: ev.id, personId, status, setBy: "player", updatedAt: now })
+          .values({
+            eventId: ev.id,
+            personId,
+            status,
+            setBy: "player",
+            updatedAt: now,
+            waitlistedAt: nextWaitlistedAt(mine, status, now),
+          })
           .onConflictDoUpdate({
             target: [s.rsvps.eventId, s.rsvps.personId],
-            set: { status, setBy: "player", updatedAt: now },
+            set: { status, setBy: "player", updatedAt: now, waitlistedAt: nextWaitlistedAt(mine, status, now) },
           });
         await tx
           .update(s.events)
