@@ -154,6 +154,7 @@ In rotation 3 the plain rotation would put the middle right back (zone 1) and th
 /settings/account       Notifications to you, this device's push switch, password, sign out
 /settings/advanced      Agents, people you've played with, invites waiting
 /settings/agents        Connected agents and tokens, with scopes and Disconnect (from Advanced)
+/settings/help          Help: how the app works, one folded topic each (keep in step with this doc)
 /activity               Every change with Undo (a Settings row, and Home's "new changes" banner)
 /connect[/crew]         Agent OAuth: pick a crew, approve scopes
 /mcp                    MCP endpoint for agents (not a page)
@@ -304,7 +305,7 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 
 - A new opt-in scope, `community` ("People you've played with"), unticked by default for agents: it reads beyond the grant's crew. Organizers in the UI have it.
 - `suggest_people` (read; also checks `community`): people the organizer played with who are findable and not in this crew, with a plain reason and any open invite, plus `fromYourCrews` (people in other crews they organize). With `eventId`: only people happy to sub who'd fill what the game is short of.
-- `invite_player` (write, `community` plus `schedule`; not consequential, owner's call; undo takes it back while unanswered) and `revoke_player_invite` (`schedule`). `create_person` takes `copyFrom` (needs `community`): name and positions only. `get_person` returns `profile` (positions, happy to sub) for linked people. `update_crew` takes `playedWithSuggestions`; `get_crew` returns it and `playerInvites`.
+- `invite_player` (write, `community` plus `schedule`; not consequential, owner's call; undo takes it back while unanswered; `personId` names an unlinked person already on the list, from `suggest_people` `onList` / `unlinked`, whom joining links instead of adding someone new) and `revoke_player_invite` (`schedule`). `create_person` takes `copyFrom` (needs `community`): name and positions only. `get_person` returns `profile` (positions, happy to sub) for linked people. `update_crew` takes `playedWithSuggestions`; `get_crew` returns it and `playerInvites`.
 - Account-level, not commands (like claiming a link): saving a profile, answering an invite, hiding someone, the account calendar feed and account push (`src/core/community.ts`, `src/core/push.ts`).
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.

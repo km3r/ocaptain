@@ -401,7 +401,13 @@ async function SubsYouPlayedWith({ ctx, eventId, timeZone }: SubsProps) {
           </h3>
           <p className="text-xs text-muted">Only you see this. Happy to sub, and could play {short}.</p>
         </div>
-        <PlayedWithList people={s.playedWith} timeZone={timeZone} eventId={eventId} inviteLabel="Ask to sub" />
+        <PlayedWithList
+          people={s.playedWith}
+          unlinked={s.unlinked}
+          timeZone={timeZone}
+          eventId={eventId}
+          inviteLabel="Ask to sub"
+        />
       </section>
     </details>
   );

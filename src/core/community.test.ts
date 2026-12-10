@@ -13,7 +13,7 @@ import {
   setAccountCalendarFeed,
   updateProfile,
 } from "./community";
-import { invitePlayer, revokePlayerInvite, suggestPeople } from "./commands/community";
+import { guessOnList, invitePlayer, revokePlayerInvite, suggestPeople } from "./commands/community";
 import { getCrew, updateCrew } from "./commands/crew";
 import { execute } from "./commands/execute";
 import { createPerson, getPerson } from "./commands/people";
@@ -254,6 +254,55 @@ describe("invites", () => {
     expect((await answerPlayerInvite(t.db, SAM, inv.inviteId, "join", NOW)).personId).toBe(existing);
   });
 
+  it("merges with someone the captain added by hand: guessed by name, linked on joining, history kept", async () => {
+    await tuesdayCoed();
+    // The demo crew's "Sam", typed in by hand: the same Sam Rivera, who has an account from Tuesday coed.
+    const [seededSam] = await t.db.select().from(s.people).where(eq(s.people.name, "Sam"));
+    const sam = seededSam?.id ?? "";
+    await game(t.seeded.crewId, new Date(NOW.getTime() - 3 * DAY), [sam]);
+    const history = (await t.db.select().from(s.rsvps).where(eq(s.rsvps.personId, sam))).length;
+    // Still suggested (no account here yet), with a guess of who they are on the list.
+    const s0 = await t.ok(t.ctx(), suggestPeople, {});
+    expect(s0.playedWith[0]).toMatchObject({ profileId: SAM, onList: { personId: sam, name: "Sam" } });
+    expect(s0.unlinked.map((p) => p.personId)).toContain(sam);
+
+    const inv = await t.ok(t.ctx(), invitePlayer, { profileId: SAM, personId: sam });
+    expect(inv.asName).toBe("Sam");
+    expect((await t.ok(t.ctx(), suggestPeople, {})).playedWith[0]?.invite).toMatchObject({
+      status: "invited",
+      asName: "Sam",
+    });
+    expect((await t.ok(t.ctx(), getCrew, {})).playerInvites[0]?.asName).toBe("Sam");
+    // The player is told which name they're on the list as.
+    expect((await listMyInvites(t.db, SAM, NOW))[0]?.asName).toBe("Sam");
+
+    const { personId } = await answerPlayerInvite(t.db, SAM, inv.inviteId, "join", NOW);
+    expect(personId).toBe(sam);
+    const mine = await t.db.select().from(s.people).where(eq(s.people.crewId, t.seeded.crewId));
+    expect(mine.filter((p) => p.userId === SAM).map((p) => p.id)).toEqual([sam]);
+    // No saved profile, so the crew's name for them stays; the games they were in stay theirs.
+    expect(mine.find((p) => p.id === sam)?.name).toBe("Sam");
+    expect(await t.db.select().from(s.rsvps).where(eq(s.rsvps.personId, sam))).toHaveLength(history);
+  });
+
+  it("only links someone on this crew's list who has no account", async () => {
+    await tuesdayCoed();
+    const linked = await person(t.seeded.crewId, "Alex", ALEX);
+    expect((await t.err(t.ctx(), invitePlayer, { profileId: SAM, personId: linked })).message).toMatch(
+      /already linked/,
+    );
+    const elsewhere = await person(await crew("Beach 2s", ALEX), "Sam");
+    expect((await t.err(t.ctx(), invitePlayer, { profileId: SAM, personId: elsewhere })).code).toBe("not_found");
+    // Claimed by someone else before they joined: they get a person of their own instead.
+    const sam = await person(t.seeded.crewId, "Sammy");
+    const inv = await t.ok(t.ctx(), invitePlayer, { profileId: SAM, personId: sam });
+    await t.db.delete(s.people).where(eq(s.people.id, linked));
+    await t.db.update(s.people).set({ userId: ALEX }).where(eq(s.people.id, sam));
+    expect((await listMyInvites(t.db, SAM, NOW))[0]?.asName).toBeNull();
+    const { personId } = await answerPlayerInvite(t.db, SAM, inv.inviteId, "join", NOW);
+    expect(personId).not.toBe(sam);
+  });
+
   it("never tells the captain no: Not now reads as a lapsed invite, with a wait before the next", async () => {
     await tuesdayCoed();
     const inv = await t.ok(t.ctx(), invitePlayer, { profileId: SAM });
@@ -317,6 +366,22 @@ describe("invites", () => {
   });
 });
 
+describe("guessing who a suggestion is on the list", () => {
+  const list = [
+    { personId: "a", name: "Sam" },
+    { personId: "b", name: "Jo Park" },
+    { personId: "c", name: "Jo Lee" },
+  ];
+  it("takes the same name, else the only one with that first name", () => {
+    expect(guessOnList("sam", list)?.personId).toBe("a");
+    expect(guessOnList("Sam Rivera", list)?.personId).toBe("a");
+    expect(guessOnList("Jo Lee", list)?.personId).toBe("c");
+    // Two Jos and no exact match: no guess.
+    expect(guessOnList("Jo Kim", list)).toBeNull();
+    expect(guessOnList("Pat", list)).toBeNull();
+  });
+});
+
 describe("from your other crews", () => {
   it("copies name and positions only, from a crew you organize", async () => {
     const beach = await crew("Beach 2s", MAYA_USER);
@@ -329,7 +394,15 @@ describe("from your other crews", () => {
     });
     const r = await t.ok(t.ctx(), suggestPeople, {});
     expect(r.fromYourCrews).toEqual([
-      { personId: dana, name: "Dana Kim", positions: ["MB", "OPP"], crew: "Beach 2s", profileId: null, invite: null },
+      {
+        personId: dana,
+        name: "Dana Kim",
+        positions: ["MB", "OPP"],
+        crew: "Beach 2s",
+        profileId: null,
+        onList: null,
+        invite: null,
+      },
     ]);
     await t.ok(t.ctx(), createPerson, { copyFrom: dana });
     const copy = (await t.db.select().from(s.people).where(eq(s.people.crewId, t.seeded.crewId))).find(

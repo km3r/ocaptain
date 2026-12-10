@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a2a3a7df-0e0a-4bdc-bd15-076e46b714e7",
+  "id": "ef536a7e-3fb5-4f2b-954d-675454cf20c1",
   "prevId": "174f50e9-7807-4abd-8192-258887dbf28a",
   "tables": {
     "account": {
@@ -1250,6 +1250,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -1364,6 +1371,19 @@
           "tableTo": "events",
           "columnsFrom": [
             "event_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "crew_player_invites_person_id_people_id_fk": {
+          "name": "crew_player_invites_person_id_people_id_fk",
+          "tableFrom": "crew_player_invites",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
           ],
           "columnsTo": [
             "id"
@@ -1903,14 +1923,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'standard'"
-        },
-        "start_rotation": {
-          "name": "start_rotation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 1
         },
         "is_primary": {
           "name": "is_primary",

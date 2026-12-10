@@ -465,16 +465,33 @@ export interface MyInvite {
   invitedBy: string | null;
   /** One game the invite is for, in the crew's time zone. */
   event: { id: string; title: string; when: string; where: string | null } | null;
+  /** The name they're already on the crew's list as: joining links them to it. */
+  asName: string | null;
   expiresAt: string;
 }
 
 export async function listMyInvites(db: Queryable, userId: string, now = new Date()): Promise<MyInvite[]> {
   const rows = await db
-    .select({ i: s.crewPlayerInvites, crew: s.crews, by: s.user.name, by2: s.profiles.displayName })
+    .select({
+      i: s.crewPlayerInvites,
+      crew: s.crews,
+      by: s.user.name,
+      by2: s.profiles.displayName,
+      asName: s.people.name,
+    })
     .from(s.crewPlayerInvites)
     .innerJoin(s.crews, eq(s.crews.id, s.crewPlayerInvites.crewId))
     .leftJoin(s.user, eq(s.user.id, s.crewPlayerInvites.invitedBy))
     .leftJoin(s.profiles, eq(s.profiles.userId, s.crewPlayerInvites.invitedBy))
+    // Only while that person is still free to link (it's what joining would do).
+    .leftJoin(
+      s.people,
+      and(
+        eq(s.people.id, s.crewPlayerInvites.personId),
+        eq(s.people.crewId, s.crewPlayerInvites.crewId),
+        isNull(s.people.userId),
+      ),
+    )
     .where(
       and(
         eq(s.crewPlayerInvites.userId, userId),
@@ -498,7 +515,7 @@ export async function listMyInvites(db: Queryable, userId: string, now = new Dat
     userId,
     rows.map((r) => ({ crewId: r.crew.id, name: r.crew.name })),
   );
-  return rows.map(({ i, crew, by, by2 }) => {
+  return rows.map(({ i, crew, by, by2, asName }) => {
     const ev = events.find((x) => x.e.id === i.eventId);
     return {
       id: i.id,
@@ -514,6 +531,7 @@ export async function listMyInvites(db: Queryable, userId: string, now = new Dat
               where: [ev.venue, ev.e.court].filter(Boolean).join(" · ") || null,
             }
           : null,
+      asName: asName ?? null,
       expiresAt: i.expiresAt.toISOString(),
     };
   });
@@ -575,22 +593,31 @@ export async function answerPlayerInvite(
       how = linked.archivedAt ? "Came back from an invite" : "Accepted an invite";
       if (linked.archivedAt) await tx.update(s.people).set({ archivedAt: null }).where(eq(s.people.id, linked.id));
     } else {
-      const [sameName] = await tx
-        .select()
-        .from(s.people)
-        .where(
-          and(
-            eq(s.people.crewId, i.crewId),
-            isNull(s.people.archivedAt),
-            isNull(s.people.userId),
-            sql`lower(${s.people.name}) = lower(${profile.displayName})`,
-          ),
-        )
-        .limit(1);
+      // The person the captain said this is, if still free; else one with exactly their name.
+      const [chosen] = i.personId
+        ? await tx
+            .select()
+            .from(s.people)
+            .where(and(eq(s.people.id, i.personId), eq(s.people.crewId, i.crewId), isNull(s.people.userId)))
+        : [];
+      const [sameName] = chosen
+        ? [chosen]
+        : await tx
+            .select()
+            .from(s.people)
+            .where(
+              and(
+                eq(s.people.crewId, i.crewId),
+                isNull(s.people.archivedAt),
+                isNull(s.people.userId),
+                sql`lower(${s.people.name}) = lower(${profile.displayName})`,
+              ),
+            )
+            .limit(1);
       if (sameName) {
         personId = sameName.id;
         how = "Joined from an invite (linked to the person already on the list)";
-        await tx.update(s.people).set({ userId }).where(eq(s.people.id, sameName.id));
+        await tx.update(s.people).set({ userId, archivedAt: null }).where(eq(s.people.id, sameName.id));
         await applyProfileTo(tx, userId, personId);
       } else {
         const [p] = await tx

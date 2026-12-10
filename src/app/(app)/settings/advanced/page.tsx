@@ -73,6 +73,7 @@ async function AdvancedContent() {
                 <li key={i.inviteId} className="flex min-h-11 items-center justify-between gap-2">
                   <span>
                     {i.name}
+                    {i.asName && i.asName !== i.name ? <span className="text-ink-2"> (as {i.asName})</span> : null}
                     {i.event ? <span className="text-ink-2"> · {i.event.title}</span> : null}
                   </span>
                   <form action={revokePlayerInviteAction}>

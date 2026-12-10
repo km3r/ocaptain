@@ -5,10 +5,21 @@ import { invitePlayerAction } from "@/app/actions";
 import { SubmitButton } from "./forms";
 import { btn } from "./ui";
 
-export function InviteButton({ profileId, eventId, label }: { profileId: string; eventId?: string; label: string }) {
+/** `id` lets a "who are they on your list" picker elsewhere on the card join this form (its `form` attribute). */
+export function InviteButton({
+  id,
+  profileId,
+  eventId,
+  label,
+}: {
+  id?: string;
+  profileId: string;
+  eventId?: string;
+  label: string;
+}) {
   const [state, action] = useActionState(invitePlayerAction, null);
   return (
-    <form action={action} className="flex max-w-40 shrink-0 flex-col items-end gap-1">
+    <form id={id} action={action} className="flex max-w-40 shrink-0 flex-col items-end gap-1">
       <input type="hidden" name="profileId" value={profileId} />
       {eventId && <input type="hidden" name="eventId" value={eventId} />}
       <SubmitButton className={btn.primary} pendingLabel="Inviting…">

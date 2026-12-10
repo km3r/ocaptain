@@ -24,6 +24,6 @@ The owner found the lineup builder broken against how a team actually lines up. 
 
 ## Consequences
 
-- Migration `0018_rotation_lineups.sql` adds the column, swaps `MB1`/`MB2` in standard lineups and templates, and turns `FLEX` into `L` (when the lineup has no libero) or drops it. Old code running against migrated rows during a deploy shows the middles swapped and an empty FLEX: cosmetic.
+- Migration `0019_rotation_lineups.sql` adds the column, swaps `MB1`/`MB2` in standard lineups and templates, and turns `FLEX` into `L` (when the lineup has no libero) or drops it. Old code running against migrated rows during a deploy shows the middles swapped and an empty FLEX: cosmetic.
 - Undo entries written before the migration still hold the old keys; undoing one restores them (TECH_DEBT).
 - `FLEX_KEY`, `TYPEWRITER_PATH`, `rotationCycle` and `frontRowLock` are gone; `rotationCount`, `firstSlotZone`, `ZONE_NAMES` and `LIBERO_KEY` replace them.

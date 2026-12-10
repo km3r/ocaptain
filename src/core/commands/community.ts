@@ -7,7 +7,7 @@
  * organizer was at themselves. Never contact details, `lineupCategory`, notes, other crews' RSVPs, or
  * crews the organizer isn't in. Who said "not now" is never shown: an invite is open, or it lapsed.
  */
-import { and, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Position } from "@/domain/formats";
 import * as s from "@/db/schema";
@@ -35,7 +35,7 @@ function organizer(ctx: RunContext, what: string): string {
 
 export type InviteState =
   /** Invited and waiting: they haven't joined yet. */
-  | { status: "invited"; inviteId: string; expiresAt: string }
+  | { status: "invited"; inviteId: string; expiresAt: string; asName: string | null }
   /** The last invite lapsed: this crew can invite them again from `againFrom`. */
   | { status: "wait"; againFrom: string };
 
@@ -56,7 +56,15 @@ export interface PlayedWithSuggestion {
   crews: string[];
   /** One line of facts: "Played together 9 times · last in Oct 2026 · Tuesday coed". */
   reason: string;
+  /** Probably already on this crew's list without an account (same name, or the only one with that first name). */
+  onList: OnList | null;
   invite: InviteState | null;
+}
+
+/** A person on this crew's list with no account: invite_player personId links the account to them on joining. */
+export interface OnList {
+  personId: string;
+  name: string;
 }
 
 export interface CrewCopySuggestion {
@@ -67,6 +75,8 @@ export interface CrewCopySuggestion {
   crew: string;
   /** Set when they have a findable account: invite_player reaches their /me, which copying doesn't. */
   profileId: string | null;
+  /** With profileId: probably already on this crew's list without an account. */
+  onList: OnList | null;
   invite: InviteState | null;
 }
 
@@ -76,6 +86,30 @@ export interface PeopleSuggestions {
   fromYourCrews: CrewCopySuggestion[];
   /** With eventId: what the game is short of; suggestions are only people happy to sub who'd fill it. */
   event?: { id: string; title: string; short: Position[]; needsPlayers: boolean };
+  /** Active people on this crew's list without an account: who a suggestion might already be (invite_player personId). */
+  unlinked: OnList[];
+}
+
+const firstWord = (name: string) => name.trim().split(/\s+/)[0]?.toLocaleLowerCase() ?? "";
+
+/** Who on the list `name` probably is: exactly that name, else the only one with that first name. */
+export function guessOnList(name: string, unlinked: readonly OnList[]): OnList | null {
+  const lower = name.trim().toLocaleLowerCase();
+  const exact = unlinked.find((p) => p.name.trim().toLocaleLowerCase() === lower);
+  if (exact) return exact;
+  const first = firstWord(name);
+  const same = unlinked.filter((p) => firstWord(p.name) === first);
+  return first && same.length === 1 ? (same[0] ?? null) : null;
+}
+
+/** Active people here without an account, by name. */
+async function unlinkedHere(ctx: RunContext): Promise<OnList[]> {
+  const rows = await ctx.db
+    .select({ personId: s.people.id, name: s.people.name })
+    .from(s.people)
+    .where(and(eq(s.people.crewId, ctx.crewId), isNull(s.people.userId), isNull(s.people.archivedAt)))
+    .orderBy(asc(s.people.name));
+  return rows;
 }
 
 const month = (d: Date, tz: string) =>
@@ -86,21 +120,23 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times
 async function inviteStates(ctx: RunContext, userIds: readonly string[]): Promise<Map<string, InviteState>> {
   if (!userIds.length) return new Map();
   const rows = await ctx.db
-    .select()
+    .select({ i: s.crewPlayerInvites, asName: s.people.name })
     .from(s.crewPlayerInvites)
+    .leftJoin(s.people, eq(s.people.id, s.crewPlayerInvites.personId))
     .where(and(eq(s.crewPlayerInvites.crewId, ctx.crewId), inArray(s.crewPlayerInvites.userId, [...userIds])))
     .orderBy(desc(s.crewPlayerInvites.createdAt));
   const out = new Map<string, InviteState>();
-  for (const i of rows) {
+  for (const { i, asName } of rows) {
     if (out.has(i.userId)) continue;
-    const state = inviteState(i, ctx.now);
+    const state = inviteState(i, ctx.now, asName);
     if (state) out.set(i.userId, state);
   }
   return out;
 }
 
-function inviteState(i: PlayerInviteRow, now: Date): InviteState | null {
-  if (playerInviteOpen(i, now)) return { status: "invited", inviteId: i.id, expiresAt: i.expiresAt.toISOString() };
+function inviteState(i: PlayerInviteRow, now: Date, asName: string | null): InviteState | null {
+  if (playerInviteOpen(i, now))
+    return { status: "invited", inviteId: i.id, expiresAt: i.expiresAt.toISOString(), asName };
   if (i.revokedAt || i.accepted) return null;
   // Lapsed or "not now": the same to the captain.
   const ended = i.answeredAt && i.answeredAt < i.expiresAt ? i.answeredAt : i.expiresAt;
@@ -121,7 +157,7 @@ export const suggestPeople = defineRead({
   name: "suggest_people",
   title: "Suggest people to invite",
   description:
-    'People the organizer you act for has played with in their own crews (both in for the same game, last 2 years) who chose to be findable and aren\'t in this crew, plus people from the other crews they organize. With eventId: only people happy to sub who play what the game is short of. Each has a plain reason ("Played together 9 times · last in Oct 2026 · Tuesday coed") and any open invite. Invite with invite_player; copy someone from another crew with create_person copyFrom. Needs the community scope.',
+    "People the organizer you act for has played with in their own crews (both in for the same game, last 2 years) who chose to be findable and aren't in this crew, plus people from the other crews they organize. With eventId: only people happy to sub who play what the game is short of. Each has a plain reason (\"Played together 9 times · last in Oct 2026 · Tuesday coed\") and any open invite. onList is a guess that they're already on this crew's list without an account (a manual duplicate; unlinked lists everyone who could be): ask the user, then invite_player with that personId so joining links them instead of adding a second person. Invite with invite_player; copy someone from another crew with create_person copyFrom. Needs the community scope.",
   scope: "read",
   input: z.object({
     eventId: z
@@ -145,7 +181,11 @@ export const suggestPeople = defineRead({
       };
     }
 
-    const [played, here] = await Promise.all([loadPlayedWith(ctx.db, me, ctx.now), accountsHere(ctx)]);
+    const [played, here, unlinked] = await Promise.all([
+      loadPlayedWith(ctx.db, me, ctx.now),
+      accountsHere(ctx),
+      unlinkedHere(ctx),
+    ]);
     const fresh = played.filter((p) => !here.get(p.userId) || here.get(p.userId)?.archived);
     const cards = await profileCards(
       ctx.db,
@@ -180,6 +220,7 @@ export const suggestPeople = defineRead({
           reason: [`Played together ${times(p.count)}`, `last in ${lastPlayed}`, crews.join(", ")]
             .filter(Boolean)
             .join(" · "),
+          onList: guessOnList(c.name, unlinked),
           invite: null,
         },
       ];
@@ -197,7 +238,7 @@ export const suggestPeople = defineRead({
     playedWith = playedWith.slice(0, 20);
 
     let fromYourCrews: CrewCopySuggestion[] = [];
-    if (!event) fromYourCrews = await otherCrewPeople(ctx, me, here);
+    if (!event) fromYourCrews = await otherCrewPeople(ctx, me, here, unlinked);
 
     const states = await inviteStates(ctx, [
       ...playedWith.map((p) => p.profileId),
@@ -205,7 +246,7 @@ export const suggestPeople = defineRead({
     ]);
     for (const p of playedWith) p.invite = states.get(p.profileId) ?? null;
     for (const p of fromYourCrews) p.invite = p.profileId ? (states.get(p.profileId) ?? null) : null;
-    return { playedWith, fromYourCrews, ...(event ? { event } : {}) };
+    return { playedWith, fromYourCrews, ...(event ? { event } : {}), unlinked };
   },
 });
 
@@ -220,6 +261,7 @@ async function otherCrewPeople(
   ctx: RunContext,
   me: string,
   here: Map<string, { archived: boolean }>,
+  unlinked: readonly OnList[],
 ): Promise<CrewCopySuggestion[]> {
   const rows = await ctx.db
     .select({ p: s.people, crewName: s.crews.name })
@@ -264,6 +306,7 @@ async function otherCrewPeople(
         positions: p.positions,
         crew: labels.get(p.crewId) ?? crewName,
         profileId: invitable ? p.userId : null,
+        onList: invitable ? guessOnList(p.name, unlinked) : null,
         invite: null,
       };
     })
@@ -276,6 +319,8 @@ export interface PlayerInviteView {
   profileId: string;
   name: string;
   event: { id: string; title: string } | null;
+  /** The person on the list they'll be linked to when they join (a manual duplicate), if the captain said so. */
+  asName: string | null;
   expiresAt: string;
 }
 
@@ -283,13 +328,19 @@ export const invitePlayer = defineWrite({
   name: "invite_player",
   title: "Invite someone to the crew",
   description:
-    "Invite someone from suggest_people to this crew, optionally for one game (eventId). They see it at their My games (and get a notification if they turned those on) and choose to join or not; joining adds them to People, linked to their account, and with eventId says they're in. You'll see \"invited\" until they join or it lapses (30 days, or when the game starts); a lapsed invite can't be repeated for 60 days. At most 10 open invites per organizer. Undo takes it back while unanswered. Needs the community and schedule scopes.",
+    "Invite someone from suggest_people to this crew, optionally for one game (eventId). They see it at their My games (and get a notification if they turned those on) and choose to join or not; joining adds them to People, linked to their account, and with eventId says they're in. If they're already on the list without an account (suggest_people onList, or the user says so), pass that personId: joining links that person to their account, games and money kept, instead of adding a second one. You'll see \"invited\" until they join or it lapses (30 days, or when the game starts); a lapsed invite can't be repeated for 60 days. At most 10 open invites per organizer. Undo takes it back while unanswered. Needs the community and schedule scopes.",
   scope: "community",
   idempotent: false,
   destructive: false,
   input: z.object({
     profileId: z.string().min(1).describe("profileId from suggest_people"),
     eventId: z.string().optional().describe("An upcoming game in this crew they're invited to"),
+    personId: z
+      .string()
+      .optional()
+      .describe(
+        "The person already on this crew's list (no account yet) who this is: joining links them instead of adding someone new",
+      ),
   }),
   async run(ctx, input) {
     requireScope(ctx, "schedule", "Inviting people");
@@ -330,6 +381,16 @@ export const invitePlayer = defineWrite({
         "rejected",
         `You have ${MAX_OPEN_PLAYER_INVITES} invites waiting. Take one back, or wait for answers.`,
       );
+    let asPerson: { id: string; name: string } | null = null;
+    if (input.personId) {
+      const [p] = await ctx.db
+        .select()
+        .from(s.people)
+        .where(and(eq(s.people.id, input.personId), eq(s.people.crewId, ctx.crewId)));
+      if (!p || p.archivedAt) throw notFound("Person", "Use list_people, or suggest_people unlinked.");
+      if (p.userId) throw new CommandError("rejected", `${p.name} is already linked to an account.`);
+      asPerson = { id: p.id, name: p.name };
+    }
     let event: { id: string; title: string; startsAt: Date } | null = null;
     if (input.eventId) {
       const [ev] = await ctx.db
@@ -350,6 +411,7 @@ export const invitePlayer = defineWrite({
         userId: target,
         invitedBy: me,
         eventId: event?.id ?? null,
+        personId: asPerson?.id ?? null,
         createdAt: ctx.now,
         expiresAt,
       })
@@ -360,11 +422,13 @@ export const invitePlayer = defineWrite({
       profileId: target,
       name: card.name,
       event: event ? { id: event.id, title: event.title } : null,
+      asName: asPerson?.name ?? null,
       expiresAt: expiresAt.toISOString(),
     };
+    const as = asPerson && asPerson.name !== card.name ? ` (as ${asPerson.name})` : "";
     return {
       result,
-      summary: event ? `Invited ${card.name} to ${event.title}` : `Invited ${card.name} to the crew`,
+      summary: event ? `Invited ${card.name}${as} to ${event.title}` : `Invited ${card.name}${as} to the crew`,
       undo: { inviteId: row.id },
     };
   },
@@ -408,9 +472,10 @@ export const revokePlayerInvite = defineWrite({
 /** Open invites from this crew (get_crew), names only. */
 export async function openPlayerInvites(ctx: RunContext): Promise<PlayerInviteView[]> {
   const rows = await ctx.db
-    .select({ i: s.crewPlayerInvites, title: s.events.title })
+    .select({ i: s.crewPlayerInvites, title: s.events.title, asName: s.people.name })
     .from(s.crewPlayerInvites)
     .leftJoin(s.events, eq(s.events.id, s.crewPlayerInvites.eventId))
+    .leftJoin(s.people, eq(s.people.id, s.crewPlayerInvites.personId))
     .where(
       and(
         eq(s.crewPlayerInvites.crewId, ctx.crewId),
@@ -424,11 +489,12 @@ export async function openPlayerInvites(ctx: RunContext): Promise<PlayerInviteVi
     ctx.db,
     rows.map((r) => r.i.userId),
   );
-  return rows.map(({ i, title }) => ({
+  return rows.map(({ i, title, asName }) => ({
     inviteId: i.id,
     profileId: i.userId,
     name: cards.get(i.userId)?.name ?? "Someone",
     event: i.eventId && title ? { id: i.eventId, title } : null,
+    asName: asName ?? null,
     expiresAt: i.expiresAt.toISOString(),
   }));
 }

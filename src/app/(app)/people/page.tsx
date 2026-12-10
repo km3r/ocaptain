@@ -124,7 +124,7 @@ async function Suggested({ session }: { session: Awaited<ReturnType<typeof requi
               Only you see this: people from games you were in, in your other crews, who let themselves be found.
             </p>
           </div>
-          <PlayedWithList people={s.playedWith} timeZone={tz} inviteLabel="Invite" />
+          <PlayedWithList people={s.playedWith} unlinked={s.unlinked} timeZone={tz} inviteLabel="Invite" />
           <p className="text-xs text-muted">
             An invite shows at their My games. If they join, they’re added here, linked to their account.
           </p>
@@ -136,7 +136,7 @@ async function Suggested({ session }: { session: Awaited<ReturnType<typeof requi
             <SectionTitle id="your-crews">From your other crews</SectionTitle>
             <p className="text-xs text-muted">Add copies the name and positions only.</p>
           </div>
-          <FromYourCrewsList people={s.fromYourCrews} timeZone={tz} />
+          <FromYourCrewsList people={s.fromYourCrews} unlinked={s.unlinked} timeZone={tz} />
         </Card>
       )}
     </>

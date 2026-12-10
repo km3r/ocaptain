@@ -27,7 +27,7 @@ export function NavBar({ path }: { path: string | null }) {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:inset-y-0 lg:right-auto lg:w-56 lg:border-t-0 lg:border-r lg:pt-6 lg:pb-0"
+      className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:inset-y-0 lg:bg-surface lg:right-auto lg:w-56 lg:border-t-0 lg:border-r lg:pt-6 lg:pb-0"
     >
       <p className="hidden px-7 pb-4 font-display text-xl font-bold lg:block">ocaptain</p>
       <ul className="mx-auto flex max-w-md lg:mx-0 lg:max-w-none lg:flex-col lg:gap-1 lg:px-3">

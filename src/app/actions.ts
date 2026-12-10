@@ -874,7 +874,12 @@ export async function invitePlayerAction(_prev: FormState, fd: FormData): Promis
   const limited = await overLimit(["inviteUser", user.id]);
   if (limited) return { error: limited };
   const eventId = str(fd, "eventId");
-  const r = await write(fd, invitePlayer, { profileId: str(fd, "profileId") ?? "", ...(eventId ? { eventId } : {}) });
+  const personId = str(fd, "personId");
+  const r = await write(fd, invitePlayer, {
+    profileId: str(fd, "profileId") ?? "",
+    ...(eventId ? { eventId } : {}),
+    ...(personId ? { personId } : {}),
+  });
   if (!r.ok) return { error: failMessage(r) };
   return { ok: r.status === "done" ? `Invited. ${r.result.name} sees it at My games.` : undefined };
 }

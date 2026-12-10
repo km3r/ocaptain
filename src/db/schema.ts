@@ -919,6 +919,11 @@ export const crewPlayerInvites = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     invitedBy: text("invited_by").references(() => user.id, { onDelete: "set null" }),
     eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
+    /**
+     * The unlinked person already on the crew's list who the captain says this is (a manual duplicate). Joining
+     * links the account to them, games and money kept, instead of adding a second person.
+     */
+    personId: text("person_id").references(() => people.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
     answeredAt: integer("answered_at", { mode: "timestamp_ms" }),

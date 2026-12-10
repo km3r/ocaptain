@@ -163,6 +163,15 @@ test("Settings is a short list of rows: each opens its page, Settings stays the 
   const toYou = page.getByRole("region", { name: "Notifications to you" });
   await expect(toYou.getByLabel(/^Urgent things/)).toBeVisible();
   await expect(toYou).toContainText("A game soon that’s short a position");
+
+  // Help: topics folded, each opens in place.
+  await page.goto("/settings");
+  await page.getByRole("list", { name: "Help" }).getByRole("link", { name: /^Help/ }).click();
+  await expect(page).toHaveURL(/\/settings\/help$/);
+  const money = page.getByRole("list", { name: "Help topics" }).getByText("Money", { exact: true });
+  await expect(page.getByText(/Until you Lock amounts/)).toBeHidden();
+  await money.click();
+  await expect(page.getByText(/Until you Lock amounts/)).toBeVisible();
 });
 
 test("a co-captain joins with an invite link, signing up on the way", async ({ browser }) => {
