@@ -105,6 +105,11 @@ test("names pasted from the chat that aren't in the crew yet: the rest save, one
   await add.getByRole("button", { name: `Add ${newbie} and mark them In` }).click();
   await expect(add.getByText(`Added ${newbie} to the crew and marked them In.`)).toBeVisible();
   await page.reload();
+  // The list folds under the chips: open while the game is short, closed once the lineup is full.
+  const list = page.locator("details").filter({ has: page.locator("summary", { hasText: /^Everyone \(\d+\)$/ }) });
+  const short = await page.getByText(/^Short /).isVisible();
+  expect(await list.evaluate((d) => (d as HTMLDetailsElement).open)).toBe(short);
+  if (!short) await list.locator("summary").first().click();
   await expect(page.getByRole("link", { name: newbie })).toBeVisible();
 });
 

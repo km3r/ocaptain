@@ -143,33 +143,42 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
             />
           )}
           {e.rsvps.length ? (
-            <ul className="flex flex-col">
-              {shown.map((r) => (
-                <RsvpRow key={r.personId} e={e} r={r} />
-              ))}
-            </ul>
+            // The list folds under the count and chips: open while the game needs people, closed once it's full.
+            <details className="group/list" open={!isFull(e)}>
+              <summary className="mx-2 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 border-t border-line text-sm font-semibold text-ink-2 [&::-webkit-details-marker]:hidden">
+                <span>Everyone ({e.rsvps.length})</span>
+                <span aria-hidden="true" className="text-muted transition-transform group-open/list:rotate-90">
+                  <Chevron />
+                </span>
+              </summary>
+              <ul className="flex flex-col">
+                {shown.map((r) => (
+                  <RsvpRow key={r.personId} e={e} r={r} />
+                ))}
+              </ul>
+              {cant.length > 0 && (
+                // People who can't come fold into one line; open it to change an answer.
+                <details className="group mx-2 border-t border-line">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm text-ink-2 [&::-webkit-details-marker]:hidden">
+                    <span>
+                      {cant.length} can’t: {cant.map((r) => (r.note ? `${r.name} (${r.note})` : r.name)).join(", ")}
+                    </span>
+                    <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
+                      <Chevron />
+                    </span>
+                  </summary>
+                  <ul className="-mx-2 flex flex-col pb-1">
+                    {cant.map((r) => (
+                      <RsvpRow key={r.personId} e={e} r={r} />
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </details>
           ) : (
             <div className="px-2">
               <Empty>No one yet. Add people below, or share the link.</Empty>
             </div>
-          )}
-          {cant.length > 0 && (
-            // People who can't come fold into one line; open it to change an answer.
-            <details className="group mx-2 border-t border-line">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm text-ink-2 [&::-webkit-details-marker]:hidden">
-                <span>
-                  {cant.length} can’t: {cant.map((r) => (r.note ? `${r.name} (${r.note})` : r.name)).join(", ")}
-                </span>
-                <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
-                  <Chevron />
-                </span>
-              </summary>
-              <ul className="-mx-2 flex flex-col pb-1">
-                {cant.map((r) => (
-                  <RsvpRow key={r.personId} e={e} r={r} />
-                ))}
-              </ul>
-            </details>
           )}
           {e.status === "scheduled" && (
             <details className="group mx-2 mt-1 border-t border-line pt-1" open={e.rsvps.length === 0}>
@@ -360,6 +369,15 @@ function RsvpRow({ e, r }: { e: EventDetail; r: EventDetail["rsvps"][number] }) 
       )}
     </li>
   );
+}
+
+/**
+ * Full: the format's lineup is covered (every required position and the headcount), or, without a format,
+ * the capacity is reached. Anything else, open gym with no cap included, still needs people.
+ */
+function isFull(e: EventDetail): boolean {
+  if (e.coverage) return e.coverage.inCount > 0 && !e.coverage.short;
+  return e.capacity != null && e.counts.in >= e.capacity;
 }
 
 function RsvpSummary({ e }: { e: EventDetail }) {
