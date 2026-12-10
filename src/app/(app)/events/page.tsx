@@ -6,7 +6,7 @@ import { NewMenu } from "@/app/_ui/NewMenu";
 import { TabHeader } from "@/app/_ui/TabHeader";
 import { EventCard } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
-import { btn, Card, Chevron, cx, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
+import { btn, Card, Chevron, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
 import { listEvents, listSeries, type EventSummary } from "@/core/commands";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { localDate } from "@/domain/time";
@@ -116,25 +116,21 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
           )}
         </Card>
 
-        <nav aria-label="Upcoming or past" className="flex gap-1.5">
-          {[
-            { href: query(kind, false), label: "Upcoming", on: !past },
-            { href: query(kind, true), label: "Past", on: past },
-          ].map((t) => (
-            <Link
-              key={t.href}
-              href={t.href}
-              aria-current={t.on ? "true" : undefined}
-              className={cx(
-                "inline-flex h-11 items-center rounded-full border px-4 text-[13px] font-semibold",
-                t.on ? "border-ink bg-ink text-white" : "border-line-strong bg-surface",
-              )}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-        <KindFilter kind={kind} hrefFor={(k) => query(k, past)} inset={4} />
+        <div className="flex flex-col gap-2.5 px-1">
+          <SectionTitle
+            aside={
+              <Link
+                href={query(kind, !past)}
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                {past ? "Upcoming games" : "Past games"}
+              </Link>
+            }
+          >
+            {past ? "Past games" : "Upcoming"}
+          </SectionTitle>
+          <KindFilter kind={kind} hrefFor={(k) => query(k, past)} inset={4} />
+        </div>
         <div className="flex flex-col gap-5">
           {weeks.length ? (
             weeks.map((w) => (

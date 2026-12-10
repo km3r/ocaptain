@@ -30,6 +30,7 @@ Subscribe from a player link (Calendar) or `/me`, and also download a single gam
 
 - [ ] **iOS Calendar**: the feed shows the games; the alarm 1 hour before fires (subscribed feed and downloaded file, separately).
 - [ ] **macOS Calendar**: same.
+- [ ] **Android + Google Calendar**: "Add to Google Calendar" (shown on Android instead of webcal://, which Android can't open) opens Google's "Add calendar?" prompt, in the app or the browser, and the games show on the phone.
 - [ ] **Google Calendar** (add by URL): games show; note whether the alarm survives (Google often drops them from subscribed feeds) and how long a change takes to appear.
 
 ## Link previews in chat apps

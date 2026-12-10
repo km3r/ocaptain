@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildIcs, foldLine, googleCalendarUrl, icsText } from "./ics";
+import { buildIcs, foldLine, googleCalendarSubscribeUrl, googleCalendarUrl, icsText, webcalUrl } from "./ics";
 
 const now = new Date("2026-12-02T18:00:00Z");
 const game = {
@@ -74,5 +74,15 @@ describe("googleCalendarUrl", () => {
     expect(u.searchParams.get("dates")).toBe("20261205T160000Z/20261205T180000Z");
     expect(u.searchParams.get("location")).toBe("Westside Sand Dome, 2200 W Lake St");
     expect(u.searchParams.has("details")).toBe(false);
+  });
+});
+
+describe("googleCalendarSubscribeUrl", () => {
+  it("asks Google Calendar to subscribe to the feed, as webcal://", () => {
+    const feed = "https://ocaptain.example/cal/abc/games.ics";
+    expect(webcalUrl(feed)).toBe("webcal://ocaptain.example/cal/abc/games.ics");
+    const u = new URL(googleCalendarSubscribeUrl(feed));
+    expect(u.origin + u.pathname).toBe("https://calendar.google.com/calendar/render");
+    expect(u.searchParams.get("cid")).toBe("webcal://ocaptain.example/cal/abc/games.ics");
   });
 });
