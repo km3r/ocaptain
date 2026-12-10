@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { myAccountPushAction } from "@/app/actions";
+import { dismissAttentionAction, myAccountPushAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CrewSwitcher } from "@/app/_ui/CrewSwitcher";
 import { CrewLine, EmojiTile } from "@/app/_ui/look";
 import { EventCard, hasEnded } from "@/app/_ui/EventCard";
+import { SubmitButton } from "@/app/_ui/forms";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
 import { MarkSeen } from "@/app/_ui/MarkSeen";
 import { NewMenu } from "@/app/_ui/NewMenu";
@@ -116,30 +117,48 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
               </summary>
               <div className="flex flex-col gap-2.5 pb-3">
                 {attention.items.map((a) => (
-                  <Link
+                  <div
                     key={`${a.kind}:${a.eventId ?? a.seriesId}:${a.chargeId ?? ""}`}
-                    href={attentionPath(a)}
-                    className="flex min-h-11 items-start gap-2.5 text-sm leading-snug hover:text-accent"
+                    className="flex items-start gap-1"
                   >
-                    <span
-                      aria-hidden="true"
-                      className={cx(
-                        "mt-1.5 h-2 w-2 flex-none rounded-full",
-                        a.severity === "high" ? "bg-warn" : "bg-line-strong",
-                      )}
-                    />
-                    <span className="flex-1">
-                      <strong className="font-semibold">{a.title}</strong>
-                      {a.severity === "high" && <span className="sr-only"> (urgent)</span>}
-                      <br />
-                      <span className="text-muted">
-                        {a.when} · {a.detail}
+                    <Link
+                      href={attentionPath(a)}
+                      className="flex min-h-11 flex-1 items-start gap-2.5 text-sm leading-snug hover:text-accent"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cx(
+                          "mt-1.5 h-2 w-2 flex-none rounded-full",
+                          a.severity === "high" ? "bg-warn" : "bg-line-strong",
+                        )}
+                      />
+                      <span className="flex-1">
+                        <strong className="font-semibold">{a.title}</strong>
+                        {a.severity === "high" && <span className="sr-only"> (urgent)</span>}
+                        <br />
+                        <span className="text-muted">
+                          {a.when} · {a.detail}
+                        </span>
                       </span>
-                    </span>
-                    <span className="mt-0.5 text-muted">
-                      <Chevron />
-                    </span>
-                  </Link>
+                      <span className="mt-0.5 text-muted">
+                        <Chevron />
+                      </span>
+                    </Link>
+                    {a.dismissable && a.eventId && (
+                      // Reminders only (ADR 0021): put away for the whole crew; Activity has Undo.
+                      <form action={dismissAttentionAction}>
+                        <input type="hidden" name="kind" value={a.kind} />
+                        <input type="hidden" name="eventId" value={a.eventId} />
+                        <SubmitButton
+                          className="min-h-11 min-w-11 px-2 text-[13px] font-semibold text-ink-2 underline underline-offset-4 hover:text-accent disabled:opacity-50"
+                          pendingLabel="…"
+                          aria-label={`Dismiss: ${a.title}`}
+                        >
+                          Dismiss
+                        </SubmitButton>
+                      </form>
+                    )}
+                  </div>
                 ))}
               </div>
             </details>

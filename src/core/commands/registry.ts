@@ -14,7 +14,7 @@ import type { AnyCommand } from "./core";
 import { invitePlayer, revokePlayerInvite, suggestPeople } from "./community";
 import { getCrew, updateCrew } from "./crew";
 import { cancelEvent, createEvent, getEvent, listEvents, updateEvent } from "./events";
-import { draftChatUpdate, draftRecap, getAttention, listActivity } from "./feed";
+import { dismissAttentionItem, draftChatUpdate, draftRecap, getAttention, listActivity } from "./feed";
 import {
   addCharge,
   claimPaid,
@@ -76,6 +76,7 @@ const list = (): readonly AnyCommand[] => [
   suggestPeople,
   // writes
   setRsvps,
+  dismissAttentionItem,
   createEvent,
   updateEvent,
   cancelEvent,

@@ -115,7 +115,8 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
         </p>
         <p>
           Home’s <b>Needs attention</b> lists what to do next, most urgent first: a game soon that’s short, maybes to
-          chase, money to lock.
+          chase, money to lock. Reminders to post (“send a reminder?”, “post a recap?”) have <b>Dismiss</b> once you’ve
+          sent them; that clears them for every captain, and Activity can undo it.
         </p>
       </>
     ),

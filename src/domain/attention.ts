@@ -23,6 +23,22 @@ export const ATTENTION_KINDS = [
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 export type Severity = "high" | "medium" | "low";
 
+/**
+ * Reminders an organizer can dismiss for the crew (ADR 0021): low-severity nudges to post something. Problems
+ * (short, unpaid, no lineup) and chases that can turn urgent (maybes, a spot opening) stay until they're fixed.
+ */
+export const DISMISSABLE_KINDS = ["game_soon", "recap_ready"] as const satisfies readonly AttentionKind[];
+export type DismissableKind = (typeof DISMISSABLE_KINDS)[number];
+export const isDismissable = (k: AttentionKind): k is DismissableKind =>
+  (DISMISSABLE_KINDS as readonly AttentionKind[]).includes(k);
+
+/** A reminder someone dismissed. It holds while the event still starts when it did; moving the game brings it back. */
+export interface Dismissal {
+  kind: DismissableKind;
+  eventId: string;
+  eventStartsAt: Date;
+}
+
 export interface EventSnapshot {
   id: string;
   title: string;
@@ -75,6 +91,8 @@ export interface AttentionItem {
   detail: string;
   /** MCP tool names that resolve this item. */
   suggestedTools: string[];
+  /** A reminder that dismiss_attention_item can put away for the crew (DISMISSABLE_KINDS). */
+  dismissable: boolean;
 }
 
 /** Where a captain acts on an item: lineups, the charge's money page, the event's update or recap, or the record. */
@@ -98,6 +116,8 @@ export interface AttentionOptions {
   seriesCharges?: readonly SeriesChargeSnapshot[];
   /** For amounts in claims ("Jordan says they paid $12"). */
   currency?: string;
+  /** Reminders the crew dismissed; left out while their event's start hasn't moved. */
+  dismissed?: readonly Dismissal[];
 }
 
 /** "a", "a and b", "a, b and c" (or "or"). */
@@ -157,10 +177,10 @@ const SEASON_FEE_GRACE_DAYS = 14;
 export function computeAttention(
   now: Date,
   events: readonly EventSnapshot[],
-  { horizonDays = 10, names = (id) => id, seriesCharges = [], currency = "USD" }: AttentionOptions = {},
+  { horizonDays = 10, names = (id) => id, seriesCharges = [], currency = "USD", dismissed = [] }: AttentionOptions = {},
 ): AttentionItem[] {
   const t = now.getTime();
-  const items: { item: AttentionItem; sortAt: number }[] = [];
+  const items: { item: Omit<AttentionItem, "dismissable">; sortAt: number }[] = [];
 
   /** "Jordan says they paid $12": check, then mark paid (M7). */
   const claims = (
@@ -393,7 +413,12 @@ export function computeAttention(
     }
   }
 
+  const startOf = new Map(events.map((ev) => [ev.id, ev.startsAt.getTime()]));
+  const gone = new Set(
+    dismissed.filter((d) => startOf.get(d.eventId) === d.eventStartsAt.getTime()).map((d) => `${d.kind}:${d.eventId}`),
+  );
   return items
+    .filter(({ item }) => !gone.has(`${item.kind}:${item.eventId}`))
     .sort((a, b) => SEVERITY_ORDER[a.item.severity] - SEVERITY_ORDER[b.item.severity] || a.sortAt - b.sortAt)
-    .map(({ item }) => item);
+    .map(({ item }) => ({ ...item, dismissable: isDismissable(item.kind) && item.eventId !== null }));
 }

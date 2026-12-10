@@ -7,6 +7,7 @@
  * - Expired organizer sessions and verification rows (reset links).
  * - Push notifications sent or dropped more than a week ago (ADR 0016).
  * - Sample crews past their time (ADR 0019), with everything in them.
+ * - Dismissed reminders a month after their game (ADR 0021).
  * Rate-limit rows prune themselves.
  */
 import { and, inArray, lt, notInArray } from "drizzle-orm";
@@ -16,6 +17,8 @@ import { prunePushDeliveries } from "./push";
 import { pruneSamples } from "./sample";
 
 export const STALE_CLIENT_MS = 7 * 24 * 3600_000;
+/** A dismissed reminder only matters around its game; keep it a month past the start. */
+export const DISMISSAL_KEEP_MS = 30 * 24 * 3600_000;
 
 export interface PruneReport {
   oauthClients: number;
@@ -25,6 +28,8 @@ export interface PruneReport {
   pushDeliveries: number;
   /** Sample crews whose 14 days are up (ADR 0019). */
   sampleCrews: number;
+  /** Dismissed reminders for games a month gone (ADR 0021). */
+  dismissals: number;
 }
 
 export async function pruneStale(db: Queryable, now = new Date()): Promise<PruneReport> {
@@ -49,11 +54,16 @@ export async function pruneStale(db: Queryable, now = new Date()): Promise<Prune
     .returning({ id: s.verification.id });
   const pushDeliveries = await prunePushDeliveries(db, now);
   const sampleCrews = await pruneSamples(db, now);
+  const dismissals = await db
+    .delete(s.attentionDismissals)
+    .where(lt(s.attentionDismissals.eventStartsAt, new Date(now.getTime() - DISMISSAL_KEEP_MS)))
+    .returning({ id: s.attentionDismissals.eventId });
   return {
     oauthClients: ids.length,
     sessions: sessions.length,
     verifications: verifications.length,
     pushDeliveries,
     sampleCrews,
+    dismissals: dismissals.length,
   };
 }
