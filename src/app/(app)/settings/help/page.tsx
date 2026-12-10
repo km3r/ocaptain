@@ -109,6 +109,12 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
           status on an event to set it for them. “In” on a full game joins the waitlist.
         </p>
         <p>
+          <b>The waitlist moves by itself</b> while RSVPs are open: when someone who’s in drops, or you raise the
+          capacity, the first in line moves up (and gets a heads-up if they turned notifications on). Undo it in
+          Activity. After RSVPs close or the game starts, move people up yourself; Needs attention says when a spot
+          opens.
+        </p>
+        <p>
           <b>Coverage chips</b> show whether the court is covered: each “in” player counts toward their first-choice
           position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short. With single middle
           allowed, one middle in counts as covered.
