@@ -209,14 +209,18 @@ export function LineupBuilder(props: Props) {
   const bench = people.filter((p) => !onCourt.has(p.id) && p.status !== null && p.status !== "out");
   const selectedOnCourt = selected ? slotOf(selected) : undefined;
 
-  const tile = (def: SlotDef, zone?: number, compact = false, order?: number) => {
+  /** Serve order, 1-based (the libero has none). */
+  const spotOf = new Map(order.map((d, i) => [d.key, i + 1]));
+
+  const tile = (def: SlotDef, zone?: number, compact = false) => {
     const pid = slots[def.key];
     const person = pid ? (nameOf(pid) ?? "Someone") : null;
     const flag = flags.get(def.key);
     const isSel = !!pid && pid === selected;
     const atNet = def.key === netMiddle;
+    const spot = spotOf.get(def.key);
     const aria = [
-      order ? `Spot ${order}` : null,
+      spot ? `Serve order ${spot}` : null,
       zone ? `Zone ${zone}` : null,
       def.label,
       person ?? "empty",
@@ -235,7 +239,7 @@ export function LineupBuilder(props: Props) {
         aria-pressed={isSel}
         className={cx(
           "flex flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 text-ink transition-colors",
-          compact ? cx("min-h-13 px-3", !order && "min-w-28") : "min-h-24",
+          compact ? "min-h-13 min-w-28 px-3" : "min-h-24",
           !person
             ? "border-dashed border-[#a07a3a] bg-white/35"
             : flag
@@ -247,9 +251,9 @@ export function LineupBuilder(props: Props) {
           selected && !isSel && "outline-2 -outline-offset-4 outline-accent/50 outline-dashed",
         )}
       >
-        {(!compact || order) && (
+        {!compact && (
           <span className="text-[11px] font-bold text-[#5b3a0e]">
-            {zone ? `Z${zone} · ` : order ? `${order} · ` : ""}
+            {spot && order.length > 1 ? `${spot} · ` : ""}
             {def.label}
           </span>
         )}
@@ -369,28 +373,18 @@ export function LineupBuilder(props: Props) {
         )}
       </div>
 
-      {/* Serve order: where everyone stands in rotation 1, from right back going counter-clockwise. */}
-      {order.length > 0 && (
-        <section aria-labelledby="order" className="flex flex-col gap-2">
-          <div className="flex flex-col">
-            <h2 id="order" className="font-display text-lg font-semibold">
-              Order
-            </h2>
-            <span className="text-xs text-muted">
-              From right back, going counter-clockwise. Everyone moves one spot clockwise each rotation.
-            </span>
-          </div>
-          <div className="grid grid-cols-3 gap-2">{order.map((d, i) => tile(d, undefined, true, i + 1))}</div>
-        </section>
-      )}
-
-      {/* Court */}
+      {/* Court. Each tile carries its serve-order number, so the court is also the order. */}
       <section aria-label="Court" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-semibold text-ink-2" aria-live="polite">
-            Rotation {r + 1}
-            {r + 1 === start ? " (start)" : ""}
-            {server ? ` · ${(slots[server] && nameOf(slots[server] ?? "")) || byKey.get(server)?.label} serves` : ""}
+          <span className="flex flex-col">
+            <span className="text-[13px] font-semibold text-ink-2" aria-live="polite">
+              Rotation {r + 1}
+              {r + 1 === start ? " (start)" : ""}
+              {server ? ` · ${(slots[server] && nameOf(slots[server] ?? "")) || byKey.get(server)?.label} serves` : ""}
+            </span>
+            {order.length > 1 && (
+              <span className="text-xs text-muted">Numbers are serve order. Everyone moves one spot clockwise.</span>
+            )}
           </span>
           <span className="flex gap-1.5">
             <button
