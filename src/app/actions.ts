@@ -966,13 +966,14 @@ export async function answerInviteAction(_prev: FormState, fd: FormData): Promis
       return { ok: "Done. You won’t see each other in suggestions." };
     }
     if (op !== "join" && op !== "join_in" && op !== "not_now") return { error: "Pick Join or Not now." };
-    await answerPlayerInvite(db(), user.id, str(fd, "inviteId") ?? "", op as InviteAnswer);
+    const r = await answerPlayerInvite(db(), user.id, str(fd, "inviteId") ?? "", op as InviteAnswer);
+    revalidatePath("/", "layout");
+    if (op === "not_now") return { ok: "Okay. Nothing more about it." };
+    return { ok: r.closed ? `You’re on the list. ${r.closed}` : "You’re on the list. Welcome!" };
   } catch (e) {
     if (e instanceof AccountError) return { error: e.message };
     throw e;
   }
-  revalidatePath("/", "layout");
-  return { ok: op === "not_now" ? "Okay. Nothing more about it." : "You’re on the list. Welcome!" };
 }
 
 /** /me: notifications on this device for every crew this account plays in (ADR 0016 addendum). */

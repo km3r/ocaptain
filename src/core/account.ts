@@ -208,15 +208,16 @@ export async function crewHolding(
   return row?.crewId ?? null;
 }
 
+/** An account-level activity row. With both `personId` and `userId`, Activity shows "Sam (signed in as Robin)". */
 async function log(
   db: Queryable,
   e: { crewId: string; command: string; summary: string; now: Date } & (
-    { userId: string; personId?: undefined } | { personId: string; userId?: undefined }
+    { userId: string; personId?: string } | { personId: string; userId?: string }
   ),
 ) {
   await db.insert(s.activity).values({
     crewId: e.crewId,
-    actorKind: e.userId ? "user" : "player",
+    actorKind: e.personId ? "player" : "user",
     actorUserId: e.userId ?? null,
     actorPersonId: e.personId ?? null,
     command: e.command,
@@ -325,31 +326,128 @@ export async function claimPlayerLink(
   return db.transaction(async (tx) => {
     const p = await resolvePlayerLink(tx, linkSecret, token);
     if (!p) throw new AccountError("This link doesn't work anymore. Ask your organizer for a new one.");
-    const [crew] = await tx.select({ name: s.crews.name }).from(s.crews).where(eq(s.crews.id, p.crewId));
-    const mine: MyPlayer = { personId: p.id, name: p.name, crewId: p.crewId, crewName: crew?.name ?? "" };
-    if (p.userId === userId) return mine;
-    if (p.userId)
-      throw new AccountError(
-        `${p.name} is already on another account. Ask your organizer to unlink it if that's wrong.`,
-      );
-    const [other] = await tx
-      .select({ name: s.people.name })
-      .from(s.people)
-      .where(and(eq(s.people.crewId, p.crewId), eq(s.people.userId, userId)));
-    if (other)
-      throw new AccountError(`Your account is already ${other.name} in ${mine.crewName}. One person per account.`);
-    await tx.update(s.people).set({ userId }).where(eq(s.people.id, p.id));
-    // Their profile's name and payment handle, where the crew allows (ADR 0017).
-    await applyProfileTo(tx, userId, p.id);
-    await log(tx, {
-      crewId: p.crewId,
-      personId: p.id,
-      command: "claim_player_link",
-      summary: "Saved their games to an account",
+    return linkAccount(
+      tx,
+      userId,
+      p,
+      { command: "claim_player_link", summary: "Saved their games to an account" },
       now,
-    });
-    return mine;
+    );
   });
+}
+
+/**
+ * Keep a name picked on a shared RSVP link on an account (ADR 0024). The link is an honor system, so this is
+ * too: the caller has checked the link works and the person is one of its crew's active people. A mistake is
+ * undone the same way as any claim: the player takes their account off at /me, or a captain unlinks it.
+ */
+export async function claimFromSharedLink(
+  db: Db,
+  userId: string,
+  crewId: string,
+  personId: string,
+  now = new Date(),
+): Promise<MyPlayer> {
+  return db.transaction(async (tx) => {
+    const [p] = await tx
+      .select()
+      .from(s.people)
+      .where(and(eq(s.people.id, personId), eq(s.people.crewId, crewId), isNull(s.people.archivedAt)));
+    if (!p) throw new AccountError("That name isn't in the crew anymore. Pick again.");
+    return linkAccount(
+      tx,
+      userId,
+      p,
+      { command: "claim_from_shared_link", summary: "Saved their games to an account, from a shared link" },
+      now,
+    );
+  });
+}
+
+/** Link an account to a person: one account per person, one person per account in a crew. */
+async function linkAccount(
+  tx: Queryable,
+  userId: string,
+  p: { id: string; name: string; crewId: string; userId: string | null },
+  log_: { command: string; summary: string },
+  now: Date,
+): Promise<MyPlayer> {
+  const [crew] = await tx.select({ name: s.crews.name }).from(s.crews).where(eq(s.crews.id, p.crewId));
+  const mine: MyPlayer = { personId: p.id, name: p.name, crewId: p.crewId, crewName: crew?.name ?? "" };
+  if (p.userId === userId) return mine;
+  if (p.userId)
+    throw new AccountError(`${p.name} is already on another account. Ask your organizer to unlink it if that's wrong.`);
+  const [other] = await tx
+    .select({ name: s.people.name })
+    .from(s.people)
+    .where(and(eq(s.people.crewId, p.crewId), eq(s.people.userId, userId)));
+  if (other)
+    throw new AccountError(`Your account is already ${other.name} in ${mine.crewName}. One person per account.`);
+  await tx.update(s.people).set({ userId }).where(eq(s.people.id, p.id));
+  // Their profile's name and payment handle, where the crew allows (ADR 0017).
+  await applyProfileTo(tx, userId, p.id);
+  // The account is named, so a captain who claimed someone else's link shows as one (review 2026-12-10 #2).
+  await log(tx, { crewId: p.crewId, personId: p.id, userId, ...log_, now });
+  return mine;
+}
+
+export interface AccountPerson {
+  id: string;
+  name: string;
+  archived: boolean;
+}
+
+/** The person this account is in a crew, archived or not; null if none. */
+export async function accountPersonIn(db: Queryable, userId: string, crewId: string): Promise<AccountPerson | null> {
+  const [p] = await db
+    .select({ id: s.people.id, name: s.people.name, archivedAt: s.people.archivedAt })
+    .from(s.people)
+    .where(and(eq(s.people.crewId, crewId), eq(s.people.userId, userId)));
+  return p ? { id: p.id, name: p.name, archived: p.archivedAt !== null } : null;
+}
+
+/**
+ * Who a shared RSVP link opens as (ADR 0024): the name picked on this device, unless the device is signed in
+ * to an account that is someone in the crew and the pick is another account's person (someone else signed in
+ * on this browser before); then the account's own person. With no pick, the account's own person.
+ */
+export async function sharedLinkOpensAs(
+  db: Queryable,
+  userId: string | null,
+  crewId: string,
+  pick: string | null,
+): Promise<string | null> {
+  const mine = userId ? await accountPersonIn(db, userId, crewId) : null;
+  const own = mine && !mine.archived ? mine.id : null;
+  if (!pick) return own;
+  if (!own || pick === own) return pick;
+  const [p] = await db
+    .select({ userId: s.people.userId })
+    .from(s.people)
+    .where(and(eq(s.people.id, pick), eq(s.people.crewId, crewId)));
+  return p?.userId && p.userId !== userId ? own : pick;
+}
+
+/**
+ * What a shared RSVP link offers about accounts for the picked person (ADR 0024): it's this account's person
+ * ("yours"), this account could keep it ("claim"), someone not signed in could ("sign_in"), or nothing (another
+ * account has them, or this account is already someone else in the crew).
+ */
+export async function sharedLinkAccount(
+  db: Queryable,
+  userId: string | null,
+  crewId: string,
+  personId: string,
+): Promise<"yours" | "claim" | "sign_in" | null> {
+  const [p] = await db
+    .select({ userId: s.people.userId })
+    .from(s.people)
+    .where(and(eq(s.people.id, personId), eq(s.people.crewId, crewId)));
+  if (!p) return null;
+  if (userId && p.userId === userId) return "yours";
+  if (p.userId) return null;
+  if (!userId) return "sign_in";
+  return (await accountPersonIn(db, userId, crewId)) ? null : "claim";
 }
 
 /** A player takes their account off a person. Their link, if any, still works. */
@@ -366,6 +464,7 @@ export async function unlinkMyAccount(db: Db, userId: string, personId: string, 
     await log(tx, {
       crewId: p.crewId,
       personId,
+      userId,
       command: "unlink_my_account",
       summary: "Took their account off",
       now,

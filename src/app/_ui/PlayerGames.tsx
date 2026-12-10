@@ -2,7 +2,9 @@
  * A player's games and what they owe (DESIGN §7, mockup "Player link"). The
  * same view on a player link and on /me (ADR 0011): only who's answering differs.
  */
+import Link from "next/link";
 import { cx, KindBadge } from "@/app/_ui/ui";
+import { furtherThan, horizonWords, type Horizon } from "@/domain/horizon";
 import type { PlayerEvent, PlayerMoneyLine, PlayerView } from "@/core/commands";
 import { googleCalendarFor } from "@/lib/calendar";
 import { CopyHandle } from "./CopyText";
@@ -34,10 +36,28 @@ export function PlayerGames({
         v.events.map((e) => <EventCard key={e.id} e={e} rsvp={rsvp} icsHref={icsHref} />)
       ) : (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
-          Nothing on the calendar for you in the next two weeks.
+          Nothing on the calendar for you in {horizonWords(v.days)}.
         </p>
       )}
     </>
+  );
+}
+
+/** "Showing the next 30 days · Show the next 3 months" (review 2026-12-10 #5). `href` gets the next step's days. */
+export function FurtherOut({ days, href }: { days: Horizon; href: (days: Horizon) => string }) {
+  const next = furtherThan(days);
+  return (
+    <p className="flex flex-wrap items-center justify-center gap-x-1.5 text-center text-[13px] text-ink-2">
+      <span>Showing {horizonWords(days)}.</span>
+      {next && (
+        <Link
+          href={href(next)}
+          className="inline-flex min-h-11 items-center font-semibold text-accent underline underline-offset-4"
+        >
+          Show {horizonWords(next)}
+        </Link>
+      )}
+    </p>
   );
 }
 

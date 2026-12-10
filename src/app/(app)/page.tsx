@@ -21,7 +21,10 @@ import { COOKIES } from "@/lib/cookie-names";
 import { read } from "@/lib/run";
 import { captainPushOffer } from "@/lib/push";
 import { newChanges } from "@/lib/seen";
-import { requireCrew } from "@/lib/session";
+import { myPlayers, requireCrew } from "@/lib/session";
+import { listMyInvites, type MyInvite } from "@/core/community";
+import type { MyPlayer } from "@/core/account";
+import { db } from "@/db/client";
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
@@ -41,12 +44,14 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
   const date = new Date();
   const now = date.getTime();
   const today = localDate(date, crew.timezone);
-  const [attention, events, info, lately, changes] = await Promise.all([
+  const [attention, events, info, lately, changes, plays, invites] = await Promise.all([
     read(ctx, getAttention, {}),
     read(ctx, listEvents, { from: today, to: toIsoDate(parseIsoDate(today) + 10 * 86_400_000) }),
     read(ctx, getCrew, {}),
     read(ctx, listEvents, { from: toIsoDate(parseIsoDate(today) - 86_400_000), to: today }),
     newChanges(ctx),
+    myPlayers(session.user.id),
+    listMyInvites(db(), session.user.id),
   ]);
   // The day after a one-off game: offer to run it back (ideation review M4).
   const runBack = lately.filter(
@@ -179,6 +184,8 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           </Link>
         ))}
 
+        <MyGamesRow plays={plays} invites={invites} />
+
         {settingUp ? (
           <SetUp people={info.people} organizers={info.organizers.length} />
         ) : (
@@ -294,5 +301,42 @@ function SetUp({ people, organizers }: { people: number; organizers: number }) {
         ))}
       </ol>
     </Card>
+  );
+}
+
+/**
+ * A captain's own games (review 2026-12-10 #4): the app opens on Home, so this is how a captain who plays,
+ * here or in someone else's crew, reaches My games, and sees an invite to play somewhere.
+ */
+function MyGamesRow({ plays, invites }: { plays: MyPlayer[]; invites: MyInvite[] }) {
+  const [invite] = invites;
+  if (invite)
+    return (
+      <Link
+        href="/me"
+        className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 py-2 text-sm text-accent-ink"
+      >
+        <span>
+          {invites.length === 1
+            ? `${invite.invitedBy ?? "A captain"} invited you to play in ${invite.crew}.`
+            : `${invites.length} invites to play.`}{" "}
+          <span className="font-semibold">Open My games</span>
+        </span>
+        <Chevron />
+      </Link>
+    );
+  if (!plays.length) return null;
+  const crews = [...new Set(plays.map((p) => p.crewName))];
+  return (
+    <Link
+      href="/me"
+      className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+    >
+      <span>
+        <span className="text-ink-2">You play in {crews.join(", ")}.</span>{" "}
+        <span className="font-semibold text-accent">My games</span>
+      </span>
+      <Chevron />
+    </Link>
   );
 }

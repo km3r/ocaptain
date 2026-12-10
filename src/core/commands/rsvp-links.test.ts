@@ -170,6 +170,18 @@ describe("what a shared link shows", () => {
     expect(after.at(-1)).toMatchObject({ id: zed.id, recent: false });
   });
 
+  it("a series link lists the whole rest of the series, however far out", async () => {
+    const [first] = await t.db.select().from(s.events).where(eq(s.events.seriesId, leagueId));
+    if (!first) throw new Error("no league event");
+    const farOut = new Date(NOW.getTime() + 200 * 86_400_000);
+    const [late] = await t.db
+      .insert(s.events)
+      .values({ ...first, id: undefined, rsvpLinkToken: null, title: "Playoffs", startsAt: farOut, endsAt: null })
+      .returning();
+    const v = await t.ok(onLink("series", leagueId), getRsvpLinkView, {});
+    expect(v.events.at(-1)).toMatchObject({ id: late?.id, title: "Playoffs" });
+  });
+
   it("a series link: its upcoming events, and the roster plus anyone who answered", async () => {
     const v = await t.ok(onLink("series", leagueId), getRsvpLinkView, {});
     expect(v.events.length).toBeGreaterThan(1);
@@ -342,8 +354,25 @@ describe("adding a name on a shared link", () => {
     const link = onLink("series", gymId);
     const before = (await t.db.select().from(s.people)).length;
     const r = await t.ok(link, joinByLink, { name: "jordan" });
-    expect(r).toEqual({ person: { id: t.seeded.people.jordan, name: "Jordan" }, created: false });
+    expect(r).toEqual({ person: { id: t.seeded.people.jordan, name: "Jordan" }, created: false, restored: false });
     expect((await t.db.select().from(s.people)).length).toBe(before);
+  });
+
+  it("brings back an archived person with that name instead of adding a second one; undo archives them again", async () => {
+    const jordan = t.seeded.people.jordan;
+    await t.db.update(s.people).set({ archivedAt: NOW, userId: null }).where(eq(s.people.id, jordan));
+    const before = (await t.db.select().from(s.people)).length;
+    const link = onLink("series", gymId);
+    const r = await t.ok(link, joinByLink, { name: "Jordan" });
+    expect(r).toEqual({ person: { id: jordan, name: "Jordan" }, created: false, restored: true });
+    expect((await t.db.select().from(s.people)).length).toBe(before);
+    const [back] = await t.db.select().from(s.people).where(eq(s.people.id, jordan));
+    expect(back?.archivedAt).toBeNull();
+    const entry = (await t.ok(t.ctx(), listActivity, {})).entries.find((e) => e.command === "join_by_link");
+    expect(entry?.summary).toBe("Jordan came back on the Lincoln HS open gym link");
+    await t.ok(t.ctx(), undo, { activityId: entry?.id ?? "" });
+    const [again] = await t.db.select().from(s.people).where(eq(s.people.id, jordan));
+    expect(again?.archivedAt).not.toBeNull();
   });
 
   it("refuses spammy names, and links where nobody can answer", async () => {

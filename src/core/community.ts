@@ -13,7 +13,7 @@ import { z } from "zod";
 import { POSITIONS, type Position } from "@/domain/formats";
 import { parseEmoji } from "@/domain/look";
 import { playedWith, PLAYED_WITH_WINDOW_MS, type PlayedWith } from "@/domain/playedWith";
-import { selfRsvpStatus } from "@/domain/selfRsvp";
+import { describeSelfRsvpBlock, selfRsvpBlock, selfRsvpStatus } from "@/domain/selfRsvp";
 import { nextWaitlistedAt } from "@/domain/waitlist";
 import { formatWhen } from "@/domain/time";
 import type { Db } from "@/db/client";
@@ -464,8 +464,8 @@ export interface MyInvite {
   /** The crew's name (plus whose, when two share it). */
   crew: string;
   invitedBy: string | null;
-  /** One game the invite is for, in the crew's time zone. */
-  event: { id: string; title: string; when: string; where: string | null } | null;
+  /** One game the invite is for, in the crew's time zone. `open`: they can still say they're in. */
+  event: { id: string; title: string; when: string; where: string | null; open: boolean } | null;
   /** The name they're already on the crew's list as: joining links them to it. */
   asName: string | null;
   expiresAt: string;
@@ -530,6 +530,7 @@ export async function listMyInvites(db: Queryable, userId: string, now = new Dat
               title: ev.e.title,
               when: formatWhen(ev.e.startsAt, crew.timezone),
               where: [ev.venue, ev.e.court].filter(Boolean).join(" · ") || null,
+              open: !selfRsvpBlock(ev.e, now),
             }
           : null,
       asName: asName ?? null,
@@ -562,7 +563,7 @@ export async function answerPlayerInvite(
   inviteId: string,
   answer: InviteAnswer,
   now = new Date(),
-): Promise<{ crewId: string; personId: string | null }> {
+): Promise<{ crewId: string; personId: string | null; closed: string | null }> {
   return db.transaction(async (tx) => {
     const [i] = await tx
       .select()
@@ -578,7 +579,7 @@ export async function answerPlayerInvite(
         .returning({ id: s.crewPlayerInvites.id });
     if (answer === "not_now") {
       await close(false);
-      return { crewId: i.crewId, personId: null };
+      return { crewId: i.crewId, personId: null, closed: null };
     }
     if (!(await close(true)).length) throw new AccountError("That invite isn't open anymore.");
 
@@ -640,9 +641,13 @@ export async function answerPlayerInvite(
     }
 
     let rsvp = "";
+    let closed: string | null = null;
     if (answer === "join_in" && i.eventId) {
       const [ev] = await tx.select().from(s.events).where(eq(s.events.id, i.eventId));
-      if (ev && ev.status === "scheduled" && ev.startsAt > now) {
+      // The same rule as every other answer a player gives: not once it started, was cancelled or RSVPs closed.
+      const block = ev ? selfRsvpBlock(ev, now) : "started";
+      if (block) closed = describeSelfRsvpBlock(block);
+      if (ev && !block) {
         const answers = await tx.select().from(s.rsvps).where(eq(s.rsvps.eventId, ev.id));
         const mine = answers.find((r) => r.personId === personId);
         const status = selfRsvpStatus("in", {
@@ -679,7 +684,7 @@ export async function answerPlayerInvite(
       summary: `${how}${rsvp}`,
       now,
     });
-    return { crewId: i.crewId, personId };
+    return { crewId: i.crewId, personId, closed };
   });
 }
 

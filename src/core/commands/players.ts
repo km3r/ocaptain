@@ -543,7 +543,7 @@ export const getPlayerView = defineRead({
     person: personRef
       .optional()
       .describe("Required for organizers and agents; a player link always shows its own person"),
-    days: z.number().int().min(1).max(60).default(14),
+    days: z.number().int().min(1).max(180).default(30).describe("How far ahead to look (default 30, like /me)"),
   }),
   async run(ctx, input): Promise<PlayerView> {
     return playerView(ctx, await subject(ctx, input.person), { days: input.days });

@@ -297,7 +297,11 @@ async function PrivateLinkCard({ p, ctx }: { p: PersonView; ctx: CommandContext 
 /** Who signs in as this person, if anyone (ADR 0011). "This is me" lives on the People page's "Playing too?". */
 function AccountState({ p }: { p: PersonView }) {
   if (!p.hasAccount)
-    return <p className="text-ink-2">No account. {p.name} can keep their games on one from the link; it’s optional.</p>;
+    return (
+      <p className="text-ink-2">
+        No account. {p.name} can keep their games on one from any of the crew’s links; it’s optional.
+      </p>
+    );
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-2">
       <p className="text-ink-2">

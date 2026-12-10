@@ -14,7 +14,8 @@ import {
   unlinkMeAction,
 } from "@/app/actions";
 import { CalendarSubscribe } from "@/app/_ui/CalendarSubscribe";
-import { EventCard, MoneyLine } from "@/app/_ui/PlayerGames";
+import { EventCard, FurtherOut, MoneyLine } from "@/app/_ui/PlayerGames";
+import { DEFAULT_HORIZON, horizonFrom, horizonWords } from "@/domain/horizon";
 import { btn, cx, Skeleton } from "@/app/_ui/ui";
 import { labelCrews, listMemberships } from "@/core/account";
 import { accountCalendarFeed, getProfile, listMyInvites } from "@/core/community";
@@ -57,6 +58,7 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
   const user = await requireUser();
   const sp = await searchParams;
   const only = typeof sp.crew === "string" ? sp.crew : null;
+  const days = horizonFrom(sp.days);
   const [players, memberships, invites, profile, feedUrl] = await Promise.all([
     myPlayers(user.id),
     listMemberships(db(), user.id),
@@ -72,7 +74,7 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
   const views = await Promise.all(
     players.map(async (p) => {
       const { ctx } = await requirePlayer(p.personId);
-      return { p, v: await read(ctx, getPlayerView, { days: 14 }) };
+      return { p, v: await read(ctx, getPlayerView, { days }) };
     }),
   );
   const several = players.length > 1;
@@ -111,7 +113,7 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
       <header className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="font-display text-[30px] leading-tight font-bold tracking-tight">Hey {first}</h1>
-          <p className="text-sm text-ink-2">Your games for the next two weeks.</p>
+          <p className="text-sm text-ink-2">Your games for {horizonWords(days)}.</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
           <Link href="/me/profile" className={`${btn.secondary} whitespace-nowrap`}>
@@ -137,11 +139,15 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
 
       {several && (
         <nav aria-label="Crews" className="flex flex-wrap gap-1.5">
-          <CrewChip href="/me" on={!only}>
+          <CrewChip href={days === DEFAULT_HORIZON ? "/me" : `/me?days=${days}`} on={!only}>
             All crews
           </CrewChip>
           {players.map((p) => (
-            <CrewChip key={p.crewId} href={`/me?crew=${p.crewId}`} on={only === p.crewId}>
+            <CrewChip
+              key={p.crewId}
+              href={`/me?crew=${p.crewId}${days === DEFAULT_HORIZON ? "" : `&days=${days}`}`}
+              on={only === p.crewId}
+            >
               {crewOf(p.crewId, p.crewName)}
             </CrewChip>
           ))}
@@ -161,7 +167,8 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
         <section className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
           <p>You’re not on a crew’s list yet.</p>
           <p>
-            Open the player link your organizer sent you and choose <strong>Keep this on an account</strong>. Or{" "}
+            Open your crew’s link (the one in the group chat), pick your name and tap{" "}
+            <strong>This is me: keep it on my account</strong>. Or{" "}
             <Link href="/welcome" className="font-semibold text-accent underline underline-offset-4">
               start a crew
             </Link>
@@ -181,8 +188,12 @@ async function MyGamesContent({ searchParams }: { searchParams: PageProps<"/me">
         ))
       ) : (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
-          Nothing on the calendar for you in the next two weeks.
+          Nothing on the calendar for you in {horizonWords(days)}.
         </p>
+      )}
+
+      {players.length > 0 && (
+        <FurtherOut days={days} href={(d) => (only ? `/me?crew=${only}&days=${d}` : `/me?days=${d}`)} />
       )}
 
       {players.length > 0 && (

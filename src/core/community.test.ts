@@ -228,8 +228,9 @@ describe("invites", () => {
     expect(inv.expiresAt).toBe(ev?.startsAt.toISOString());
 
     const [mine] = await listMyInvites(t.db, SAM, NOW);
-    expect(mine).toMatchObject({ invitedBy: "Maya", event: { title: ev?.title } });
-    const { personId } = await answerPlayerInvite(t.db, SAM, inv.inviteId, "join_in", NOW);
+    expect(mine).toMatchObject({ invitedBy: "Maya", event: { title: ev?.title, open: true } });
+    const { personId, closed } = await answerPlayerInvite(t.db, SAM, inv.inviteId, "join_in", NOW);
+    expect(closed).toBeNull();
     const [p] = await t.db
       .select()
       .from(s.people)
@@ -245,6 +246,24 @@ describe("invites", () => {
     // Now in the crew: no longer suggested, and can't be invited again.
     expect((await t.ok(t.ctx(), suggestPeople, {})).playedWith).toEqual([]);
     expect((await t.err(t.ctx(), invitePlayer, { profileId: SAM })).message).toMatch(/already in/);
+  });
+
+  it("'Join · I'm in' after RSVPs closed joins without the answer, and says why (review 2026-12-10 #6)", async () => {
+    await tuesdayCoed();
+    const inv = await t.ok(t.ctx(), invitePlayer, { profileId: SAM, eventId: t.seeded.thursdayId });
+    await t.db
+      .update(s.events)
+      .set({ rsvpDeadline: new Date(NOW.getTime() - 60_000) })
+      .where(eq(s.events.id, t.seeded.thursdayId));
+    const [mine] = await listMyInvites(t.db, SAM, NOW);
+    expect(mine?.event?.open).toBe(false);
+    const r = await answerPlayerInvite(t.db, SAM, inv.inviteId, "join_in", NOW);
+    expect(r.closed).toMatch(/RSVPs are closed/);
+    const answers = await t.db
+      .select()
+      .from(s.rsvps)
+      .where(eq(s.rsvps.personId, r.personId ?? ""));
+    expect(answers.filter((a) => a.eventId === t.seeded.thursdayId)).toEqual([]);
   });
 
   it("links an unlinked person with exactly their name instead of adding a second one", async () => {

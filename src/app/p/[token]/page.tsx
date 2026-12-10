@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { crewColorAttr, LinkHero } from "@/app/_ui/look";
-import { PlayerGames } from "@/app/_ui/PlayerGames";
+import { FurtherOut, PlayerGames } from "@/app/_ui/PlayerGames";
+import { horizonFrom, horizonWords } from "@/domain/horizon";
 import { Skeleton } from "@/app/_ui/ui";
 import { execute, getPlayerView } from "@/core/commands";
 import { DEAD_LINK, playerSession } from "@/lib/player";
@@ -39,30 +40,31 @@ export async function generateMetadata({ params }: PageProps<"/p/[token]">): Pro
 }
 
 /** Player view (DESIGN §7, mockup "Player link"): my games, RSVP where allowed, what I owe. No login. */
-export default function PlayerPage({ params }: PageProps<"/p/[token]">) {
+export default function PlayerPage({ params, searchParams }: PageProps<"/p/[token]">) {
   return (
     <main className="flex flex-1 flex-col">
       <Suspense fallback={<Skeleton rows={3} />}>
-        <PlayerContent params={params} />
+        <PlayerContent params={params} searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">) {
+async function PlayerContent({ params, searchParams }: Pick<PageProps<"/p/[token]">, "params" | "searchParams">) {
   const { token } = await params;
+  const days = horizonFrom((await searchParams).days);
   await connection(); // Personal and time-dependent: always render at request time.
   const limited = await overLimit(["playerIp", await clientIp()]);
   if (limited) return <Notice title="Slow down a little">{limited}</Notice>;
   const session = await playerSession(token);
   if (!session) return <Notice title="Link not working">{DEAD_LINK}</Notice>;
-  const v = await read(session.ctx, getPlayerView, { days: 14 });
+  const v = await read(session.ctx, getPlayerView, { days });
   const push = pushConfig();
   const content = (
     <div {...crewColorAttr(v.look.color)} className="flex flex-1 flex-col">
       <LinkHero look={v.look} crewName={v.crewName} title={`Hey ${v.person.greeting}`}>
         <p className="text-sm text-ink-2">
-          Your games for the next two weeks. This link is just for you: bookmark it, and keep it to yourself.
+          Your games for {horizonWords(days)}. This link is just for you: bookmark it, and keep it to yourself.
         </p>
       </LinkHero>
       <div className="mx-auto flex w-full max-w-md flex-col gap-3.5 px-4 pt-4 pb-8">
@@ -72,6 +74,7 @@ async function PlayerContent({ params }: Pick<PageProps<"/p/[token]">, "params">
           claim={{ action: playerClaimAction, hidden: { token } }}
           icsHref={(id) => `/p/${token}/e/${id}/game.ics`}
         />
+        <FurtherOut days={days} href={(d) => `/p/${token}?days=${d}`} />
 
         <CalendarSubscribe feed={v.calendarFeed ?? null} action={playerCalendarAction} hidden={{ token }} />
 
