@@ -16,6 +16,7 @@ import {
   archivePerson,
   archiveSeries,
   cancelEvent,
+  removeRsvps,
   repeatEvent,
   createEvent,
   createPerson,
@@ -242,6 +243,21 @@ export async function setRsvpAction(_prev: FormState, fd: FormData): Promise<For
     ],
   });
   return r.ok ? { ok: r.status === "done" ? r.summary : undefined } : { error: failMessage(r) };
+}
+
+/**
+ * Event · take people off the list: one person from their status popover, or everyone still
+ * invited with no answer (`unanswered`), to tidy up once the game has enough.
+ */
+export async function removeRsvpsAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const personId = str(fd, "personId");
+  const r = await write(fd, removeRsvps, {
+    eventId: str(fd, "eventId") ?? "",
+    ...(personId ? { people: [personId] } : { unanswered: true }),
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  if (r.status !== "done") return {};
+  return { ok: r.activityId ? `${r.summary}. Undo in Activity.` : r.summary };
 }
 
 /** "Add people": several names at once, comma or newline separated, one status. */

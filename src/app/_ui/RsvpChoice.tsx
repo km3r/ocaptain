@@ -3,11 +3,12 @@
  * Two taps, no cycling (DESIGN §4.2): tap the status to open In / Maybe /
  * Out / No answer, tap a choice to save. Each choice is a real submit button,
  * so it works without JS and for an agent driving the browser. The same
- * popover holds the RSVP note ("late, 7:30"), as on player links.
+ * popover holds the RSVP note ("late, 7:30"), as on player links, and "Remove
+ * from this game" for people asked one by one (series regulars come from the roster).
  * One popover is open at a time; Escape or a tap outside closes it.
  */
 import { useActionState, useEffect, useOptimistic, useRef, startTransition } from "react";
-import { setRsvpAction } from "@/app/actions";
+import { removeRsvpsAction, setRsvpAction } from "@/app/actions";
 import type { RsvpStatus } from "@/domain/types";
 import { STATUS_LABEL } from "./status";
 import { cx } from "./ui";
@@ -36,14 +37,19 @@ export function RsvpChoice({
   name,
   status,
   note,
+  removable = false,
 }: {
   eventId: string;
   personId: string;
   name: string;
   status: RsvpStatus;
   note: string | null;
+  /** On the list by an answer or an invite of their own, not through the series roster. */
+  removable?: boolean;
 }) {
   const [state, action] = useActionState(setRsvpAction, null);
+  const [removeState, remove] = useActionState(removeRsvpsAction, null);
+  const error = state?.error ?? removeState?.error;
   const [shown, setShown] = useOptimistic(status);
   const details = useRef<HTMLDetailsElement>(null);
 
@@ -135,11 +141,29 @@ export function RsvpChoice({
               Save
             </button>
           </form>
+          {removable && (
+            <form
+              action={(fd) => {
+                if (details.current) details.current.open = false;
+                return remove(fd);
+              }}
+              className="border-t border-line pt-2"
+            >
+              <input type="hidden" name="eventId" value={eventId} />
+              <input type="hidden" name="personId" value={personId} />
+              <button
+                type="submit"
+                className="min-h-11 w-full rounded-xl px-3 text-left text-sm font-semibold text-ink-2 hover:bg-ground"
+              >
+                Remove {name} from this game
+              </button>
+            </form>
+          )}
         </div>
       </details>
-      {state?.error && (
+      {error && (
         <p role="alert" className="text-xs font-medium text-warn-ink">
-          {state.error}
+          {error}
         </p>
       )}
     </div>

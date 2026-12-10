@@ -32,7 +32,7 @@ ocaptain never sends messages: draft_chat_update (before a game; nudge names who
 
 repeat_event runs a one-off game back (same game a week later, the same people invited). A player who says "I sent it" on their link shows up as payment_claimed: check, then mark_paid.
 
-Anyone can answer for themselves on a link (a player link or a shared RSVP link) until the game starts or its RSVPs close; organizers can always set anyone with set_rsvps. There is no RSVP mode (an rsvpMode argument is ignored).
+Anyone can answer for themselves on a link (a player link or a shared RSVP link) until the game starts or its RSVPs close; organizers can always set anyone with set_rsvps. Once a game has enough, remove_rsvps with unanswered: true clears invites nobody answered. There is no RSVP mode (an rsvpMode argument is ignored).
 
 Player links are optional private pages, one per person, where people see their games and what they owe, and answer for themselves. get_player_view shows exactly what a person sees. With the admin scope, get_player_link returns URLs; send each person only their own, and only after the user approves. issue_player_link and revoke_player_link are consequential.
 

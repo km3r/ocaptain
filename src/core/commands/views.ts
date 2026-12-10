@@ -375,6 +375,8 @@ export interface RsvpView {
   updatedAt: string;
   /** Their place on the waitlist (1 = next in, ADR 0022), or null. */
   waitlistPlace: number | null;
+  /** A series regular not asked yet: on the list through the roster, so remove_rsvps can't take them off. */
+  fromRoster: boolean;
 }
 
 export interface ChargeLine {
@@ -444,6 +446,7 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
       setBy: r.setBy,
       updatedAt: r.updatedAt.toISOString(),
       waitlistPlace: place(r.personId),
+      fromRoster: false,
     })),
     ...b.rosterWithoutRsvp.map((p) => ({
       personId: p.id,
@@ -454,6 +457,7 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
       setBy: "organizer" as const,
       updatedAt: ev.createdAt.toISOString(),
       waitlistPlace: null,
+      fromRoster: true,
     })),
   ].sort(
     (a, z) =>
