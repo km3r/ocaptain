@@ -21,6 +21,7 @@ import {
   url,
 } from "./schemas";
 import { eventDetail, eventSummary, loadEventBundles, type EventDetail, type EventSummary } from "./views";
+import { describePromoted, promoteFromWaitlist, type PromotedRow } from "./waitlist";
 
 const DAY = 86_400_000;
 const MINUTE = 60_000;
@@ -255,7 +256,7 @@ export const updateEvent = defineWrite({
   name: "update_event",
   title: "Edit an event",
   description:
-    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or its middle typewriting house rule (allowTypewriter; null = follow the series). Pass only what changes; null clears. Moving the date or time keeps the duration.",
+    "Change an event's title, cover emoji, time, venue, court, opponent, notes, chat link, capacity, RSVP deadline, whether it shows on the crew's RSVP link (hideFromCrewLink), its shared photo album link (albumUrl, albumLabel; for draft_recap), format (only while it has no lineups) or its middle typewriting house rule (allowTypewriter; null = follow the series). Pass only what changes; null clears. Moving the date or time keeps the duration. Raising or clearing the capacity while RSVPs are open moves people up from the waitlist into the new spots (the summary names them; undo puts them back).",
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -341,11 +342,26 @@ export const updateEvent = defineWrite({
     const before = Object.fromEntries(Object.keys(changed).map((k) => [k, ev[k as keyof EventPatch]])) as EventPatch;
     const version = await bumpEventVersion(ctx.db, ev, input.expectedVersion);
     await ctx.db.update(s.events).set(changed).where(eq(s.events.id, ev.id));
+    // More room: the waitlist moves up into it, in this same write (ADR 0022).
+    let promoted: PromotedRow[] = [];
+    if ("capacity" in changed) {
+      const [n] = await ctx.db
+        .select({ n: count() })
+        .from(s.rsvps)
+        .where(and(eq(s.rsvps.eventId, ev.id), eq(s.rsvps.status, "in")));
+      promoted = await promoteFromWaitlist(ctx, { ...ev, ...changed }, { capacity: ev.capacity, inCount: n?.n ?? 0 });
+    }
     const detail = await eventDetailById(ctx, ev.id);
+    const moved = describePromoted(promoted);
     return {
       result: detail,
-      summary: `Updated ${detail.title} (${Object.keys(changed).join(", ")})`,
-      undo: { eventId: ev.id, version, before: toJsonPatch(before) },
+      summary: `Updated ${detail.title} (${Object.keys(changed).join(", ")})${moved ? `; ${moved}` : ""}`,
+      undo: {
+        eventId: ev.id,
+        version,
+        before: toJsonPatch(before),
+        ...(promoted.length ? { promoted: promoted.map((p) => ({ personId: p.personId, ...p.before })) } : {}),
+      },
     };
   },
   async undo(ctx, data) {
@@ -353,11 +369,43 @@ export const updateEvent = defineWrite({
       eventId: id,
       version,
       before,
-    } = z.object({ eventId: z.string(), version: z.number(), before: z.record(z.string(), z.unknown()) }).parse(data);
+      promoted = [],
+    } = z
+      .object({
+        eventId: z.string(),
+        version: z.number(),
+        before: z.record(z.string(), z.unknown()),
+        promoted: z
+          .array(
+            z.object({
+              personId: z.string(),
+              note: z.string().nullable(),
+              setBy: z.enum(["organizer", "player"]),
+              waitlistedAt: z.number(),
+            }),
+          )
+          .optional(),
+      })
+      .parse(data);
     const ev = await loadEvent(ctx.db, ctx.crewId, id);
+    // Nothing changed since (RSVPs bump the version too), so whoever moved up is still in.
     await bumpEventVersion(ctx.db, ev, version);
     await ctx.db.update(s.events).set(fromJsonPatch(before)).where(eq(s.events.id, ev.id));
-    return { summary: `Restored ${ev.title}'s previous details` };
+    // Whoever moved up goes back to the place they had on the waitlist.
+    for (const p of promoted)
+      await ctx.db
+        .update(s.rsvps)
+        .set({
+          status: "waitlist",
+          note: p.note,
+          setBy: p.setBy,
+          waitlistedAt: new Date(p.waitlistedAt),
+          updatedAt: ctx.now,
+        })
+        .where(and(eq(s.rsvps.eventId, ev.id), eq(s.rsvps.personId, p.personId), eq(s.rsvps.status, "in")));
+    return {
+      summary: `Restored ${ev.title}'s previous details${promoted.length ? ` and its waitlist` : ""}`,
+    };
   },
 });
 

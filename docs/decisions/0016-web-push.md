@@ -39,7 +39,7 @@ Constraints: no SMS or email (cost, carrier rules, and a phone number or email a
 
 - DESIGN §8 changes: ocaptain still never sends chat messages, email or SMS, and still drafts everything for the group chat; the one exception is these opt-in notifications to a player's own device.
 - A new outbound dependency on the browsers' push services and a second scheduler (GitHub Actions) next to Vercel Cron. Without the VAPID keys or `CRON_SECRET`, push is simply off.
-- No waitlist auto-promote (M6 was not built), so `moved_up` follows an organizer's move, not an automatic one.
+- ~~No waitlist auto-promote (M6 was not built), so `moved_up` follows an organizer's move, not an automatic one.~~ Since [ADR 0022](0022-waitlist-auto-promote.md) (2026-12-09) the waitlist moves up by itself while RSVPs are open, and `moved_up` follows that too, whoever's write opened the spot.
 - Subscriptions are per browser: someone with a phone and a laptop turns it on twice. A player who clears site data loses theirs silently; the push service's 410 cleans it up.
 - `after()` is best effort: a request that's cut off leaves `moved_up` for the next run (at most ~15 minutes late).
 

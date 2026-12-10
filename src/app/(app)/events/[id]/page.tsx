@@ -343,7 +343,12 @@ function RsvpRow({ e, r }: { e: EventDetail; r: EventDetail["rsvps"][number] }) 
           {r.name}
         </Link>
         <span className="truncate text-[13px] text-muted">
-          {[r.positions.join(" / ") || "Any position", r.note, r.setBy === "player" ? "self" : null]
+          {[
+            r.waitlistPlace ? `#${r.waitlistPlace} in line` : null,
+            r.positions.join(" / ") || "Any position",
+            r.note,
+            r.setBy === "player" ? "self" : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
         </span>

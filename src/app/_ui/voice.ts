@@ -13,9 +13,7 @@ const AFTER: Record<SelfRsvpChoice, string> = {
 
 /** What a player sees after answering one game. */
 export function answered(status: SelfRsvpChoice, waitlisted: boolean): string {
-  return waitlisted
-    ? "It’s full, so you’re on the waitlist. The organizer can move you in if a spot opens."
-    : AFTER[status];
+  return waitlisted ? "It’s full, so you’re on the waitlist for now." : AFTER[status];
 }
 
 /** After "In for all" / "Can't make any" on a series link. */

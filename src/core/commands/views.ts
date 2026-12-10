@@ -25,6 +25,7 @@ import { summarizeShares, formatCents } from "@/domain/money";
 import { formatWhen, localDate, localTime } from "@/domain/time";
 import type { EventSnapshot } from "@/domain/attention";
 import { RSVP_STATUSES, type Attendee, type RsvpStatus } from "@/domain/types";
+import { waitlistOrder } from "@/domain/waitlist";
 import * as s from "@/db/schema";
 import { actorUserId, type Crew, type Queryable, type RunContext } from "./core";
 import type { EventRow, PersonRow } from "./resolve";
@@ -249,10 +250,7 @@ export function snapshot(b: EventBundle): EventSnapshot {
     ],
     lineupCount: b.lineups.length,
     capacity: b.ev.capacity,
-    waitlist: b.rsvps
-      .filter((r) => r.status === "waitlist")
-      .sort((a, z) => a.updatedAt.getTime() - z.updatedAt.getTime())
-      .map((r) => r.personId),
+    waitlist: waitlistOrder(b.rsvps.map((r) => ({ ...r, name: r.person.name }))).map((r) => r.personId),
     charges: b.charges.map((c) => ({ id: c.id, label: c.label, status: c.status, shares: c.shares })),
   };
 }
@@ -375,6 +373,8 @@ export interface RsvpView {
   note: string | null;
   setBy: "organizer" | "player";
   updatedAt: string;
+  /** Their place on the waitlist (1 = next in, ADR 0022), or null. */
+  waitlistPlace: number | null;
 }
 
 export interface ChargeLine {
@@ -419,6 +419,11 @@ export interface EventDetail extends EventSummary {
 export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
   const { ev, series } = b;
   const order = (st: RsvpStatus) => RSVP_STATUSES.indexOf(st);
+  const line = waitlistOrder(b.rsvps.map((r) => ({ ...r, name: r.person.name }))).map((r) => r.personId);
+  const place = (personId: string) => {
+    const i = line.indexOf(personId);
+    return i < 0 ? null : i + 1;
+  };
   const rsvps: RsvpView[] = [
     ...b.rsvps.map((r) => ({
       personId: r.personId,
@@ -428,6 +433,7 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
       note: r.note,
       setBy: r.setBy,
       updatedAt: r.updatedAt.toISOString(),
+      waitlistPlace: place(r.personId),
     })),
     ...b.rosterWithoutRsvp.map((p) => ({
       personId: p.id,
@@ -437,8 +443,14 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
       note: null,
       setBy: "organizer" as const,
       updatedAt: ev.createdAt.toISOString(),
+      waitlistPlace: null,
     })),
-  ].sort((a, z) => order(a.status) - order(z.status) || a.name.localeCompare(z.name));
+  ].sort(
+    (a, z) =>
+      order(a.status) - order(z.status) ||
+      (a.waitlistPlace ?? 0) - (z.waitlistPlace ?? 0) ||
+      a.name.localeCompare(z.name),
+  );
   return {
     ...eventSummary(b, crew),
     chatOverride: { url: ev.chatUrl, label: ev.chatLabel },
