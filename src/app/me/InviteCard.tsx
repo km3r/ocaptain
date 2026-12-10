@@ -28,6 +28,11 @@ export function InviteCard({ invite }: { invite: MyInvite }) {
         {by} invited you to <strong>{invite.crew}</strong>
         {invite.event ? " for a game." : "."}
       </p>
+      {invite.asName && (
+        <p className="text-[13px] text-ink-2">
+          You’re already on their list as {invite.asName}. Joining links you to it, so your games there show here.
+        </p>
+      )}
       {invite.event && (
         <div className="flex flex-col gap-0.5 rounded-xl bg-ground px-3 py-2.5">
           <span className="text-[15px] font-semibold">{invite.event.title}</span>
@@ -72,9 +77,11 @@ export function InviteCard({ invite }: { invite: MyInvite }) {
             Not now
           </SubmitButton>
         </div>
-        <p className="text-xs text-muted">
-          Joining puts you on {invite.crew}’s list with your profile’s name and positions, and their games show here.
-        </p>
+        {!invite.asName && (
+          <p className="text-xs text-muted">
+            Joining puts you on {invite.crew}’s list with your profile’s name and positions, and their games show here.
+          </p>
+        )}
         {invite.invitedBy && (
           <details className="text-[13px] text-ink-2">
             <summary className="flex min-h-11 cursor-pointer items-center">Don’t want invites from {by}?</summary>

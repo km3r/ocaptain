@@ -43,3 +43,13 @@ Constraints: player accounts stay optional (DESIGN §2); ocaptain never sends me
 - New public-facing writes (answering an invite, editing a profile, hiding someone) are rate-limited (ADR 0009).
 - The ideation review's "Don't copy" entry gets a note pointing here. DESIGN §2, §3, §6 and §11 change when this is built.
 - TECH_DEBT: `in` is a proxy for having played; the 2-year window and the counts are approximate and only used for ordering and plain facts.
+
+## Addendum (2026-12-09): someone you already added by hand
+
+A captain who typed "Sam" into People, then played with Sam Rivera's account in another crew, saw Sam suggested as if new: suggestions skip people linked to an account, and the hand-typed Sam has none. Joining only linked an unlinked person with _exactly_ the profile's name, so a "Sam" / "Sam Rivera" pair became two people.
+
+**The invite carries who they are on the list** (`crew_player_invites.person_id`, `invite_player personId`). Joining links the account to that person (restored if archived) instead of adding one: their games, money and history stay. The order on joining: the account's own person here, else the person the captain picked (if still unlinked), else an exact name match, else a new person. `suggest_people` gives each suggestion with an account an `onList` guess (the same name, else the only unlinked person with that first name) and the crew's `unlinked` people; the UI shows "Already on your list as Sam?" under the suggestion, open with the guess picked, or folded with "Not on my list" when there's no guess. The player's invite card says "You're already on their list as Sam", so they know what joining does.
+
+- **Still an invite, never a silent link.** A captain can't attach someone's account to a row; the player's Join is the consent, as in Decision §4. A wrong pick costs the player nothing: they see the name before joining.
+- **Not a general "merge two people".** Two people already on one crew's list (both with history) would need RSVPs, lineups, rosters, charges and finalised shares moved, which ADR 0003 forbids recomputing. Left for when someone needs it (TECH_DEBT).
+- Additive column, nullable, `ON DELETE SET NULL` (ADR 0010).
