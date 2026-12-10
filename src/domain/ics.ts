@@ -121,3 +121,17 @@ export function googleCalendarUrl(e: Pick<IcsEvent, "start" | "end" | "title" | 
   });
   return `https://calendar.google.com/calendar/render?${q.toString()}`;
 }
+
+/** A feed URL as webcal://, which Apple Calendar and Outlook open as "subscribe". */
+export function webcalUrl(feedUrl: string): string {
+  return feedUrl.replace(/^https?:/, "webcal:");
+}
+
+/**
+ * Google Calendar's "add calendar by URL" for a feed. Android has no webcal:// handler, so a webcal link does
+ * nothing there even with Google Calendar installed; this opens Google's own "Add calendar?" prompt instead.
+ * Google fetches the feed itself, so it must be public over https (not localhost).
+ */
+export function googleCalendarSubscribeUrl(feedUrl: string): string {
+  return `https://calendar.google.com/calendar/render?${new URLSearchParams({ cid: webcalUrl(feedUrl) }).toString()}`;
+}

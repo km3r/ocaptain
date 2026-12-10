@@ -23,7 +23,6 @@ import { captainPushOffer } from "@/lib/push";
 import { newChanges } from "@/lib/seen";
 import { myPlayers, requireCrew } from "@/lib/session";
 import { listMyInvites, type MyInvite } from "@/core/community";
-import type { MyPlayer } from "@/core/account";
 import { db } from "@/db/client";
 
 export default function Home({ searchParams }: PageProps<"/">) {
@@ -184,7 +183,7 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           </Link>
         ))}
 
-        <MyGamesRow plays={plays} invites={invites} />
+        <InviteRow invites={invites} />
 
         {settingUp ? (
           <SetUp people={info.people} organizers={info.organizers.length} />
@@ -220,9 +219,17 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
       <div className="flex flex-col gap-2.5 px-5 pt-6 pb-2.5">
         <SectionTitle
           aside={
-            <Link href="/events" className="underline underline-offset-4">
-              All events
-            </Link>
+            <span className="flex gap-4">
+              {/* A captain who plays (here or in another crew) reaches their own games from here. */}
+              {plays.length > 0 && (
+                <Link href="/me" className="inline-flex min-h-11 items-center underline underline-offset-4">
+                  My games
+                </Link>
+              )}
+              <Link href="/events" className="inline-flex min-h-11 items-center underline underline-offset-4">
+                All events
+              </Link>
+            </span>
           }
         >
           Upcoming
@@ -305,36 +312,22 @@ function SetUp({ people, organizers }: { people: number; organizers: number }) {
 }
 
 /**
- * A captain's own games (review 2026-12-10 #4): the app opens on Home, so this is how a captain who plays,
- * here or in someone else's crew, reaches My games, and sees an invite to play somewhere.
+ * An invite to play somewhere (review 2026-12-10 #4): it waits at My games, and the app opens on Home. A captain
+ * who already plays gets a plain "My games" link next to "All events" instead of a banner.
  */
-function MyGamesRow({ plays, invites }: { plays: MyPlayer[]; invites: MyInvite[] }) {
+function InviteRow({ invites }: { invites: MyInvite[] }) {
   const [invite] = invites;
-  if (invite)
-    return (
-      <Link
-        href="/me"
-        className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 py-2 text-sm text-accent-ink"
-      >
-        <span>
-          {invites.length === 1
-            ? `${invite.invitedBy ?? "A captain"} invited you to play in ${invite.crew}.`
-            : `${invites.length} invites to play.`}{" "}
-          <span className="font-semibold">Open My games</span>
-        </span>
-        <Chevron />
-      </Link>
-    );
-  if (!plays.length) return null;
-  const crews = [...new Set(plays.map((p) => p.crewName))];
+  if (!invite) return null;
   return (
     <Link
       href="/me"
-      className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+      className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-accent-tint px-3 py-2 text-sm text-accent-ink"
     >
       <span>
-        <span className="text-ink-2">You play in {crews.join(", ")}.</span>{" "}
-        <span className="font-semibold text-accent">My games</span>
+        {invites.length === 1
+          ? `${invite.invitedBy ?? "A captain"} invited you to play in ${invite.crew}.`
+          : `${invites.length} invites to play.`}{" "}
+        <span className="font-semibold">Open My games</span>
       </span>
       <Chevron />
     </Link>

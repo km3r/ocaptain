@@ -171,7 +171,12 @@ test("the captain adds themselves and subscribes to their games from /me", async
   await page.getByRole("button", { name: "Add my games to my calendar" }).click();
   const url = await page.getByLabel("Calendar link").inputValue();
   expect(url).toMatch(/\/cal\/.+\/games\.ics$/);
-  expect(await page.getByRole("link", { name: "Open in my calendar app" }).getAttribute("href")).toMatch(/^webcal:/);
+  // The phone project is a Pixel (Android): no webcal:// handler there, so Google Calendar's "Add calendar" leads.
+  const google = await page.getByRole("link", { name: "Add to Google Calendar" }).getAttribute("href");
+  expect(google).toMatch(/^https:\/\/calendar\.google\.com\/calendar\/render\?cid=webcal%3A%2F%2F/);
+  expect(await page.getByRole("link", { name: "Open in another calendar app" }).getAttribute("href")).toMatch(
+    /^webcal:/,
+  );
 
   const feed = await request.get(url);
   expect(feed.status()).toBe(200);

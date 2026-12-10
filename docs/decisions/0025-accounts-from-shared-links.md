@@ -33,7 +33,7 @@ The same rules as a private-link claim apply: one account per person, one person
 
 **One look-ahead.** The crew link stays at 30 days. A series link shows the whole rest of the series, up to 100 games, instead of 120 days. `/me` and private links start at 30 days, with "Show the next 3 months", then 6 months (`get_player_view days` now defaults to 30, up to 180).
 
-**Captains reach their own games.** Captain Home shows "You play in … · My games" when the account plays anywhere. It shows "Sam invited you to play in … · Open My games" while an invite is open.
+**Captains reach their own games.** Captain Home shows a "My games" link next to "All events" when the account plays anywhere (a banner until 2026-12-10). It shows "Sam invited you to play in … · Open My games" while an invite is open.
 
 **Invites follow the answer rules.** "Join · I'm in" runs `selfRsvpBlock`. When the game's RSVPs are closed it joins without the answer and says why, and the card offers only Join.
 
