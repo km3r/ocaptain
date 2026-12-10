@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import {
   archivePersonAction,
   issuePlayerLinkAction,
+  mergePeopleAction,
   revokePlayerLinkAction,
   takeProfilePositionsAction,
   unlinkAccountAction,
@@ -11,11 +12,19 @@ import {
 } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { ConfirmForm } from "@/app/_ui/ConfirmForm";
+import { HowThisWorks } from "@/app/_ui/HowThisWorks";
 import { STATUS_LABEL } from "@/app/_ui/status";
 import { ActionForm, CancelButton, SubmitButton } from "@/app/_ui/forms";
 import { PositionPicker } from "@/app/_ui/PositionPicker";
-import { btn, Card, Field, inputClass, PageHeader, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { getPerson, getPlayerLink, type CommandContext, type PersonDetail, type PersonView } from "@/core/commands";
+import { btn, Card, Field, inputClass, PageHeader, SectionTitle, selectClass, Skeleton } from "@/app/_ui/ui";
+import {
+  getPerson,
+  getPlayerLink,
+  listPeople,
+  type CommandContext,
+  type PersonDetail,
+  type PersonView,
+} from "@/core/commands";
 import { read } from "@/lib/run";
 import { requireCrewAt } from "@/lib/session";
 import { CopyLink } from "./CopyLink";
@@ -48,6 +57,7 @@ async function PersonContent({ params }: Pick<PageProps<"/people/[id]">, "params
         {p.profile && <ProfileHint p={p} profile={p.profile} />}
         <EditDetails p={p} />
         {!p.archived && <PrivateLinkCard p={p} ctx={ctx} />}
+        <MoreOptions p={p} ctx={ctx} />
         <form action={archivePersonAction} className="px-1">
           <input type="hidden" name="personId" value={p.id} />
           <input type="hidden" name="archived" value={p.archived ? "false" : "true"} />
@@ -152,6 +162,62 @@ function EditDetails({ p }: { p: PersonDetail }) {
           <SubmitButton>Save</SubmitButton>
         </div>
       </ActionForm>
+    </details>
+  );
+}
+
+/**
+ * Rarely needed, so folded (CLAUDE.md "Keep screens simple"): merge a second row for the same human into this
+ * one (merge_people, ADR 0023). This person is kept; to keep the other one, merge from their page.
+ */
+async function MoreOptions({ p, ctx }: { p: PersonDetail; ctx: CommandContext }) {
+  const others = (await read(ctx, listPeople, { includeArchived: true })).filter((o) => o.id !== p.id);
+  if (!others.length) return null;
+  return (
+    <details className="rounded-2xl border border-line bg-surface px-4 py-1">
+      <summary className="flex min-h-12 cursor-pointer items-center font-semibold">More options</summary>
+      <div className="flex flex-col gap-3 pb-4 text-sm">
+        <SectionTitle id="merge">On the list twice?</SectionTitle>
+        <p className="text-ink-2">
+          Merge the other one into {p.name}: their games, money and links move here, then the other one goes.
+        </p>
+        <ConfirmForm
+          action={mergePeopleAction}
+          hidden={{ keep: p.id }}
+          startLabel="Merge…"
+          confirmLabel={`Merge into ${p.name}`}
+          tone="warn"
+        >
+          <Field label={`Same person as ${p.name}`}>
+            <select name="duplicate" required defaultValue="" className={selectClass}>
+              <option value="" disabled>
+                Pick the other one
+              </option>
+              {others.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                  {o.archived ? " (archived)" : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </ConfirmForm>
+        <HowThisWorks>
+          <p>
+            {p.name}’s name and details stay; anything blank here is filled from the other one. To keep the other name,
+            merge from their page instead.
+          </p>
+          <p>
+            Where both answered for the same game, the later answer stays. What they owe moves exactly as it is, paid or
+            not. If both had a share of one cost, it becomes one line with both amounts; re-split it after if they
+            should pay once.
+          </p>
+          <p>
+            Two people who each signed in with their own account can’t be merged. You’ll see everything that moves
+            before anything changes. A merge can’t be undone.
+          </p>
+        </HowThisWorks>
+      </div>
     </details>
   );
 }

@@ -7,6 +7,7 @@ export * from "./crew";
 export * from "./events";
 export * from "./feed";
 export * from "./lineups";
+export * from "./merge";
 export * from "./money";
 export * from "./people";
 export * from "./players";

@@ -29,6 +29,7 @@ import {
   unmarkPaid,
   updateCharge,
 } from "./money";
+import { mergePeople } from "./merge";
 import { deleteLineup, getLineup, setPrimaryLineup, suggestLineupCommand, upsertLineup } from "./lineups";
 import { archivePerson, createPerson, getPerson, listPeople, updatePerson } from "./people";
 import {
@@ -86,6 +87,7 @@ const list = (): readonly AnyCommand[] => [
   createPerson,
   updatePerson,
   archivePerson,
+  mergePeople,
   createVenue,
   updateVenue,
   upsertLineup,
