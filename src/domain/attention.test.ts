@@ -213,6 +213,28 @@ describe("reminder drafts (M5)", () => {
     expect(kinds(computeAttention(now, [base({ startsAt: h(30), attendees: full, remindable: true })]))).toEqual([]);
   });
 
+  it("leaves out dismissed reminders while the game keeps its time (ADR 0021)", () => {
+    const ev = base({ startsAt: h(20), attendees: full, remindable: true });
+    const [item] = computeAttention(now, [ev]);
+    expect(item).toMatchObject({ kind: "game_soon", dismissable: true });
+    const dismissed = [{ kind: "game_soon" as const, eventId: "ev", eventStartsAt: h(20) }];
+    expect(computeAttention(now, [ev], { dismissed })).toEqual([]);
+    // Another game, or this one moved: still shown.
+    expect(kinds(computeAttention(now, [{ ...ev, id: "other" }], { dismissed }))).toEqual(["game_soon"]);
+    expect(kinds(computeAttention(now, [{ ...ev, startsAt: h(21) }], { dismissed }))).toEqual(["game_soon"]);
+  });
+
+  it("marks only reminders dismissable", () => {
+    const people = [...full, a("chloe", ["S"], "maybe")];
+    const items = computeAttention(now, [
+      base({ startsAt: h(20), attendees: people, remindable: true, lineupCount: 0 }),
+    ]);
+    expect(items.map((i) => [i.kind, i.dismissable])).toEqual([
+      ["maybes_pending", false],
+      ["no_lineup", false],
+    ]);
+  });
+
   it("maybes_pending: names maybes and the silent within 48h, instead of game_soon", () => {
     const people = [...full, a("chloe", ["S"], "maybe"), a("lena", ["DS"], "invited")];
     const [item] = computeAttention(now, [base({ startsAt: h(20), attendees: people, remindable: true })]);

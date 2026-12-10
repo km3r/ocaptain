@@ -129,7 +129,7 @@ describe("merge_people", () => {
     ]);
     const p = await preview(t.ctx());
     expect(p.changes.lines).toContain(
-      "Plan C · single middle (Week 4 vs Net Results): Sam is already in it, so Sam R’s MB2 spot is left empty.",
+      `${planC.name} (Week 4 vs Net Results): Sam is already in it, so Sam R’s MB2 spot is left empty.`,
     );
     await merge();
     const slots = await t.db.select().from(s.lineupSlots);
