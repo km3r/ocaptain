@@ -133,7 +133,7 @@ stand nothing is broken, but it isn't seamless:
 ## Owner's answers (2026-12-10) and what was built
 
 Private links take the most effort to set up, so most players come in through the shared links. Recorded in
-[ADR 0024](../decisions/0024-accounts-from-shared-links.md).
+[ADR 0025](../decisions/0025-accounts-from-shared-links.md).
 
 1. **Claim from a shared link: yes, with an easy undo.** "This is me: keep it on my account" on `/r`. The player
    undoes it at My games, a captain with Unlink on the person page, and Activity names the account.

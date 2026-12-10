@@ -73,6 +73,10 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
           stays.
         </p>
         <p>
+          Someone on the list twice (“Sam” and “Sam R”)? On the one to keep, <b>More options → Merge</b> moves the
+          other’s games, money and links over. It can’t be undone, so it shows you everything first.
+        </p>
+        <p>
           Not sure yet? From the welcome screen you can try a <b>sample crew</b> with made-up people and games. It sends
           nothing and deletes itself after 14 days.
         </p>
@@ -107,6 +111,10 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
         <p>
           Everyone answers <b>In</b>, <b>Maybe</b> or <b>Can’t</b>, with an optional note (“late, 7:30”). Tap anyone’s
           status on an event to set it for them. “In” on a full game joins the waitlist.
+        </p>
+        <p>
+          Copying from the group chat? <b>Add people</b> takes several names at once, with one answer. Names that aren’t
+          in the crew yet don’t hold up the rest: one tap adds them.
         </p>
         <p>
           Got enough? <b>Remove the ones with no answer</b> takes everyone you asked who didn’t reply off the list, so
@@ -147,8 +155,8 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
           and notifications, lists every game in the next 30 days except ones you keep off it.
         </p>
         <p>
-          A <b>private link</b> (on a person’s page) is just for that person: their games, their answers, what they owe
-          and how to pay. Replace a link if it leaks; the old one stops working.
+          A <b>private link</b> (turn it on from a person’s page) is just for that person: their games, their answers,
+          what they owe and how to pay. Replace a link if it leaks; the old one stops working.
         </p>
       </>
     ),
@@ -238,9 +246,10 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
           hand the crew over.
         </p>
         <p>
-          Players don’t need an account. Those who make one see all their games, across every crew they play in, in one
-          place, and can save a profile. Captains can then invite <b>people they’ve played with</b>; turn that off for
-          your crew in Advanced.
+          Players don’t need an account. They can keep their games on one from their private link, or from any shared
+          link once they’ve picked their name (“This is me”). Then they see all their games, across every crew they play
+          in, in one place, and can save a profile. You can unlink an account on the person’s page. Captains can then
+          invite <b>people they’ve played with</b>; turn that off for your crew in Advanced.
         </p>
       </>
     ),

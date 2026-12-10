@@ -91,7 +91,7 @@ async function SharedRsvpContent({ token: tokenP }: { token: Promise<string> }) 
   const session = await linkSession(token);
   if (!session) return <Notice title="Link not working">{DEAD_RSVP_LINK}</Notice>;
   const crewId = session.target.crewId;
-  // Who's answering: the name picked on this device, else the signed-in account's own person here (ADR 0024).
+  // Who's answering: the name picked on this device, else the signed-in account's own person here (ADR 0025).
   const user = await getSessionUser();
   const personId = await sharedLinkOpensAs(db(), user?.id ?? null, crewId, await picked(crewId));
   const v = await read(session.ctx, getRsvpLinkView, personId ? { person: personId } : {});

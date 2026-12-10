@@ -2,13 +2,13 @@
 
 Things the code and unit tests cover but nobody has tried on a real phone, app or client yet (TECH_DEBT, "Not yet tried for real"). Work through them against production with your own crew before telling other crews about ocaptain. Tick a box, date it, and then update or delete the matching TECH_DEBT row. If something fails, note the device, OS and app version.
 
-You need an iPhone and, ideally, an Android phone, each with a player link for a person in your crew (People → the person → Player link).
+You need an iPhone and, ideally, an Android phone, each with a player link for a person in your crew (People → the person → Private link).
 
 ## Push notifications (ADR 0016)
 
 Needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` set in Vercel (`npm run push:keys`) and the `push.yml` workflow enabled.
 
-- [ ] **iPhone**: open a player link in Safari, Share → Add to Home Screen, open it from the home screen (iOS only allows web push for installed apps), turn notifications on. Get a "moved up" by putting that person on the waitlist and moving them up from the event page.
+- [ ] **iPhone**: open a player link in Safari, Share → Add to Home Screen, open it from the home screen (iOS only allows web push for installed apps), turn notifications on. Get a "moved up": with a capacity set and RSVPs open, put that person on the waitlist, then set someone who is in to Can't.
 - [ ] **Android (Chrome)**: same, without installing.
 - [ ] **Scheduled**: a game reminder arrives about a day before a game the person is in, and "RSVPs close soon" about 2 hours before a deadline for someone who hasn't answered. Check timing against the 15-minute Actions schedule.
 - [ ] **Captain**: turn on push on your own account and get a "Needs attention" item.
@@ -43,4 +43,4 @@ Paste an event's shared RSVP link, and the crew link, into each:
 ## Agent connect (OAuth)
 
 - [ ] `npm run mcp:smoke -- --oauth` against production, after any change to agent connect.
-- [ ] Connect from claude.ai as a custom connector, then Disconnect in Settings → Agents, and check the next tool call fails.
+- [ ] Connect from claude.ai as a custom connector, then Disconnect in Settings → Advanced → Agents, and check the next tool call fails.
