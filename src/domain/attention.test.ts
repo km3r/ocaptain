@@ -143,7 +143,7 @@ describe("computeAttention", () => {
     ]);
   });
 
-  it("lists unpaid people by name, and escalates once the event is over", () => {
+  it("lists unpaid people by name, and keeps them after the game without making them urgent", () => {
     const charge = {
       id: "c1",
       label: "Entry fee",
@@ -159,18 +159,13 @@ describe("computeAttention", () => {
       expect.objectContaining({ kind: "unpaid", severity: "medium", chargeId: "c1", detail: "Diego owes." }),
     ]);
     const past = computeAttention(now, [base({ startsAt: h(-26), endsAt: h(-24), charges: [charge] })]);
-    expect(past[0]).toMatchObject({ kind: "unpaid", severity: "high" });
+    expect(past).toEqual([expect.objectContaining({ kind: "unpaid", severity: "medium" })]);
   });
 
-  it("nudges to finalize draft charges after the event", () => {
-    const items = computeAttention(now, [
-      base({
-        startsAt: h(-5),
-        endsAt: h(-3),
-        charges: [{ id: "c2", label: "Court rental", status: "draft", shares: [] }],
-      }),
-    ]);
-    expect(items).toEqual([expect.objectContaining({ kind: "charge_not_finalized", chargeId: "c2" })]);
+  it("doesn't look back: a game that's over brings no recap or draft-charge item", () => {
+    const draft = { id: "c2", label: "Court rental", status: "draft" as const, shares: [] };
+    const final = { id: "c3", label: "Balls", status: "final" as const, shares: [] };
+    expect(computeAttention(now, [base({ startsAt: h(-5), endsAt: h(-3), charges: [draft, final] })])).toEqual([]);
   });
 
   it("sorts high severity first, then by time", () => {
@@ -227,11 +222,6 @@ describe("reminder drafts (M5)", () => {
     // Another game, or this one moved: still shown.
     expect(kinds(computeAttention(now, [{ ...ev, id: "other" }], { dismissed }))).toEqual(["game_soon"]);
     expect(kinds(computeAttention(now, [{ ...ev, startsAt: h(21) }], { dismissed }))).toEqual(["game_soon"]);
-    // Only the dismissed kind goes: recap_ready for the same game is its own.
-    const done = base({ startsAt: h(-4), endsAt: h(-2), hasAlbum: true, attendees: full });
-    expect(
-      kinds(computeAttention(now, [done], { dismissed: [{ kind: "game_soon", eventId: "ev", eventStartsAt: h(-4) }] })),
-    ).toEqual(["recap_ready"]);
   });
 
   it("marks only reminders dismissable", () => {
@@ -286,19 +276,6 @@ describe("reminder drafts (M5)", () => {
     });
     expect(kinds(computeAttention(now, [base({ attendees: full, charges: [charge(h(-1), h(-1))] })]))).not.toContain(
       "payment_claimed",
-    );
-  });
-
-  it("recap_ready: the day after, once costs are final (or there's an album)", () => {
-    const past = { startsAt: h(-6), endsAt: h(-4), attendees: full };
-    const final = { id: "c", label: "Court", status: "final" as const, shares: [] };
-    expect(kinds(computeAttention(now, [base({ ...past, charges: [final] })]))).toContain("recap_ready");
-    expect(kinds(computeAttention(now, [base({ ...past, hasAlbum: true })]))).toContain("recap_ready");
-    expect(kinds(computeAttention(now, [base({ ...past, charges: [{ ...final, status: "draft" }] })]))).not.toContain(
-      "recap_ready",
-    );
-    expect(kinds(computeAttention(now, [base({ ...past, startsAt: h(-60), endsAt: h(-58), hasAlbum: true })]))).toEqual(
-      [],
     );
   });
 });

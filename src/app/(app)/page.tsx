@@ -103,9 +103,9 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
           </p>
         )}
         {attention.items.length > 0 && (
-          // Starts closed so the week's events lead, unless something is urgent.
+          // Always starts closed so the week's events lead; the count (and "urgent") says when to open it.
           <Card aria-labelledby="attn" className="py-1">
-            <details className="group" open={urgent > 0}>
+            <details className="group">
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
                 <h2 id="attn" className="text-[13px] font-bold tracking-wide text-warn-ink uppercase">
                   Needs attention · {attention.items.length}

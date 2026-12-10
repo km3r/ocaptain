@@ -843,7 +843,7 @@ export const captainPushDeliveries = sqliteTable(
 );
 
 /**
- * A "Needs attention" reminder (game_soon, recap_ready) an organizer or agent dismissed, for the whole crew
+ * A "Needs attention" reminder (game_soon) an organizer or agent dismissed, for the whole crew
  * (ADR 0021). It holds while the event still starts at `event_starts_at`: moving the game brings it back.
  * Pruned by /api/maintenance a month after that start.
  */

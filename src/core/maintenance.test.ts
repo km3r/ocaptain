@@ -64,7 +64,7 @@ describe("pruneStale", () => {
     });
     await db.insert(s.events).values([game("old", daysAgo(40)), game("recent", daysAgo(1))]);
     await db.insert(s.attentionDismissals).values([
-      { crewId: "crew", eventId: "old", kind: "recap_ready", eventStartsAt: daysAgo(40), dismissedAt: daysAgo(39) },
+      { crewId: "crew", eventId: "old", kind: "game_soon", eventStartsAt: daysAgo(40), dismissedAt: daysAgo(39) },
       { crewId: "crew", eventId: "recent", kind: "game_soon", eventStartsAt: daysAgo(1), dismissedAt: daysAgo(2) },
     ]);
     expect(await pruneStale(db, now)).toMatchObject({ dismissals: 1 });

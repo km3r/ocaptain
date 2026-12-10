@@ -1,6 +1,4 @@
-import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import * as s from "@/db/schema";
 import { createEvent, updateEvent } from "./events";
 import { dismissAttentionItem, getAttention, listActivity } from "./feed";
 import { NOW, setup } from "./testing";
@@ -78,20 +76,6 @@ describe("dismiss_attention_item (ADR 0021)", () => {
       time: "10:00",
     });
     expect((await items()).find((i) => i.kind === "game_soon" && i.eventId === next.id)).toBeDefined();
-  });
-
-  it("dismisses recap_ready separately from the game's reminder", async () => {
-    await t.ok(t.ctx(), dismissAttentionItem, { kind: "game_soon", eventId: beach });
-    await t.db.update(s.events).set({ albumUrl: "https://photos.example.test/beach" }).where(eq(s.events.id, beach));
-    const after = new Date(NOW.getTime() + 24 * 3_600_000);
-    const recap = async () => (await items(after)).find((i) => i.kind === "recap_ready" && i.eventId === beach);
-    expect(await recap()).toMatchObject({ dismissable: true });
-    await t.ok(t.ctx({ now: after }), dismissAttentionItem, { kind: "recap_ready", eventId: beach });
-    expect(await recap()).toBeUndefined();
-    const {
-      entries: [entry],
-    } = await t.ok(t.ctx({ now: after }), listActivity, { limit: 1 });
-    expect(entry?.summary).toBe("Dismissed the recap reminder for Beach 2s");
   });
 
   it("refuses kinds that aren't reminders, other crews' events, and agents without the schedule scope", async () => {

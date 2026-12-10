@@ -12,22 +12,20 @@ export const ATTENTION_KINDS = [
   "rsvp_deadline",
   "no_lineup",
   "unpaid",
-  "charge_not_finalized",
   // Reminder drafts (ideation review M5): ocaptain decides when one is due and drafts it; people send it.
   "game_soon",
   "maybes_pending",
   "waitlist_spot",
   "payment_claimed",
-  "recap_ready",
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 export type Severity = "high" | "medium" | "low";
 
 /**
- * Reminders an organizer can dismiss for the crew (ADR 0021): low-severity nudges to post something. Problems
+ * Reminders an organizer can dismiss for the crew (ADR 0021): the low-severity nudge to post something. Problems
  * (short, unpaid, no lineup) and chases that can turn urgent (maybes, a spot opening) stay until they're fixed.
  */
-export const DISMISSABLE_KINDS = ["game_soon", "recap_ready"] as const satisfies readonly AttentionKind[];
+export const DISMISSABLE_KINDS = ["game_soon"] as const satisfies readonly AttentionKind[];
 export type DismissableKind = (typeof DISMISSABLE_KINDS)[number];
 export const isDismissable = (k: AttentionKind): k is DismissableKind =>
   (DISMISSABLE_KINDS as readonly AttentionKind[]).includes(k);
@@ -59,8 +57,6 @@ export interface EventSnapshot {
   capacity?: number | null;
   /** Waitlisted people, first in line first. */
   waitlist?: readonly string[];
-  /** A shared photo album is linked (for the recap). */
-  hasAlbum?: boolean;
   charges: readonly {
     id: string;
     label: string;
@@ -95,13 +91,12 @@ export interface AttentionItem {
   dismissable: boolean;
 }
 
-/** Where a captain acts on an item: lineups, the charge's money page, the event's update or recap, or the record. */
+/** Where a captain acts on an item: lineups, the charge's money page, the event's update, or the record. */
 export function attentionPath(a: Pick<AttentionItem, "kind" | "eventId" | "seriesId">): string {
   const base = a.eventId ? `/events/${a.eventId}` : `/series/${a.seriesId ?? ""}`;
   if (a.kind === "no_lineup" && a.eventId) return `${base}/lineups`;
-  if (a.kind === "unpaid" || a.kind === "charge_not_finalized" || a.kind === "payment_claimed") return `${base}/money`;
+  if (a.kind === "unpaid" || a.kind === "payment_claimed") return `${base}/money`;
   if (a.kind === "game_soon" || a.kind === "maybes_pending") return `${base}#update`;
-  if (a.kind === "recap_ready") return `${base}#recap`;
   return base;
 }
 
@@ -230,7 +225,6 @@ export function computeAttention(
     // A cancelled event needs no players or lineup, but money already locked in is still owed.
     const cancelled = ev.status === "cancelled";
     const start = ev.startsAt.getTime();
-    const end = ev.endsAt?.getTime() ?? start + 2 * HOUR;
     const upcoming = !cancelled && start >= t && start - t <= horizonDays * DAY;
     const within = (ms: number) => start >= t && start - t <= ms;
     const sev = (urgent: boolean): Severity => (urgent ? "high" : "medium");
@@ -347,22 +341,6 @@ export function computeAttention(
 
     for (const ch of ev.charges) if (ch.status === "final") claims(ch, { eventId: ev.id, title: ev.title }, start);
 
-    // After the game, once its costs are final: the recap (M9).
-    const recapWindow = !cancelled && end < t && t - end <= 2 * DAY;
-    if (recapWindow && ev.charges.every((c) => c.status === "final") && (ev.charges.length > 0 || ev.hasAlbum)) {
-      items.push({
-        item: {
-          kind: "recap_ready",
-          severity: "low",
-          eventId: ev.id,
-          title: `${ev.title} is done: post a recap?`,
-          detail: "Who played, what each owes and how to pay, and what's next.",
-          suggestedTools: ["draft_recap"],
-        },
-        sortAt: end,
-      });
-    }
-
     const positional = ev.format.slots.some((s) => s.position !== null);
     if (!cancelled && positional && within(3 * DAY) && ev.lineupCount === 0) {
       items.push({
@@ -378,36 +356,24 @@ export function computeAttention(
       });
     }
 
+    // Money is the one thing about a game that's over that stays here (the recap and finalizing a draft
+    // charge live on the event page): still owed, but never urgent, so it doesn't crowd out what's coming up.
     for (const ch of ev.charges) {
-      if (ch.status === "final") {
-        const sum = summarizeShares(ch.shares);
-        const relevant = start <= t + 7 * DAY;
-        if (sum.unpaid.length && relevant) {
-          items.push({
-            item: {
-              kind: "unpaid",
-              severity: end < t ? "high" : "medium",
-              eventId: ev.id,
-              chargeId: ch.id,
-              title: `${ev.title} ${ch.label.toLowerCase()}: ${sum.unpaid.length} still to pay`,
-              detail: `${joinList(sum.unpaid.map(names))} ${sum.unpaid.length === 1 ? "owes" : "owe"}.`,
-              suggestedTools: ["get_charge", "draft_who_owes", "mark_paid"],
-            },
-            sortAt: start,
-          });
-        }
-      } else if (!cancelled && end < t) {
+      if (ch.status !== "final") continue;
+      const sum = summarizeShares(ch.shares);
+      const relevant = start <= t + 7 * DAY;
+      if (sum.unpaid.length && relevant) {
         items.push({
           item: {
-            kind: "charge_not_finalized",
+            kind: "unpaid",
             severity: "medium",
             eventId: ev.id,
             chargeId: ch.id,
-            title: `${ev.title}: ${ch.label.toLowerCase()} is still an estimate`,
-            detail: "The game is over. Lock the amounts so everyone knows what they owe.",
-            suggestedTools: ["finalize_charge"],
+            title: `${ev.title} ${ch.label.toLowerCase()}: ${sum.unpaid.length} still to pay`,
+            detail: `${joinList(sum.unpaid.map(names))} ${sum.unpaid.length === 1 ? "owes" : "owe"}.`,
+            suggestedTools: ["get_charge", "draft_who_owes", "mark_paid"],
           },
-          sortAt: end,
+          sortAt: start,
         });
       }
     }

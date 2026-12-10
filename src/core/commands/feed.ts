@@ -29,7 +29,7 @@ export const getAttention = defineRead({
   name: "get_attention",
   title: "What needs attention",
   description:
-    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), unfinalised charges, players who say they paid (payment_claimed), and reminders to draft (game_soon, maybes_pending, waitlist_spot, recap_ready: draft them with draft_chat_update or draft_recap and send them with your own connector after the user approves; ocaptain sends nothing to the chat). Items with `dismissable: true` (game_soon, recap_ready) can be put away for the whole crew with dismiss_attention_item, e.g. once the reminder is sent. Captains who turned on notifications also get urgent items, spots opening and new names on their own devices. Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
+    "The brief: what needs action across the crew, most urgent first. Short positions, closing RSVP deadlines, missing lineups, unpaid shares (event charges and season fees), players who say they paid (payment_claimed), and reminders to draft (game_soon, maybes_pending, waitlist_spot: draft them with draft_chat_update and send them with your own connector after the user approves; ocaptain sends nothing to the chat). Items with `dismissable: true` (game_soon) can be put away for the whole crew with dismiss_attention_item, e.g. once the reminder is sent. It looks ahead: from games that are over, only money still owed shows (never urgent); recaps (draft_recap) and draft charges (finalize_charge) are yours to offer after a game. Captains who turned on notifications also get urgent items, spots opening and new names on their own devices. Each item names the event (or, for a season fee, the series) and the tools that resolve it. Built for polling every few hours.",
   scope: "read",
   input: z.object({ horizonDays: z.number().int().min(1).max(60).default(10) }),
   async run(ctx, input): Promise<{ generatedAt: string; items: AttentionView[] }> {
@@ -89,7 +89,7 @@ export const getAttention = defineRead({
   },
 });
 
-const REMINDER_WORDS: Record<DismissableKind, string> = { game_soon: "game reminder", recap_ready: "recap reminder" };
+const REMINDER_WORDS: Record<DismissableKind, string> = { game_soon: "game reminder" };
 
 /**
  * Put a reminder away for the whole crew (ADR 0021): one captain or agent sending it is enough. Keyed by kind
@@ -99,12 +99,12 @@ export const dismissAttentionItem = defineWrite({
   name: "dismiss_attention_item",
   title: "Dismiss a reminder",
   description:
-    "Take a reminder off get_attention (and Home's Needs attention) for the whole crew, e.g. after you've sent it. Only items with `dismissable: true`: game_soon and recap_ready. Problems (short positions, unpaid, no lineup) and chases that can turn urgent (maybes_pending, waitlist_spot) can't be dismissed: fix them instead. It comes back if the event moves to another time. Undo (list_activity → undo) brings it back.",
+    "Take a reminder off get_attention (and Home's Needs attention) for the whole crew, e.g. after you've sent it. Only items with `dismissable: true`: game_soon. Problems (short positions, unpaid, no lineup) and chases that can turn urgent (maybes_pending, waitlist_spot) can't be dismissed: fix them instead. It comes back if the event moves to another time. Undo (list_activity → undo) brings it back.",
   scope: "schedule",
   idempotent: true,
   destructive: false,
   input: z.object({
-    kind: z.enum(DISMISSABLE_KINDS).describe("The item's kind from get_attention: game_soon or recap_ready"),
+    kind: z.enum(DISMISSABLE_KINDS).describe("The item's kind from get_attention: game_soon"),
     eventId: eventId.describe("The item's eventId from get_attention"),
   }),
   async run(ctx, input) {
