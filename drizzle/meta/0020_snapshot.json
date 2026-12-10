@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4b2950f7-00e4-4d04-9e72-d50212e54862",
+  "id": "f5718b94-77ab-4654-816c-c33f3e1996e8",
   "prevId": "00ff31ee-80a8-4dd8-998f-b583dae43989",
   "tables": {
     "account": {
@@ -1428,14 +1428,6 @@
           "autoincrement": false,
           "default": "'USD'"
         },
-        "rsvp_mode": {
-          "name": "rsvp_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'organizer'"
-        },
         "rsvp_link_token": {
           "name": "rsvp_link_token",
           "type": "text",
@@ -1613,13 +1605,6 @@
         "rsvp_deadline": {
           "name": "rsvp_deadline",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rsvp_mode": {
-          "name": "rsvp_mode",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -3846,13 +3831,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "waitlisted_at": {
-          "name": "waitlisted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -3958,13 +3936,6 @@
         },
         "chat_label": {
           "name": "chat_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rsvp_mode": {
-          "name": "rsvp_mode",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

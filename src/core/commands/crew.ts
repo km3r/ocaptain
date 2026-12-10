@@ -7,7 +7,7 @@ import { inviteStatus } from "../invites";
 import { pushConfig } from "../push";
 import { openPlayerInvites, type PlayerInviteView } from "./community";
 import { actorUserId, CommandError, defineRead, defineWrite, type RunContext } from "./core";
-import { crewColor, emoji, rsvpMode, storedEmoji } from "./schemas";
+import { crewColor, emoji, storedEmoji } from "./schemas";
 
 export interface CrewView {
   id: string;
@@ -15,8 +15,6 @@ export interface CrewView {
   /** IANA zone; event times display in it. */
   timezone: string;
   currency: string;
-  /** @deprecated Always "players": anyone can answer on a link (ADR 0018). Dropped in a later release. */
-  rsvpMode: s.RsvpMode;
   /** The crew's emoji, or null for the default (🏐). `look` has it filled in. */
   emoji: string | null;
   /** Decorative only: header bands, emoji tiles, link previews. Never a status colour (ADR 0015). */
@@ -81,7 +79,6 @@ async function crewView(ctx: RunContext): Promise<CrewView> {
     name: ctx.crew.name,
     timezone: ctx.crew.timezone,
     currency: ctx.crew.currency,
-    rsvpMode: "players",
     emoji: ctx.crew.emoji,
     color: crewLook(ctx.crew).color,
     // The owner first, then co-captains by name.
@@ -138,8 +135,6 @@ export const getCrew = defineRead({
 
 type CrewPatch = {
   name?: string;
-  /** Only in undo data from before ADR 0018. */
-  rsvpMode?: s.RsvpMode;
   timezone?: string;
   emoji?: string | null;
   color?: string | null;
@@ -168,13 +163,12 @@ export const updateCrew = defineWrite({
   name: "update_crew",
   title: "Edit crew settings",
   description:
-    "Rename the crew, set its emoji and colour, fix its time zone, or choose which opt-in push notifications players may get (pushKinds). The emoji and colour show on player and RSVP links, link previews and the app header; the colour is decorative and never marks status. rsvpMode is deprecated and ignored: anyone can answer on a link (ADR 0018). A new time zone keeps every event at the same moment, so local times shift.",
+    "Rename the crew, set its emoji and colour, fix its time zone, or choose which opt-in push notifications players may get (pushKinds). The emoji and colour show on player and RSVP links, link previews and the app header; the colour is decorative and never marks status. A new time zone keeps every event at the same moment, so local times shift.",
   scope: "admin",
   idempotent: true,
   destructive: false,
   input: z.object({
     name: z.string().trim().min(1).max(80).optional(),
-    rsvpMode: rsvpMode.optional(),
     timezone: timezone.optional(),
     emoji: emoji.describe('One emoji for the crew, e.g. "🦈". Null or "" = the default volleyball'),
     color: crewColor.optional().describe("Decorative crew colour: sand (default), sky, clay or chalk"),
@@ -243,9 +237,9 @@ export const updateCrew = defineWrite({
     };
   },
   async undo(ctx, data) {
+    // Undo data from before ADR 0018 may carry rsvpMode: z.object drops it, and the column is no longer mapped.
     const patch = z.object({
       name: z.string().optional(),
-      rsvpMode: rsvpMode.optional(),
       timezone: z.string().optional(),
       emoji: z.string().nullable().optional(),
       color: z.string().nullable().optional(),
@@ -255,14 +249,13 @@ export const updateCrew = defineWrite({
     const { before, after } = z.object({ before: patch, after: patch }).parse(data);
     const moved =
       (after.name !== undefined && after.name !== ctx.crew.name) ||
-      (after.rsvpMode !== undefined && after.rsvpMode !== ctx.crew.rsvpMode) ||
       (after.timezone !== undefined && after.timezone !== ctx.crew.timezone) ||
       (after.emoji !== undefined && after.emoji !== ctx.crew.emoji) ||
       (after.color !== undefined && after.color !== ctx.crew.color) ||
       (after.pushOff !== undefined && JSON.stringify(after.pushOff) !== JSON.stringify(ctx.crew.pushOff)) ||
       (after.playedWithSuggestions !== undefined && after.playedWithSuggestions !== ctx.crew.playedWithSuggestions);
     if (moved) throw new CommandError("conflict", "Crew settings changed again since. Change them directly instead.");
-    await ctx.db.update(s.crews).set(before).where(eq(s.crews.id, ctx.crewId));
+    if (Object.keys(before).length) await ctx.db.update(s.crews).set(before).where(eq(s.crews.id, ctx.crewId));
     return { summary: "Restored the previous crew settings" };
   },
 });

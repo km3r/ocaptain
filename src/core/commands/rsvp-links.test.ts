@@ -464,13 +464,16 @@ describe("the crew link (ADR 0014)", () => {
 });
 
 describe("retired RSVP mode (ADR 0018)", () => {
-  it("is still accepted on writes and ignored, and outputs say players", async () => {
-    const crew = await t.ok(t.ctx(), updateCrew, { rsvpMode: "organizer" });
-    expect(crew.rsvpMode).toBe("players");
-    const series = await t.ok(t.ctx(), updateSeries, { seriesId: gymId, rsvpMode: "organizer" });
-    expect(series.rsvpMode).toBeNull();
-    const ev = await t.ok(t.ctx(), updateEvent, { eventId: t.seeded.pickupId, rsvpMode: "organizer" });
-    expect(ev).toMatchObject({ rsvpMode: "players", rsvpModeOverride: null });
+  it("an agent that still passes rsvpMode isn't refused; it's dropped, and outputs no longer have it", async () => {
+    // Spread, so TypeScript allows a key the commands no longer declare (z.object strips it).
+    const legacy = { rsvpMode: "organizer" };
+    const crew = await t.ok(t.ctx(), updateCrew, { name: "Thursday Crew", ...legacy });
+    expect(crew).not.toHaveProperty("rsvpMode");
+    const series = await t.ok(t.ctx(), updateSeries, { seriesId: gymId, ...legacy });
+    expect(series).not.toHaveProperty("rsvpMode");
+    const ev = await t.ok(t.ctx(), updateEvent, { eventId: t.seeded.pickupId, ...legacy });
+    expect(ev).not.toHaveProperty("rsvpMode");
+    expect(ev).not.toHaveProperty("rsvpModeOverride");
     // Nothing changed, so nothing to undo.
     const edits = (await t.ok(t.ctx(), listActivity, {})).entries.filter((e) => e.command.startsWith("update_"));
     expect(edits).toEqual([]);

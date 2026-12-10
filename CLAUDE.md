@@ -38,6 +38,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - `docs/decisions/`: ADRs. Add one for any choice with real trade-offs.
 - `docs/reviews/`: design and code reviews.
 - `docs/TECH_DEBT.md`: known shortcuts and accepted risks. Keep it honest.
+- `docs/DEVICE_CHECKS.md`: what still needs trying on a real phone, app or client; update it with TECH_DEBT.
 
 ## Rules
 

@@ -47,7 +47,27 @@ describe("pruneStale", () => {
       verifications: 1,
       pushDeliveries: 0,
       sampleCrews: 0,
+      dismissals: 0,
     });
     expect((await db.select().from(s.session)).map((x) => x.id)).toEqual(["live"]);
+  });
+
+  it("removes dismissed reminders a month after their game, and keeps recent ones", async () => {
+    await db.insert(s.crews).values({ id: "crew", name: "Thursday crew", timezone: "America/Chicago" });
+    const game = (id: string, startsAt: Date) => ({
+      id,
+      crewId: "crew",
+      kind: "pickup" as const,
+      title: id,
+      format: "4s" as const,
+      startsAt,
+    });
+    await db.insert(s.events).values([game("old", daysAgo(40)), game("recent", daysAgo(1))]);
+    await db.insert(s.attentionDismissals).values([
+      { crewId: "crew", eventId: "old", kind: "game_soon", eventStartsAt: daysAgo(40), dismissedAt: daysAgo(39) },
+      { crewId: "crew", eventId: "recent", kind: "game_soon", eventStartsAt: daysAgo(1), dismissedAt: daysAgo(2) },
+    ]);
+    expect(await pruneStale(db, now)).toMatchObject({ dismissals: 1 });
+    expect((await db.select().from(s.attentionDismissals)).map((d) => d.eventId)).toEqual(["recent"]);
   });
 });

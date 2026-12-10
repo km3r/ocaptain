@@ -9,6 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { DISMISSABLE_KINDS } from "@/domain/attention";
 import { LINEUP_SYSTEMS, type FormatId, type Position } from "@/domain/formats";
 import type { RsvpStatus } from "@/domain/types";
 
@@ -35,8 +36,6 @@ export type CaptainPushKind = (typeof CAPTAIN_PUSH_KINDS)[number];
 
 export const SERIES_KINDS = ["league", "tournament", "pickup", "open_gym"] as const;
 export type SeriesKind = (typeof SERIES_KINDS)[number];
-export const RSVP_MODES = ["organizer", "players"] as const;
-export type RsvpMode = (typeof RSVP_MODES)[number];
 
 export const crews = sqliteTable("crews", {
   id: id(),
@@ -44,8 +43,6 @@ export const crews = sqliteTable("crews", {
   /** IANA zone, e.g. "America/Chicago". Event times display in this zone. */
   timezone: text("timezone").notNull(),
   currency: text("currency").notNull().default("USD"),
-  /** Retired (ADR 0018): never read. Dropped in a later release (migrations stay backward compatible). */
-  rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }).notNull().default("organizer"),
   /**
    * Nonce for the crew's shared RSVP link, "our games" (ADR 0014): every upcoming event not hidden from it.
    * Null = not asked for yet; it's made the first time it is (always on, ADR 0018).
@@ -499,8 +496,6 @@ export const series = sqliteTable(
     defaultVenueId: text("default_venue_id").references(() => venues.id, { onDelete: "set null" }),
     chatUrl: text("chat_url"),
     chatLabel: text("chat_label"),
-    /** Retired (ADR 0018): never read. Dropped in a later release (migrations stay backward compatible). */
-    rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     coedCategory: text("coed_category"),
     coedMinOnCourt: integer("coed_min_on_court"),
     /** House rule: lineups may use a single middle who stays at the net, with a rotating libero (typewriter). */
@@ -562,8 +557,6 @@ export const events = sqliteTable(
     chatLabel: text("chat_label"),
     capacity: integer("capacity"),
     rsvpDeadline: integer("rsvp_deadline", { mode: "timestamp_ms" }),
-    /** Retired (ADR 0018): never read. Dropped in a later release (migrations stay backward compatible). */
-    rsvpMode: text("rsvp_mode", { enum: RSVP_MODES }),
     /** Single-middle house rule for a one-off event. Null = follow the series (off without one). */
     allowTypewriter: integer("allow_typewriter", { mode: "boolean" }),
     /** Cover emoji (ADR 0015). Null = the series' cover, then the crew emoji. */
@@ -844,6 +837,31 @@ export const captainPushDeliveries = sqliteTable(
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
   },
   (t) => [index("captain_push_deliveries_pending_idx").on(t.sentAt, t.createdAt)],
+);
+
+/**
+ * A "Needs attention" reminder (game_soon) an organizer or agent dismissed, for the whole crew
+ * (ADR 0021). It holds while the event still starts at `event_starts_at`: moving the game brings it back.
+ * Pruned by /api/maintenance a month after that start.
+ */
+export const attentionDismissals = sqliteTable(
+  "attention_dismissals",
+  {
+    crewId: text("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: DISMISSABLE_KINDS }).notNull(),
+    eventStartsAt: integer("event_starts_at", { mode: "timestamp_ms" }).notNull(),
+    dismissedAt: integer("dismissed_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.kind] }),
+    index("attention_dismissals_crew_idx").on(t.crewId),
+    index("attention_dismissals_starts_idx").on(t.eventStartsAt),
+  ],
 );
 
 // ── Community (ADR 0017) ──

@@ -16,7 +16,6 @@ import {
   isoDate,
   localTime,
   optText,
-  rsvpMode,
   seriesKind,
   storedEmoji,
   url,
@@ -86,7 +85,6 @@ const eventFields = {
     .nullable()
     .optional()
     .describe("Local date and time RSVPs close"),
-  rsvpMode: rsvpMode.nullable().optional(),
   coverEmoji,
   allowTypewriter: z
     .boolean()

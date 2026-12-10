@@ -121,7 +121,8 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
         </p>
         <p>
           Home’s <b>Needs attention</b> lists what to do next for the games ahead, most urgent first: a game soon that’s
-          short, maybes to chase. From games that are over, only money still owed stays on it.
+          short, maybes to chase. From games that are over, only money still owed stays on it. “Send a reminder?” has{" "}
+          <b>Dismiss</b> once you’ve sent it; that clears it for every captain, and Activity can undo it.
         </p>
       </>
     ),
