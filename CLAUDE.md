@@ -15,6 +15,7 @@ Volleyball crew manager: events (league, tournament, pickup, open gym), RSVPs, p
 - `npm run db:prune`: housekeeping (stale OAuth clients, expired sessions), same as `/api/maintenance`
 - `npm run db:seed [-- --reset]`: local demo data (refuses non-`file:` URLs)
 - `npm run mcp:smoke`: drive a running `/mcp` as a real MCP client (`OCAPTAIN_TOKEN=ocp_…`, or `-- --oauth`)
+- `npm run screenshots [-- <url>]`: retake the README's phone screenshots (`docs/screenshots/`) from a running app with a fresh demo seed. Retake them when a pictured screen changes.
 - `npm run format`: Prettier
 
 ## Layout

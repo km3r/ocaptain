@@ -337,7 +337,7 @@ export async function claimPlayerLink(
 }
 
 /**
- * Keep a name picked on a shared RSVP link on an account (ADR 0024). The link is an honor system, so this is
+ * Keep a name picked on a shared RSVP link on an account (ADR 0025). The link is an honor system, so this is
  * too: the caller has checked the link works and the person is one of its crew's active people. A mistake is
  * undone the same way as any claim: the player takes their account off at /me, or a captain unlinks it.
  */
@@ -407,7 +407,7 @@ export async function accountPersonIn(db: Queryable, userId: string, crewId: str
 }
 
 /**
- * Who a shared RSVP link opens as (ADR 0024): the name picked on this device, unless the device is signed in
+ * Who a shared RSVP link opens as (ADR 0025): the name picked on this device, unless the device is signed in
  * to an account that is someone in the crew and the pick is another account's person (someone else signed in
  * on this browser before); then the account's own person. With no pick, the account's own person.
  */
@@ -429,7 +429,7 @@ export async function sharedLinkOpensAs(
 }
 
 /**
- * What a shared RSVP link offers about accounts for the picked person (ADR 0024): it's this account's person
+ * What a shared RSVP link offers about accounts for the picked person (ADR 0025): it's this account's person
  * ("yours"), this account could keep it ("claim"), someone not signed in could ("sign_in"), or nothing (another
  * account has them, or this account is already someone else in the crew).
  */
