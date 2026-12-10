@@ -69,6 +69,18 @@ body {
  * scrollbars (Windows 11, macOS) drew over the pills. It still scrolls by
  * touch, trackpad and Shift+wheel. Vertical padding keeps focus rings visible.
  */
+/*
+ * Paints an element's background colour past its column to both edges of the
+ * window, without widening the layout (a shadow adds no scroll width). The
+ * clip keeps it to the element's own height. Home's crew band uses it: the
+ * page column is narrower than the window on tablets and desktops. On desktop
+ * the sidebar, which is opaque there, covers the left side.
+ */
+@utility full-bleed {
+  box-shadow: 0 0 0 100vmax var(--full-bleed-color);
+  clip-path: inset(0 -100vmax);
+}
+
 @utility pill-row {
   scrollbar-width: none;
   padding-block: 4px;
