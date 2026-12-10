@@ -589,7 +589,7 @@ test("a new event asks the essentials: a series fills them in, a venue is added 
   await expect(maya.getByLabel("Format")).toHaveValue("6s_5-1");
   await expect(venue.locator("option:checked")).toHaveText("Rec Center");
   // Its single-middle rule shows under Format, as the series has it.
-  await expect(maya.getByLabel(/Allow a single middle/)).toBeChecked();
+  await expect(maya.getByLabel(/Allow middle typewriting/)).toBeChecked();
   // A changed kind outlives leaving the form: the restored series doesn't overwrite it.
   await maya.getByLabel("Kind").selectOption({ label: "Tournament" });
   await maya.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Money", exact: true }).click();
@@ -607,9 +607,9 @@ test("a new event asks the essentials: a series fills them in, a venue is added 
   const title = `Pier pickup ${run}`;
   await maya.getByLabel("Title", { exact: true }).fill(title);
   await maya.getByLabel("Format").selectOption({ label: "6s · 6-2" });
-  await expect(maya.getByLabel(/Allow a single middle/)).not.toBeChecked();
+  await expect(maya.getByLabel(/Allow middle typewriting/)).not.toBeChecked();
   await maya.getByLabel("Format").selectOption({ label: "Beach 2s" });
-  await expect(maya.getByLabel(/Allow a single middle/)).toHaveCount(0);
+  await expect(maya.getByLabel(/Allow middle typewriting/)).toHaveCount(0);
   await maya.getByLabel("Date", { exact: true }).fill("2027-01-16");
 
   // "+ New venue…": add it without leaving, and it's picked.
@@ -655,7 +655,7 @@ test("a sub the captain played with: asked from a short game, joins at My games,
   // The league allows a single middle, so one middle in is covered. Tonight plays standard: short a middle.
   const game = maya.url().split("#")[0] ?? maya.url();
   await maya.goto(`${game}/edit`);
-  await maya.getByLabel(/Allow a single middle/).uncheck();
+  await maya.getByLabel(/Allow middle typewriting/).uncheck();
   await maya.getByRole("button", { name: "Save changes" }).click();
   await maya.waitForURL(game);
   await maya.goto(game);

@@ -51,7 +51,7 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
   const rules = [
     FORMATS[x.format as FormatId]?.label,
     x.venue?.name,
-    x.allowTypewriter ? "single middle allowed" : null,
+    x.allowTypewriter ? "middle typewriting allowed" : null,
     x.coed ? `coed: ${x.coed.minOnCourt}+ ${x.coed.category} on court` : null,
   ].filter(Boolean);
   const typewriter = supportsSystem(getFormat(x.format as FormatId), "typewriter");
@@ -209,7 +209,7 @@ async function SeriesContent({ params }: Pick<PageProps<"/series/[id]">, "params
                   defaultChecked={x.allowTypewriter}
                   className="h-5 w-5 accent-accent"
                 />
-                Allow a single middle (typewriter) in lineups
+                Allow middle typewriting in lineups
               </label>
             )}
             <MoreOptions>
