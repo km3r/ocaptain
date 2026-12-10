@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cache, Suspense } from "react";
-import { addRsvpsAction, newLineupAction, repeatEventAction } from "@/app/actions";
+import { addRsvpsAction, newLineupAction, removeRsvpsAction, repeatEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CopyText } from "@/app/_ui/CopyText";
 import { whereLine } from "@/app/_ui/EventCard";
@@ -77,6 +77,8 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
   const folding = e.status === "scheduled";
   const shown = folding ? e.rsvps.filter((r) => r.status !== "out") : e.rsvps;
   const cant = folding ? e.rsvps.filter((r) => r.status === "out") : [];
+  // Invites nobody answered that can be cleared in one go; regulars come from the roster and stay.
+  const unanswered = folding ? e.rsvps.filter((r) => r.status === "invited" && !r.fromRoster) : [];
 
   return (
     <CrewScope session={session}>
@@ -170,6 +172,24 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                 ))}
               </ul>
             </details>
+          )}
+          {folding && (
+            // Mounted while the game is on, so "Removed…, undo in Activity" stays once the button has gone.
+            <ActionForm action={removeRsvpsAction} className="mx-2 gap-1 empty:hidden">
+              {unanswered.length > 0 && (
+                <>
+                  <input type="hidden" name="eventId" value={e.id} />
+                  <SubmitButton
+                    pendingLabel="Removing…"
+                    className="min-h-11 border-t border-line text-left text-sm font-semibold text-accent"
+                  >
+                    {unanswered.length === 1
+                      ? `Remove ${unanswered[0]?.name ?? "the one"} (no answer)`
+                      : `Remove the ${unanswered.length} with no answer`}
+                  </SubmitButton>
+                </>
+              )}
+            </ActionForm>
           )}
           {e.status === "scheduled" && (
             <details className="group mx-2 mt-1 border-t border-line pt-1" open={e.rsvps.length === 0}>
@@ -354,7 +374,14 @@ function RsvpRow({ e, r }: { e: EventDetail; r: EventDetail["rsvps"][number] }) 
         </span>
       </span>
       {e.status === "scheduled" ? (
-        <RsvpChoice eventId={e.id} personId={r.personId} name={r.name} status={r.status} note={r.note} />
+        <RsvpChoice
+          eventId={e.id}
+          personId={r.personId}
+          name={r.name}
+          status={r.status}
+          note={r.note}
+          removable={!r.fromRoster}
+        />
       ) : (
         <span className="text-sm text-ink-2">{STATUS_LABEL[r.status]}</span>
       )}

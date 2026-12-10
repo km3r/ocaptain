@@ -42,7 +42,7 @@ import {
 } from "./players";
 import { repeatEvent } from "./repeat";
 import { answerByLink, getRsvpLink, getRsvpLinkView, issueRsvpLink, joinByLink, revokeRsvpLink } from "./rsvp-links";
-import { setRsvps } from "./rsvps";
+import { removeRsvps, setRsvps } from "./rsvps";
 import { archiveSeries, createSeries, getSeries, listSeries, setSeriesRoster, updateSeries } from "./series";
 import { applyLineupTemplate, deleteLineupTemplate, saveLineupTemplate } from "./templates";
 import { undo } from "./undo";
@@ -77,6 +77,7 @@ const list = (): readonly AnyCommand[] => [
   suggestPeople,
   // writes
   setRsvps,
+  removeRsvps,
   dismissAttentionItem,
   createEvent,
   updateEvent,

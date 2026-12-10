@@ -109,6 +109,11 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
           status on an event to set it for them. “In” on a full game joins the waitlist.
         </p>
         <p>
+          Got enough? <b>Remove the ones with no answer</b> takes everyone you asked who didn’t reply off the list, so
+          they aren’t counted or nudged. To take off one person, tap their status and pick Remove. Series regulars stay
+          (the roster asks them); set them Can’t instead. Activity can undo it.
+        </p>
+        <p>
           <b>The waitlist moves by itself</b> while RSVPs are open: when someone who’s in drops, or you raise the
           capacity, the first in line moves up (and gets a heads-up if they turned notifications on). Undo it in
           Activity. After RSVPs close or the game starts, move people up yourself; Needs attention says when a spot

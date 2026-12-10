@@ -85,7 +85,7 @@ Crew ──< Person ──< PersonPosition
 ## 4. Key flows
 
 1. **Plan the week**: Home shows the next ~10 days. Each event card shows headcount vs. needed, **position coverage chips** (S ✓, OH 3/2, MB ⚠ 1/2) and unpaid count, plus a one-tap **Chat** button.
-2. **Collect RSVPs**: either players tap their link, or the organizer taps a player's status to open an inline In / Maybe / Out / ? choice (two taps, no cycling). Bulk "mark everyone on roster as invited".
+2. **Collect RSVPs**: either players tap their link, or the organizer taps a player's status to open an inline In / Maybe / Out / ? choice (two taps, no cycling). Bulk "mark everyone on roster as invited". Once the game has enough, "Remove the N with no answer" (or Remove in one person's popover) takes people off the list ([ADR 0024](decisions/0024-remove-from-event.md)); series regulars come from the roster and stay.
 3. **Post to chat**: "Copy update" builds a paste-ready summary for the external chat:
    `Thu 7:00 @ Rec Center Ct 2 — IN (8): … · Need: 1 middle · $12/each, Venmo @kyle`. This is how we "integrate" with chat without integrating.
 4. **Build lineups**: drag (or tap-to-place on mobile) confirmed players onto a court diagram. Create alternate options. Warnings show unconfirmed players, off-position players and coed rule violations.
@@ -314,6 +314,8 @@ Then `archive_series` (`schedule`: `archived` defaults to true, false restores; 
 
 - People writes need `schedule`. Setting contact details (phone, payment handle, its visibility, notes) or `lineupCategory` also needs `admin`.
 
+**Added with removing people from an event** ([ADR 0024](decisions/0024-remove-from-event.md)): `remove_rsvps` (`rsvp`, idempotent, undoable; `people` or `unanswered: true`) deletes their RSVP rows, moving the waitlist up if someone in came off. Series regulars with no answer can't be removed per game: naming one is `rejected`, `unanswered` skips them and lists them in `keptRegulars`. `get_event` RSVPs carry `fromRoster`.
+
 **Added with dismissable reminders** ([ADR 0021](decisions/0021-dismissable-reminders.md)): `dismiss_attention_item` (`schedule`, idempotent, undoable; `kind` is `game_soon`, plus `eventId`) takes the reminder off `get_attention` for the whole crew. `get_attention` items carry `dismissable`.
 
 The table below is the full v1 set, including what M2–M4 add.
@@ -326,6 +328,7 @@ The table below is the full v1 set, including what M2–M4 add.
 | `get_money_summary`                                                                                                      | read              | Outstanding by person and by charge.                                                                                |
 | `list_activity`                                                                                                          | read              | `since` cursor, so a polling agent reads only what changed.                                                         |
 | `set_rsvps`                                                                                                              | write, idempotent | Batch: `[{person, status, note}]`. The main "copy from the group chat" flow.                                        |
+| `remove_rsvps`                                                                                                           | write, idempotent | `people` or `unanswered: true`. Takes people off one event.                                                         |
 | `create_event`, `update_event`                                                                                           | write             | `create_series` takes a recurrence (`weeklyDates`).                                                                 |
 | `get_lineup`, `upsert_lineup`, `set_primary_lineup`, `delete_lineup`                                                     | read / write      | Return `checkLineup` warnings in plain words. Upsert and set-primary are idempotent.                                |
 | `suggest_lineup`                                                                                                         | read              | Fills a lineup from who's in (system-aware: standard or typewriter). Doesn't save.                                  |
