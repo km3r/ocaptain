@@ -320,7 +320,6 @@ function eventFields(fd: FormData, clearable: boolean) {
   const t = (k: string) => (clearable ? strOrNull(fd, k) : str(fd, k));
   const deadlineDate = str(fd, "rsvpDeadlineDate");
   const deadlineTime = str(fd, "rsvpDeadlineTime");
-  // A posted rsvpMode is ignored: anyone can answer on a link (ADR 0018).
   return {
     venue: t("venue"),
     court: t("court"),

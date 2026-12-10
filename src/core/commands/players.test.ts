@@ -269,11 +269,8 @@ describe("player links", () => {
 });
 
 describe("crew settings", () => {
-  it("no longer has an RSVP mode: rsvpMode is accepted, ignored, and always reads players (ADR 0018)", async () => {
-    // The demo crew is stored as "organizer"; that setting is retired.
-    expect((await t.ok(t.ctx(), getCrew, {})).rsvpMode).toBe("players");
-    const crew = await t.ok(t.ctx(), updateCrew, { rsvpMode: "organizer", name: "Thursday Crew!" });
-    expect(crew).toMatchObject({ rsvpMode: "players", playerLinks: 12 });
+  it("has no RSVP mode: players can answer on their links (ADR 0018)", async () => {
+    expect(await t.ok(t.ctx(), getCrew, {})).not.toHaveProperty("rsvpMode");
     const v = await t.ok(jordan, getPlayerView, {});
     expect(v.events.find((e) => e.id === t.seeded.tournamentId)).toMatchObject({ canRsvp: true });
     expect(v.events.find((e) => e.id === t.seeded.thursdayId)).toMatchObject({ canRsvp: true });

@@ -4,7 +4,7 @@ import { FORMAT_IDS, POSITIONS } from "@/domain/formats";
 import { CREW_COLORS, parseEmoji } from "@/domain/look";
 import { isRealDate } from "@/domain/recurrence";
 import { RSVP_STATUSES } from "@/domain/types";
-import { RSVP_MODES, SERIES_KINDS } from "@/db/schema";
+import { SERIES_KINDS } from "@/db/schema";
 
 export const personRef = z
   .string()
@@ -29,13 +29,6 @@ export const positions = z
 export const rsvpStatus = z.enum(RSVP_STATUSES);
 export const formatId = z.enum(FORMAT_IDS);
 export const seriesKind = z.enum(SERIES_KINDS);
-/**
- * The retired "who answers RSVPs" setting (ADR 0018): still accepted, so agents that pass it don't break, and
- * ignored. Anyone can answer on a link until the game starts or RSVPs close; organizers can always set anyone.
- */
-export const rsvpMode = z
-  .enum(RSVP_MODES)
-  .describe("Deprecated and ignored: anyone can answer on a link now (organizers can still set anyone)");
 export const expectedVersion = z
   .number()
   .int()

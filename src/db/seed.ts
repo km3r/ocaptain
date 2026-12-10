@@ -86,7 +86,6 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
         name: "Thursday Crew",
         timezone: tz,
         currency: "USD",
-        rsvpMode: "organizer",
         emoji: "🦈",
         sampleUntil: opts.sampleUntil ?? null,
       })
@@ -138,7 +137,6 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
         defaultVenueId: rec.id,
         chatUrl: "https://groupme.com/join_group/example",
         chatLabel: "GroupMe",
-        rsvpMode: "organizer",
         coedCategory: "F",
         coedMinOnCourt: 2,
         allowTypewriter: true,
@@ -280,7 +278,6 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
         startsAt: at(sat, "10:00"),
         endsAt: at(sat, "12:00"),
         capacity: 8,
-        rsvpMode: "players",
         rsvpDeadline: at(toIsoDate(parseIsoDate(sat) - DAY), "18:00"),
         chatUrl: "https://chat.whatsapp.com/example",
         chatLabel: "WhatsApp",
@@ -382,7 +379,6 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
         defaultVenueId: lincoln.id,
         chatUrl: "https://discord.gg/example",
         chatLabel: "Discord",
-        rsvpMode: "players",
       })
       .returning(),
   );
@@ -531,7 +527,7 @@ export async function seedDemoCommunity(
   const tue = row(
     await db
       .insert(s.crews)
-      .values({ name: "Tuesday coed", timezone: TZ, currency: "USD", rsvpMode: "players", emoji: "🌮", color: "sky" })
+      .values({ name: "Tuesday coed", timezone: TZ, currency: "USD", emoji: "🌮", color: "sky" })
       .returning(),
   );
   await db.insert(s.crewMembers).values({ crewId: tue.id, userId: dee, role: "owner" });

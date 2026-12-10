@@ -396,10 +396,6 @@ export interface EventDetail extends EventSummary {
   coverOverride: string | null;
   notes: string | null;
   rsvpDeadline: string | null;
-  /** @deprecated Always "players": anyone can answer on a link (ADR 0018). Dropped in a later release. */
-  rsvpMode: s.RsvpMode;
-  /** @deprecated Always null (ADR 0018). */
-  rsvpModeOverride: s.RsvpMode | null;
   /** Kept off the crew's RSVP link (ADR 0014): `own` is the event's setting, `bySeries` its series'. */
   hideFromCrewLink: { own: boolean; bySeries: boolean };
   /** The shared photo album (the event's, else its series'), for recaps (M9). */
@@ -450,8 +446,6 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     coverOverride: ev.coverEmoji,
     notes: ev.notes,
     rsvpDeadline: ev.rsvpDeadline?.toISOString() ?? null,
-    rsvpMode: "players",
-    rsvpModeOverride: null,
     hideFromCrewLink: { own: ev.hideFromCrewLink, bySeries: series?.hideFromCrewLink ?? false },
     album: ev.albumUrl
       ? { url: ev.albumUrl, label: ev.albumLabel ?? "Photos" }

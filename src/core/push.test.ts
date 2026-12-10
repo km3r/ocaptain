@@ -124,16 +124,6 @@ describe("the scheduled run", () => {
     expect(closing[0]?.body).toMatch(/^You haven’t answered yet\. Answer by /);
   });
 
-  it("sends RSVP reminders whatever RSVP mode an event still has stored (ADR 0018)", async () => {
-    await t.db.update(s.events).set({ rsvpMode: "organizer" }).where(eq(s.events.id, t.seeded.pickupId));
-    await subscribe(t.seeded.people.sam);
-    const deadline = (await t.db.query.events.findFirst({ where: eq(s.events.id, t.seeded.pickupId) }))?.rsvpDeadline;
-    await planScheduled(t.db, new Date((deadline?.getTime() ?? 0) - HOUR));
-    expect((await deliveries()).filter((d) => d.kind === "rsvp_closing")).toEqual([
-      expect.objectContaining({ personId: t.seeded.people.sam }),
-    ]);
-  });
-
   it("drops devices the push service says are gone", async () => {
     await subscribe(t.seeded.people.jordan, "account", 1);
     await planScheduled(t.db, new Date((await pickupStart()) - 20 * HOUR));
