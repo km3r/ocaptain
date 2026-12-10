@@ -18,7 +18,6 @@ import {
   localTime,
   optText,
   personRef,
-  rsvpMode,
   seriesKind,
   storedEmoji,
   url,
@@ -38,8 +37,6 @@ export interface SeriesSummary {
   coverEmoji: string | null;
   allowTypewriter: boolean;
   coed: { category: string; minOnCourt: number } | null;
-  /** @deprecated Always null (ADR 0018: anyone can answer on a link). Dropped in a later release. */
-  rsvpMode: s.RsvpMode | null;
   /** Its events stay off the crew's RSVP link (ADR 0014). */
   hideFromCrewLink: boolean;
   /** A shared photo album for recaps (draft_recap); events can override it. */
@@ -78,7 +75,6 @@ async function summaries(ctx: RunContext, rows: SeriesRow[]): Promise<SeriesSumm
       coverEmoji: r.coverEmoji,
       allowTypewriter: r.allowTypewriter,
       coed: r.coedCategory && r.coedMinOnCourt ? { category: r.coedCategory, minOnCourt: r.coedMinOnCourt } : null,
-      rsvpMode: null,
       hideFromCrewLink: r.hideFromCrewLink,
       album: r.albumUrl ? { url: r.albumUrl, label: r.albumLabel ?? "Photos" } : null,
       archived: r.archivedAt !== null,
@@ -154,7 +150,6 @@ export const createSeries = defineWrite({
     venue: z.string().optional().describe("Default venue id or name"),
     chatUrl: url.optional(),
     chatLabel: optText(40),
-    rsvpMode: rsvpMode.optional(),
     coverEmoji,
     allowTypewriter: z.boolean().default(false).describe("House rule: allow middle typewriting (typewriter) lineups"),
     hideFromCrewLink: hideFromCrewLink.default(false),
@@ -435,7 +430,7 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON
 export const updateSeries = defineWrite({
   name: "update_series",
   title: "Edit a series",
-  description: `Rename a series or change its chat link, cover emoji, middle typewriting house rule, its shared photo album link (albumUrl, for draft_recap), or whether its events show on the crew's RSVP link (hideFromCrewLink). rsvpMode is deprecated and ignored: anyone can answer on a link. Existing events keep their own format and venue.`,
+  description: `Rename a series or change its chat link, cover emoji, middle typewriting house rule, its shared photo album link (albumUrl, for draft_recap), or whether its events show on the crew's RSVP link (hideFromCrewLink). Existing events keep their own format and venue.`,
   scope: "schedule",
   idempotent: true,
   destructive: false,
@@ -444,7 +439,6 @@ export const updateSeries = defineWrite({
     name: z.string().trim().min(1).max(80).optional(),
     chatUrl: url.nullable().optional(),
     chatLabel: optText(40),
-    rsvpMode: rsvpMode.nullable().optional(),
     allowTypewriter: z.boolean().optional(),
     coverEmoji,
     hideFromCrewLink: hideFromCrewLink.optional(),
@@ -453,7 +447,7 @@ export const updateSeries = defineWrite({
     expectedVersion: expectedVersion.describe("The series version you read; fails with `conflict` if it changed"),
   }),
   async run(ctx, { seriesId, expectedVersion: expected, coverEmoji: cover, ...rest }) {
-    // Only the fields a series still has: rsvpMode is accepted and ignored (ADR 0018).
+    // Only the fields a series has.
     const patch: SeriesPatch = Object.fromEntries(
       Object.entries({ ...rest, coverEmoji: storedEmoji(cover) }).filter(([k]) => k in SERIES_FIELD_LABELS),
     );

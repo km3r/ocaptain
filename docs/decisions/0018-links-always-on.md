@@ -44,3 +44,12 @@ The mode protected nothing a captain needs: an organizer can always set anyone's
 - Reads can write (a nonce, once per row). Harmless, idempotent, and invisible in Activity, but worth knowing when reading `get_rsvp_link`.
 - Dead fields linger in outputs and the schema until a later release drops `rsvp_mode` and the `rsvpMode` fields together (TECH_DEBT).
 - A URL now carries a game's or series' name. It's in the chat already, next to the link; the token is still the only credential.
+
+## Addendum (2026-12-09): the fields go, the columns follow
+
+With this ADR live in production, the `rsvpMode` fields leave every command input and output (`get_crew`, `get_event`, `get_series`, `update_*`, `create_*`), the MCP instructions, the seed and `src/db/schema.ts`. Command inputs are plain `z.object`s, which drop unknown keys, so an agent that still sends `rsvpMode` gets the same result as before, minus the field in the output. Crew-settings undo data from before this ADR may still hold `rsvpMode`; it's dropped the same way.
+
+The columns are dropped in two releases (ADR 0010, expand then contract). CI migrates production while the previous deployment still serves, and that deployment selects `rsvp_mode` on every crew, series and event read, so dropping it in the same release would break every page for a minute or two (and break `vercel rollback` for good). So:
+
+1. **This release**: `schema.ts` no longer maps the columns. Migration `0020_unmap_rsvp_mode` keeps drizzle's snapshot in step (CI's drift check) but runs `SELECT 1`; the database keeps the columns, and the `NOT NULL DEFAULT 'organizer'` on `crews` fills them on insert.
+2. **Next release**, once this one is live: `npm run db:generate -- --custom --name drop_rsvp_mode` and put the three `ALTER TABLE … DROP COLUMN rsvp_mode` statements in it (they're listed in `0020`'s comment; checked against libSQL on 2026-12-09). TECH_DEBT tracks it.

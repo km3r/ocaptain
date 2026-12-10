@@ -5,12 +5,6 @@
  */
 import type { RsvpStatus } from "./types";
 
-/**
- * The retired "who answers RSVPs" setting (ADR 0018). Commands still accept it, and ignore it, so agents that
- * pass it don't break; outputs always say "players".
- */
-export type RsvpMode = "organizer" | "players";
-
 /** What a player can pick on their link. Waitlist is assigned, not chosen. */
 export const SELF_RSVP_CHOICES = ["in", "maybe", "out"] as const;
 export type SelfRsvpChoice = (typeof SELF_RSVP_CHOICES)[number];
