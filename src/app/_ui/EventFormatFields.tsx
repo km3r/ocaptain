@@ -38,7 +38,7 @@ function TypewriterBox(
           : { defaultChecked: props.defaultChecked })}
         className="h-5 w-5 accent-accent"
       />
-      Allow a single middle (typewriter) in lineups
+      Allow middle typewriting in lineups
     </label>
   );
 }

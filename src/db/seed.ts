@@ -211,7 +211,7 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
     .values([
       { eventId: thursday.id, name: "Plan A · Diego mid", isPrimary: true },
       { eventId: thursday.id, name: "Plan B · if Ren comes", isPrimary: false },
-      { eventId: thursday.id, name: "Plan C · single middle", system: "typewriter" as const, isPrimary: false },
+      { eventId: thursday.id, name: "Plan C · typewriting", system: "typewriter" as const, isPrimary: false },
     ])
     .returning();
   const planA = row(lineupRows, 0);
