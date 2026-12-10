@@ -10,7 +10,7 @@ ADR 0009 chose Vercel + Turso. Vercel can deploy straight from GitHub, but then 
 ## Decision
 
 - The `deploy` job in `.github/workflows/ci.yml` runs only on pushes to `main`, and only after the `check` job passes (and, since 2026-12-03, the Playwright `e2e` job).
-- It builds with a pinned Vercel CLI (`vercel pull`, then `vercel build --prod`), migrates Turso (`npm run db:migrate`), deploys the prebuilt output (`vercel deploy --prebuilt --prod`), then polls `/api/health`.
+- It builds with a pinned Vercel CLI (`vercel pull`, then `vercel build --prod`), migrates Turso (`npm run db:migrate`), deploys the prebuilt output as one archive (`vercel deploy --prebuilt --prod --archive=tgz`), then polls `/api/health`.
 - The order is build, migrate, deploy. A broken build never touches the schema.
 - Credentials live in a GitHub environment called `production`: the Vercel token and ids, plus the database URL and token, used only for migrations. The environment can require a reviewer. Runtime secrets stay in Vercel only.
 - `vercel.json` sets `git.deploymentEnabled: false`, so linking the repository in Vercel can't create a second path to production. The `vercel-build` script from ADR 0009 is gone.
