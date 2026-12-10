@@ -221,8 +221,10 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
               <ul className="flex flex-col">
                 {e.lineups.map((l) => {
                   const flagged = l.checks.filter((c) => !c.includes("(optional)")).length;
+                  // An empty libero box is a choice, not a gap: leave it out.
+                  const slots = l.slots.filter((sl) => sl.person || !sl.optional);
                   return (
-                    <li key={l.id}>
+                    <li key={l.id} className="border-b border-line last:border-b-0">
                       <Link
                         href={`/events/${e.id}/lineups/${l.id}`}
                         className="-mx-2 flex min-h-12 items-center justify-between gap-2 rounded-xl px-2 hover:bg-ground"
@@ -241,6 +243,28 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                           <Chevron />
                         </span>
                       </Link>
+                      {slots.length > 0 && (
+                        <details className="group">
+                          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-semibold text-ink-2 [&::-webkit-details-marker]:hidden">
+                            <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
+                              <Chevron />
+                            </span>
+                            Who’s where
+                          </summary>
+                          <ol aria-label={`${l.name}: who’s where`} className="flex flex-col gap-1 pb-3 pl-5 text-sm">
+                            {slots.map((sl) => (
+                              <li key={sl.key} className="flex gap-3">
+                                <span className="w-12 flex-none font-semibold text-muted">{sl.label}</span>
+                                {sl.person ? (
+                                  <span>{sl.person.name}</span>
+                                ) : (
+                                  <span className="text-muted italic">Open</span>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        </details>
+                      )}
                     </li>
                   );
                 })}
