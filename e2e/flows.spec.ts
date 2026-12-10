@@ -702,3 +702,47 @@ test("a sub the captain played with: asked from a short game, joins at My games,
   await noa.getByRole("button", { name: "Save" }).click();
   await expect(noa.getByText("Saved. Your crews see the change.")).toBeVisible();
 });
+
+test("on the list twice: merge the extra Sam into Sam after a preview; their answer comes along", async ({
+  browser,
+}) => {
+  const page = await captain(browser);
+  // The extra row, as a shared link's "Not on the list?" or a co-captain would make it: with an answer of its own.
+  await page.goto("/events");
+  const href = await page
+    .getByRole("article")
+    .filter({ hasText: "Week 5" })
+    .getByRole("link")
+    .first()
+    .getAttribute("href");
+  await page.goto(href ?? "/events");
+  const add = page.locator("details").filter({ hasText: "Add people" });
+  await add.locator("summary").click();
+  const extra = `Sam R ${run}`;
+  await add.getByLabel("Or paste names").fill(extra);
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await add.getByRole("button", { name: `Add ${extra} and mark them In` }).click();
+  await expect(add.getByText(`Added ${extra} to the crew and marked them In.`)).toBeVisible();
+
+  // Not openPerson: "Sam" would match the extra row too.
+  await page.goto("/people");
+  const sam = await page.getByRole("link", { name: /^Sam(?! R )/ }).getAttribute("href");
+  await page.goto(sam ?? "/people");
+  // Folded away: nothing about merging shows until More options opens.
+  await expect(page.getByLabel("Same person as Sam")).toBeHidden();
+  await page.getByText("More options", { exact: true }).click();
+  await page.getByLabel("Same person as Sam").selectOption({ label: extra });
+  await page.getByRole("button", { name: "Merge…" }).click();
+  const preview = page.getByRole("alert").filter({ hasText: `Merge ${extra} into Sam` });
+  await expect(preview).toContainText(`Merge ${extra} into Sam`);
+  await expect(preview).toContainText("A merge can’t be undone.");
+  await page.getByRole("button", { name: "Merge into Sam" }).click();
+  await expect(page.getByText(`Merged ${extra} into Sam`)).toBeVisible();
+
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: /Games and money/ }).getByRole("link", { name: /Week 5/ }),
+  ).toContainText("In");
+  await page.goto("/people");
+  await expect(page.getByRole("link", { name: new RegExp(extra) })).toHaveCount(0);
+});
