@@ -415,6 +415,8 @@ export interface EventDetail extends EventSummary {
     id: string;
     name: string;
     system: LineupSystem;
+    /** Rotation the team starts in (1 = the first spot, right back). */
+    startRotation: number;
     isPrimary: boolean;
     slots: LineupSlotView[];
     checks: string[];
@@ -483,7 +485,15 @@ export function eventDetail(b: EventBundle, crew: Crew): EventDetail {
     rsvps,
     lineups: b.lineups.map((l) => {
       const { slots, checks } = lineupView(b, l);
-      return { id: l.id, name: l.name, system: l.system, isPrimary: l.isPrimary, slots, checks };
+      return {
+        id: l.id,
+        name: l.name,
+        system: l.system,
+        startRotation: l.startRotation,
+        isPrimary: l.isPrimary,
+        slots,
+        checks,
+      };
     }),
     charges: b.charges.map((c) => {
       const sum = summarizeShares(c.shares);

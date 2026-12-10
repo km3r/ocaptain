@@ -4,6 +4,7 @@ import { cache, Suspense } from "react";
 import { addRsvpsAction, newLineupAction, removeRsvpsAction, repeatEventAction } from "@/app/actions";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { CopyText } from "@/app/_ui/CopyText";
+import { CourtView } from "@/app/_ui/CourtView";
 import { whereLine } from "@/app/_ui/EventCard";
 import { ActionForm, SubmitButton } from "@/app/_ui/forms";
 import { RsvpChoice } from "@/app/_ui/RsvpChoice";
@@ -250,8 +251,6 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
               <ul className="flex flex-col">
                 {e.lineups.map((l) => {
                   const flagged = l.checks.filter((c) => !c.includes("(optional)")).length;
-                  // An empty libero box is a choice, not a gap: leave it out.
-                  const slots = l.slots.filter((sl) => sl.person || !sl.optional);
                   return (
                     <li key={l.id} className="border-b border-line last:border-b-0">
                       <Link
@@ -272,7 +271,7 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                           <Chevron />
                         </span>
                       </Link>
-                      {slots.length > 0 && (
+                      {l.slots.length > 0 && (
                         <details className="group">
                           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-semibold text-ink-2 [&::-webkit-details-marker]:hidden">
                             <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-90">
@@ -280,18 +279,15 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
                             </span>
                             Who’s where
                           </summary>
-                          <ol aria-label={`${l.name}: who’s where`} className="flex flex-col gap-1 pb-3 pl-5 text-sm">
-                            {slots.map((sl) => (
-                              <li key={sl.key} className="flex gap-3">
-                                <span className="w-12 flex-none font-semibold text-muted">{sl.label}</span>
-                                {sl.person ? (
-                                  <span>{sl.person.name}</span>
-                                ) : (
-                                  <span className="text-muted italic">Open</span>
-                                )}
-                              </li>
-                            ))}
-                          </ol>
+                          <div className="pb-3">
+                            <CourtView
+                              label={`${l.name}: who’s where`}
+                              format={e.format}
+                              system={l.system}
+                              startRotation={l.startRotation}
+                              slots={l.slots}
+                            />
+                          </div>
                         </details>
                       )}
                     </li>
