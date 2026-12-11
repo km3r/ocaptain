@@ -29,7 +29,8 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm run test
+      # Unit tests, with floors on src/domain and src/core coverage (vitest.config.mts).
+      - run: npm run test:coverage
       - name: Migrations are up to date with the schema
         run: |
           npx drizzle-kit generate --name ci_check
