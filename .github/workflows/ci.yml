@@ -65,6 +65,23 @@ jobs:
             test-results/
           retention-days: 7
 
+  # Migrations must be backward compatible (ADR 0010): the live code (the PR's base) must keep working on
+  # this PR's schema, with data in it. Skips itself when the PR adds no migration.
+  migrations-compat:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: bash scripts/migration-compat.sh "origin/${{ github.base_ref }}"
+
   # iPhone Safari (WebKit): the read-only specs (smoke, a11y), where most players open their links.
   # Its own job: WebKit needs a download and system packages, and a Safari-only finding shows on the PR
   # without holding up a deploy (deploy doesn't need this job).
