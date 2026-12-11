@@ -103,6 +103,12 @@ describe("formatting and parsing", () => {
     [" 0.07 ", 7],
   ])("parses %s", (input, cents) => expect(parseCents(input)).toBe(cents));
 
+  it("rejects amounts too large to count in cents exactly", () => {
+    expect(parseCents("99999999999999999999")).toBeNull();
+    expect(parseCents("90071992547409.92")).toBeNull(); // one cent past Number.MAX_SAFE_INTEGER
+    expect(parseCents("90071992547409.91")).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
   it.each(["", "abc", "-5", "1.234", "1.2.3", "12,50", "1,25", "1,2345", ",500", "1,000,00"])("rejects %j", (input) =>
     expect(parseCents(input)).toBeNull(),
   );

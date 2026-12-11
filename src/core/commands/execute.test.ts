@@ -97,6 +97,37 @@ describe("execute: writes", () => {
     expect(await t.activityRows()).toHaveLength(1);
   });
 
+  it("idempotency key: two retries at once write once, and the one that loses replays the other", async () => {
+    // The race: both check for a prior result and find none; the winner commits just before the loser's
+    // transaction starts. (An in-memory database has one connection, so stage it rather than run in parallel.)
+    let winner: Awaited<ReturnType<typeof execute>> | undefined;
+    const racing = new Proxy(t.db, {
+      get(target, prop, receiver) {
+        if (prop !== "transaction" || winner) return Reflect.get(target, prop, receiver);
+        return async (...args: Parameters<typeof target.transaction>) => {
+          winner = await execute(t.ctx(), setRsvps, diegoOut(), { idempotencyKey: "race" });
+          return target.transaction(...args);
+        };
+      },
+    });
+    const loser = await execute(t.ctx({ db: racing }), setRsvps, diegoOut(), { idempotencyKey: "race" });
+    expect(winner).toMatchObject({ ok: true, status: "done", summary: "Week 4 vs Net Results: Diego out" });
+    expect(loser).toMatchObject({ ok: true, replayed: true, summary: "Week 4 vs Net Results: Diego out" });
+    expect(await t.activityRows()).toHaveLength(1);
+  });
+
+  it("a consequential write without a confirm secret is a setup error, not a silent pass", async () => {
+    const prev = process.env.CONFIRM_SECRET;
+    delete process.env.CONFIRM_SECRET;
+    try {
+      await expect(
+        execute(t.ctx({ confirmSecret: undefined }), cancelEvent, { eventId: t.seeded.thursdayId }),
+      ).rejects.toThrow(/CONFIRM_SECRET is not set/);
+    } finally {
+      if (prev !== undefined) process.env.CONFIRM_SECRET = prev;
+    }
+  });
+
   it("idempotency key reused for a different call is refused", async () => {
     await execute(t.ctx(), setRsvps, diegoOut(), { idempotencyKey: "k1" });
     const e = await t.err(
