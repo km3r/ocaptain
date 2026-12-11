@@ -29,6 +29,22 @@ describe("migrations + seed", () => {
     expect(ev.title).toBe("Week 4 vs Net Results");
   });
 
+  it("keeps the next games still to come whatever the hour it's seeded (e2e and the sample crew use the clock)", async () => {
+    const seedAt = async (iso: string) => {
+      const d = createDb(":memory:");
+      await migrateDb(d);
+      const out = await seedDemo(d, new Date(iso));
+      const at = async (id: string) => row(await d.select().from(s.events).where(eq(s.events.id, id))).startsAt;
+      return { league: (await at(out.thursdayId)).toISOString(), pickup: (await at(out.pickupId)).toISOString() };
+    };
+    // Thursday noon in Chicago: tonight's match is still next.
+    expect((await seedAt("2026-12-03T18:00:00Z")).league).toBe("2026-12-04T01:00:00.000Z");
+    // Thursday 8pm: it has started, so the season runs a week later and week 4 is next Thursday.
+    expect((await seedAt("2026-12-04T02:00:00Z")).league).toBe("2026-12-11T01:00:00.000Z");
+    // Friday 4pm: Saturday's RSVPs close at 6pm, too soon to answer on its link; it's the Saturday after.
+    expect((await seedAt("2026-12-04T22:00:00Z")).pickup).toBe("2026-12-12T16:00:00.000Z");
+  });
+
   it("tournament shares reconcile and the collector is settled", async () => {
     const charge = row(await db.select().from(s.charges).where(eq(s.charges.eventId, seeded.tournamentId)));
     const shares = await db.select().from(s.chargeShares).where(eq(s.chargeShares.chargeId, charge.id));
