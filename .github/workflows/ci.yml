@@ -65,6 +65,33 @@ jobs:
             test-results/
           retention-days: 7
 
+  # iPhone Safari (WebKit): the read-only specs (smoke, a11y), where most players open their links.
+  # Its own job: WebKit needs a download and system packages, and a Safari-only finding shows on the PR
+  # without holding up a deploy (deploy doesn't need this job).
+  e2e-webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - run: npx playwright test --project=iphone
+        env:
+          E2E_WEBKIT: "1"
+      - name: Keep the report and traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-webkit
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   # Production deploy (docs/DEPLOY.md, ADR 0010): only from main, only after `check` and `e2e` pass.
   # Build first, so a broken build never touches the schema; then migrate; then ship the prebuilt output.
   deploy:

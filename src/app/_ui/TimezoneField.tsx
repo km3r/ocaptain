@@ -4,6 +4,14 @@ import { Field, selectClass } from "./ui";
 
 const noop = () => () => {};
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/**
+ * The browser's own list of zones, once (useSyncExternalStore needs the same array each time). Node's list
+ * differs from Safari's, so the server renders only the chosen zone and this fills in after hydration:
+ * rendering Node's list on the server broke hydration on iPhones (React error #418).
+ */
+let zoneList: readonly string[] | undefined;
+const browserZones = () => (zoneList ??= Intl.supportedValuesOf("timeZone"));
+const noZones = (): readonly string[] => [];
 
 /** Time zone picker, defaulting to the browser's zone (the server renders UTC until hydration). */
 export function TimezoneField({
@@ -17,7 +25,7 @@ export function TimezoneField({
 }) {
   const detected = useSyncExternalStore(noop, browserZone, () => "UTC");
   const initial = defaultValue ?? detected;
-  const zones = Intl.supportedValuesOf("timeZone");
+  const zones = useSyncExternalStore(noop, browserZones, noZones);
   return (
     <Field label="Time zone" hint={hint}>
       {/* key: remount once the browser zone is known, so the default updates. */}
