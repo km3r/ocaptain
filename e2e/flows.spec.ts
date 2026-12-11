@@ -55,10 +55,14 @@ async function captain(browser: Browser) {
   return page;
 }
 
-test("the captain sees the week, including an unpaid season fee", async ({ browser }) => {
+test("the captain sees the week, including an unpaid season fee; Events has the full schedule", async ({ browser }) => {
   const page = await captain(browser);
   const attention = page.getByRole("region", { name: /Needs attention/ });
   await expect(attention).toContainText("season fee");
+  await expect(page.getByRole("region", { name: /^(Next up|On now)$/ }).getByRole("article")).toHaveCount(1);
+  // Home has no filter: the schedule, its filter and Share for every game this week are on Events.
+  await expect(page.getByRole("navigation", { name: "Filter by kind" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Full schedule" }).click();
   await expect(page.getByRole("navigation", { name: "Filter by kind" }).getByRole("link")).toHaveCount(5);
   await page.getByRole("link", { name: "League", exact: true }).click();
   await expect(page).toHaveURL(/kind=league/);
@@ -80,7 +84,10 @@ test("opening an event from a scrolled Home starts at its title", async ({ brows
   const page = await captain(browser);
   await page.mouse.wheel(0, 600);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-  await page.getByRole("article").filter({ hasText: "Saturday 4s" }).getByRole("link").first().click();
+  await page
+    .getByRole("link", { name: /Saturday 4s/ })
+    .first()
+    .click();
   await expect(page.getByRole("heading", { name: "Saturday 4s", level: 1 })).toBeInViewport();
 });
 
