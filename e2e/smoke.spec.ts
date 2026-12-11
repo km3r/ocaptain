@@ -9,6 +9,9 @@ import { captain, openEvent, playerLink } from "./helpers";
 
 /** Opens a page and fails on a server error or a script error in the browser. */
 async function opens(page: Page, path: string, ok: (status: number) => boolean = (s) => s < 400) {
+  // Leave the previous page first: navigating away cancels its prefetches and refreshes, and WebKit logs each
+  // cancelled fetch as an error ("… due to access control checks", "Load failed"). Those belong to the old page.
+  await page.goto("about:blank");
   const errors: string[] = [];
   const onConsole = (m: { type(): string; text(): string }) => {
     if (m.type() === "error") errors.push(m.text());
