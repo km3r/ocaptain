@@ -186,3 +186,33 @@ case.
 | 5   | Unit: the undo-conflict and `expectedVersion` cases above                               | M    | P2               |
 | 6   | Coverage thresholds in CI; route smoke test; rate-limit guard test                      | S    | P3.2, P3.5, P3.6 |
 | 7   | WebKit project for link pages; 44px and axe checks                                      | M    | P3.3, P3.4       |
+
+## Status (same day)
+
+Every item above has a test or a check now. Writing them turned up six real problems, each fixed in its own
+commit:
+
+| Found by                    | Problem                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| P2 unit tests               | Undoing `delete_lineup_template` after another template took its name left two templates of one name on the series.             |
+| P3.6 rate-limit guard       | `resetPasswordAction` took a reset token and a password with no rate limit.                                                     |
+| P1.4 lineup e2e             | "Saved · Undo" never showed after saving a lineup: the save remounted the builder (keyed on the version) and dropped the toast. |
+| The baseline e2e run itself | The demo seed made a game that had already started the "next" one on Thursday evenings, so the sub flow failed every week.      |
+| P3.4 axe                    | The event card's share button showed "Copy update" but was named "Share …" (WCAG 2.5.3); the series link was 20px tall.         |
+| P3.3 WebKit smoke           | The time zone picker broke hydration on iPhones (React #418): Node's and Safari's zone lists differ.                            |
+
+Where each item landed:
+
+- **P1.1** `e2e/agents.spec.ts` (token and OAuth over real HTTP, Revoke and Disconnect); `src/core/mcp/grant.ts` with
+  unit tests for every refusal.
+- **P1.2** `src/lib/crew-choice.ts` with unit tests; the removed co-captain's open page in `e2e/recovery.spec.ts`.
+- **P1.3** `e2e/money.spec.ts`. **P1.4** `e2e/lineups.spec.ts`. **P1.6** `e2e/recovery.spec.ts`.
+- **P1.5** `src/lib/cron-auth.ts` (unit), `runPush` end to end (`src/core/push-run.test.ts`), both routes in
+  `e2e/agents.spec.ts`.
+- **P2** `src/core/commands/edges.test.ts`, plus additions to the community, execute and domain tests. Core branch
+  coverage went from 82.4% to 85.2%.
+- **P3.1** shared helpers in `e2e/helpers.ts`; each new spec says which records it owns. Kept as an accepted risk in
+  TECH_DEBT.
+- **P3.2** `npm run test:coverage` in CI with floors. **P3.3** the `iphone` project (`E2E_WEBKIT`) and its CI job.
+- **P3.4** `e2e/a11y.spec.ts`. **P3.5** `e2e/smoke.spec.ts`. **P3.6** `src/app/rate-limits.test.ts`.
+- **P3.7** `scripts/migration-compat.sh`, run on PRs. **P3.8** draft storage cases in `src/app/_ui/draft.test.ts`.
