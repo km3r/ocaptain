@@ -13,6 +13,7 @@ import { ALL_SCOPES, PLAYER_SCOPES, type CommandContext } from "@/core/commands"
 import { db } from "@/db/client";
 import { auth } from "./auth";
 import { COOKIES } from "./cookie-names";
+import { crewForRecord, currentCrew, stampedCrew } from "./crew-choice";
 import { crewStamp } from "./forms";
 
 /** Which crew opens; per checkout in development (cookie-names.ts). */
@@ -67,7 +68,7 @@ export const requireCrew = cache(async (): Promise<CrewSession> => {
   const user = await requireUser();
   const memberships = await listMemberships(db(), user.id);
   const chosen = (await cookies()).get(CREW_COOKIE)?.value;
-  const crew = memberships.find((m) => m.crewId === chosen) ?? memberships[0];
+  const crew = currentCrew(memberships, chosen);
   if (!crew) redirect((await myPlayers(user.id)).length ? "/me" : "/welcome");
   return sessionFor(user, crew, memberships);
 });
@@ -96,8 +97,8 @@ export async function requireCrewAt(
   const session = await requireCrew();
   if (session.memberships.length < 2) return session;
   const holder = await crewHolding(db(), session.user.id, ref);
-  const crew = holder === session.crew.crewId ? undefined : session.memberships.find((m) => m.crewId === holder);
-  return crew ? sessionFor(session.user, crew, session.memberships) : session;
+  const crew = crewForRecord(session.memberships, session.crew, holder);
+  return crew === session.crew ? session : sessionFor(session.user, crew, session.memberships);
 }
 
 /**
@@ -111,9 +112,9 @@ export async function requireCrewAt(
 export async function actingCrew(from: FormData | string | undefined): Promise<CrewSession | null> {
   const stamp = typeof from === "string" ? from : from ? crewStamp(from) : undefined;
   const current = await requireCrew();
-  if (!stamp || stamp === current.crew.crewId) return current;
-  const crew = current.memberships.find((m) => m.crewId === stamp);
-  return crew ? sessionFor(current.user, crew, current.memberships) : null;
+  const crew = stampedCrew(current.memberships, current.crew, stamp);
+  if (!crew) return null;
+  return crew === current.crew ? current : sessionFor(current.user, crew, current.memberships);
 }
 
 /** The people this account is, one per crew (ADR 0011). */

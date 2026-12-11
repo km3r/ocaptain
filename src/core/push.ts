@@ -902,11 +902,16 @@ export async function deliverCaptainPending(
 }
 
 /** /api/push: plan, then send (captains' "Needs attention" is planned in captain-push.ts, before this). */
-export async function runPush(db: Queryable, keys: VapidKeys, now = new Date()): Promise<DeliveryReport> {
+export async function runPush(
+  db: Queryable,
+  keys: VapidKeys,
+  now = new Date(),
+  opts: { fetchImpl?: typeof fetch } = {},
+): Promise<DeliveryReport> {
   const queued = await planScheduled(db, now);
-  const games = await deliverPending(db, keys, now);
-  const invites = await deliverInviteNotices(db, keys, now);
-  const captains = await deliverCaptainPending(db, keys, now);
+  const games = await deliverPending(db, keys, now, opts);
+  const invites = await deliverInviteNotices(db, keys, now, opts);
+  const captains = await deliverCaptainPending(db, keys, now, opts);
   const all = [games, invites, captains];
   const sum = (k: keyof Omit<DeliveryReport, "queued">) => all.reduce((n, r) => n + r[k], 0);
   return { queued, sent: sum("sent"), failed: sum("failed"), gone: sum("gone"), dropped: sum("dropped") };
