@@ -273,7 +273,7 @@ async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams"
             <div className="px-1">
               <SectionTitle id="then">{next ? "Then" : "Coming up"}</SectionTitle>
             </div>
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
               {then.map((g) => (
                 <li key={g.e.id}>
                   <WeekRow g={g} />
@@ -367,8 +367,8 @@ function WeekRow({ g }: { g: WeekGame }) {
     <Link
       href={g.role === "crew" ? `/events/${g.e.id}` : `/me?crew=${g.crewId}`}
       className={cx(
-        "flex min-h-15 items-center gap-3 rounded-2xl border border-line px-3 py-2 hover:bg-ground/50",
-        g.role === "crew" ? "bg-surface" : "bg-ground",
+        "flex min-h-15 items-center gap-3 px-3 py-2",
+        g.role === "crew" ? "hover:bg-ground/50" : "bg-ground/60 hover:bg-ground",
       )}
     >
       <span className="flex w-10 flex-none flex-col items-center leading-tight">
