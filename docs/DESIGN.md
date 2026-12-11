@@ -136,8 +136,8 @@ In rotation 3 the plain rotation would put the middle right back (zone 1) and th
 ## 6. Screens (IA)
 
 ```
-/                       Home: upcoming events, needs-attention, quick add
-/events                 List/calendar, filter by kind
+/                       Home: Next up (your first game, running it or playing it), needs-attention, then the next 10 days in one line each
+/events                 The schedule: series, every game by week with Share for the next 10 days, filter by kind, past games, + New
 /events/[id]            Event: header · Who's coming (count, coverage chips, what's short; subs folded; the list folded once the lineup is full) · Lineups · Money · Share
 /events/[id]/lineups    Opens the ★ plan (or the first), or offers to start one
 /events/[id]/lineups/[l] Lineup builder (starting rotation, order, court, options, checks)
@@ -178,6 +178,8 @@ In rotation 3 the plain rotation would put the middle right back (zone 1) and th
 /welcome                Start a crew, or look around a sample crew first (ADR 0019)
 /cal/[token]/games.ics  Read-only calendar feed for one person (a player link) or an account (every crew, from /me)
 ```
+
+**Home runs the week, Events is the schedule** (design canvas "Home and Events streamlining", option A with "Next up is whatever's next"). Home's **Next up** is the first game still to come for this account in either role: this crew's (the full card, with Share) or one it plays in another crew (the player card from My games, answered in place). A game under way says **On now**. Needs attention follows with its top three, the rest under "See all". **Then** lists every other game in the next 10 days in time order, one line each: this crew's say how the court looks (Covered, "S short", or how many are in); another crew's say "You play" and your answer, and open My games. So a game you play tonight never sits under one your crew plays on Tuesday. Home has no kind filter and no + New: those, the series and Share on every card are on Events. "Full schedule" and "My games" close the list.
 
 Navigation: a bottom tab bar on mobile (Home, Events, People, Money, Settings), and a left rail on desktop. A record from another crew is a 404, never a 403. **Design for phone first.** Organizers use it courtside.
 

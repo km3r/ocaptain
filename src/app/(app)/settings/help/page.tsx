@@ -100,6 +100,12 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
         <p>
           After a one-off game, <b>Run it back</b> makes the same game a week later with the same people invited.
         </p>
+        <p>
+          <b>Home</b> leads with what’s <b>Next up</b> for you: your crew’s next game, or a game you play in another
+          crew if that comes first, where you can answer straight away. The rest of the next 10 days follow in order,
+          one line each. <b>Events</b> is the full schedule, with Share on games in the next 10 days and a filter by
+          kind.
+        </p>
       </>
     ),
   },
