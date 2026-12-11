@@ -145,9 +145,9 @@ describe("describeWarning", () => {
     expect(describeWarning({ kind: "duplicate_player", personId: "sam", slots: ["MB1", "OPP"] }, ctx)).toBe(
       "Sam is in more than one spot (MB1, OPP).",
     );
-    expect(describeWarning({ kind: "system_unsupported", system: "typewriter" }, { ...ctx, format: FORMATS["6s_rec"] })).toMatch(
-      /doesn't support middle typewriting/,
-    );
+    expect(
+      describeWarning({ kind: "system_unsupported", system: "typewriter" }, { ...ctx, format: FORMATS["6s_rec"] }),
+    ).toMatch(/doesn't support middle typewriting/);
   });
 
   it("uses the typewriter labels", () => {

@@ -3,57 +3,9 @@
  * against a fresh demo crew (scripts/e2e-server.mts). Rules are unit-tested;
  * these check the pages, forms, redirects and cookies around them.
  */
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_SUB_LOGIN } from "../src/db/seed";
-
-const run = Date.now().toString(36);
-/** Throwaway test accounts on the e2e server only. */
-const newAccount = (who: string) => ({
-  name: `${who} E2E`,
-  email: `${who.toLowerCase()}-${run}@ocaptain.test`,
-  password: `e2e-${run}-${who}-pw`,
-});
-
-async function signIn(page: Page, email: string = DEMO_LOGIN.email, password: string = DEMO_LOGIN.password) {
-  await page.goto("/sign-in");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-}
-
-async function signUp(page: Page, a: ReturnType<typeof newAccount>) {
-  await page.getByLabel("Your name").fill(a.name);
-  await page.getByLabel("Email").fill(a.email);
-  await page.getByLabel("Password").fill(a.password);
-  await page.getByRole("button", { name: "Create account" }).click();
-}
-
-/**
- * Open a person's page by a fresh load. (After a client-side navigation Next
- * keeps the previous page in the DOM, hidden, so labels would match twice.)
- */
-async function openPerson(page: Page, name: string) {
-  await page.goto("/people");
-  const href = await page.getByRole("link", { name: new RegExp(`^${name}`) }).getAttribute("href");
-  await page.goto(href ?? "/people");
-}
-
-let captainSession: Awaited<ReturnType<BrowserContext["storageState"]>> | undefined;
-
-/**
- * The demo captain, signed in, in a browser of their own. Signs in once per
- * worker and copies that session into later browsers: the server allows 8
- * sign-ins per email in 15 minutes (src/core/rate-limit.ts), which the suite
- * would otherwise use up, leaving a retry nothing but "Too many tries".
- */
-async function captain(browser: Browser) {
-  const page = await (await browser.newContext({ storageState: captainSession })).newPage();
-  if (captainSession) await page.goto("/");
-  else await signIn(page);
-  await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
-  captainSession ??= await page.context().storageState();
-  return page;
-}
+import { captain, newAccount, openPerson, run, signIn, signUp } from "./helpers";
 
 test("the captain sees the week, including an unpaid season fee", async ({ browser }) => {
   const page = await captain(browser);
