@@ -4,10 +4,10 @@ import { Suspense } from "react";
 import { CrewScope } from "@/app/_ui/CrewScope";
 import { NewMenu } from "@/app/_ui/NewMenu";
 import { TabHeader } from "@/app/_ui/TabHeader";
-import { EventCard } from "@/app/_ui/EventCard";
+import { EventCard, hasEnded } from "@/app/_ui/EventCard";
 import { KindFilter, KINDS } from "@/app/_ui/KindFilter";
 import { btn, Card, Chevron, Empty, kindLabel, SectionTitle, Skeleton } from "@/app/_ui/ui";
-import { listEvents, listSeries, type EventSummary } from "@/core/commands";
+import { draftChatUpdate, listEvents, listSeries, type EventSummary } from "@/core/commands";
 import { parseIsoDate, toIsoDate } from "@/domain/recurrence";
 import { localDate } from "@/domain/time";
 import { read } from "@/lib/run";
@@ -15,6 +15,8 @@ import { requireCrew } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Events" };
 const DAY = 86_400_000;
+/** Games this close get a one-tap Share (moved here from Home, which keeps it on its Next up card). */
+const SHARE_DAYS = 10;
 
 export default function Events({ searchParams }: PageProps<"/events">) {
   return (
@@ -46,6 +48,20 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
   const ordered = (past ? [...events].reverse() : events).filter((e) => !kind || e.kind === kind);
   const weeks = byWeek(ordered);
   const now = new Date().getTime();
+  const shareUntil = toIsoDate(parseIsoDate(today) + SHARE_DAYS * DAY);
+  // A ready-made update per game this week and next (draft_chat_update), for one-tap Share on its card.
+  const updates = past
+    ? new Map<string, { text: string; url: string | null }>()
+    : new Map(
+        await Promise.all(
+          ordered
+            .filter((e) => e.status === "scheduled" && e.localDate <= shareUntil && !hasEnded(e, now))
+            .map(async (e) => {
+              const u = await read(ctx, draftChatUpdate, { eventId: e.id });
+              return [e.id, { text: u.text, url: u.rsvpUrl }] as const;
+            }),
+        ),
+      );
   const query = (k: string | undefined, when: boolean) => {
     const q = new URLSearchParams();
     if (when) q.set("when", "past");
@@ -137,7 +153,7 @@ async function EventsContent({ searchParams }: Pick<PageProps<"/events">, "searc
               <section key={w.key} aria-label={w.label} className="flex flex-col gap-3">
                 <h2 className="px-1 text-[13px] font-bold tracking-wide text-ink-2 uppercase">{w.label}</h2>
                 {w.events.map((e) => (
-                  <EventCard key={e.id} e={e} now={past ? undefined : now} />
+                  <EventCard key={e.id} e={e} now={past ? undefined : now} share={updates.get(e.id) ?? null} />
                 ))}
               </section>
             ))

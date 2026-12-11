@@ -26,6 +26,19 @@ function nextWeekday(today: string, weekday: number): string {
   return toIsoDate(t + ((weekday - dow + 7) % 7) * DAY);
 }
 
+/**
+ * How far ahead the demo's next games stay. Seeded on game day close to (or after) the moment that matters, a
+ * game moves to the next week, so "next" is still to come at any hour: the league match can still take subs and
+ * the pickup's link still takes answers (the e2e suite seeds with the real clock, ADR 0019's sample crew too).
+ */
+const LEAD_MS = 3 * 3_600_000;
+
+/** The next `weekday` on or after `today` whose `cutoff` is still LEAD_MS away; otherwise the one a week later. */
+function upcomingWeekday(today: string, weekday: number, now: Date, cutoff: (date: string) => Date): string {
+  const d = nextWeekday(today, weekday);
+  return cutoff(d).getTime() - now.getTime() < LEAD_MS ? toIsoDate(parseIsoDate(d) + 7 * DAY) : d;
+}
+
 type PersonSeed = {
   key: PersonKey;
   name: string;
@@ -150,12 +163,8 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
       ...regulars.map((k) => ({ seriesId: league.id, personId: pid[k], role: "regular" as const })),
       ...(["omar", "lena"] as const).map((k) => ({ seriesId: league.id, personId: pid[k], role: "sub" as const })),
     ]);
-  // "Next" game, never one that has started: seeded on a Thursday evening, the league's next week is next week.
-  const upcoming = (weekday: number, time: string) => {
-    const d = nextWeekday(today, weekday);
-    return at(d, time) > now ? d : nextWeekday(toIsoDate(parseIsoDate(d) + DAY), weekday);
-  };
-  const nextThu = upcoming(4, "19:00");
+  // Kickoff; seedDemoCommunity's make-up game is half an hour before it.
+  const nextThu = upcomingWeekday(today, 4, now, (d) => at(d, "19:00"));
   const firstThu = toIsoDate(parseIsoDate(nextThu) - 21 * DAY);
   const opponents = [
     "Set to Kill",
@@ -269,7 +278,8 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
   });
 
   // ── Pickup: Saturday 4s, ad-hoc, players RSVP by link ──
-  const sat = upcoming(6, "10:00");
+  // RSVPs close the evening before (rsvpDeadline below).
+  const sat = upcomingWeekday(today, 6, now, (d) => at(toIsoDate(parseIsoDate(d) - DAY), "18:00"));
   const pickup = row(
     await db
       .insert(s.events)

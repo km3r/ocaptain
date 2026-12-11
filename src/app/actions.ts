@@ -1147,6 +1147,7 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   });
   if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/me");
+  revalidatePath("/"); // Home's Next up can be a game this account plays in another crew.
   if (r.status !== "done") return null;
   flushPushSoon(player.crewId, { captains: true });
   return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };

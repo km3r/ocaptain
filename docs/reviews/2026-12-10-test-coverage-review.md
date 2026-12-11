@@ -192,14 +192,14 @@ case.
 Every item above has a test or a check now. Writing them turned up six real problems, each fixed in its own
 commit:
 
-| Found by                    | Problem                                                                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| P2 unit tests               | Undoing `delete_lineup_template` after another template took its name left two templates of one name on the series.             |
-| P3.6 rate-limit guard       | `resetPasswordAction` took a reset token and a password with no rate limit.                                                     |
-| P1.4 lineup e2e             | "Saved · Undo" never showed after saving a lineup: the save remounted the builder (keyed on the version) and dropped the toast. |
-| The baseline e2e run itself | The demo seed made a game that had already started the "next" one on Thursday evenings, so the sub flow failed every week.      |
-| P3.4 axe                    | The event card's share button showed "Copy update" but was named "Share …" (WCAG 2.5.3); the series link was 20px tall.         |
-| P3.3 WebKit smoke           | The time zone picker broke hydration on iPhones (React #418): Node's and Safari's zone lists differ.                            |
+| Found by                    | Problem                                                                                                                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P2 unit tests               | Undoing `delete_lineup_template` after another template took its name left two templates of one name on the series.                                                                                |
+| P3.6 rate-limit guard       | `resetPasswordAction` took a reset token and a password with no rate limit.                                                                                                                        |
+| P1.4 lineup e2e             | "Saved · Undo" never showed after saving a lineup: the save remounted the builder (keyed on the version) and dropped the toast.                                                                    |
+| The baseline e2e run itself | The demo seed made a game that had already started the "next" one on Thursday evenings, so the sub flow failed every week (fixed on `main` at the same time, 744226f; this branch takes that fix). |
+| P3.4 axe                    | The event card's share button showed "Copy update" but was named "Share …" (WCAG 2.5.3); the series link was 20px tall.                                                                            |
+| P3.3 WebKit smoke           | The time zone picker broke hydration on iPhones (React #418): Node's and Safari's zone lists differ.                                                                                               |
 
 Where each item landed:
 
