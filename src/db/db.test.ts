@@ -134,3 +134,26 @@ describe("constraints", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("seeding at any time of the week", () => {
+  // The e2e suite seeds at the real time; a game that has already started makes flows that need an upcoming one fail.
+  it("on a Thursday after 7pm, the league's next match is next Thursday, and Saturday's game hasn't started", async () => {
+    const db = createDb(":memory:");
+    await migrateDb(db);
+    const thursdayNight = new Date("2026-12-11T02:15:00Z"); // Thu 12/10, 8:15pm in Chicago
+    const seeded = await seedDemo(db, thursdayNight);
+    const [week] = await db.select().from(s.events).where(eq(s.events.id, seeded.thursdayId));
+    expect(week?.startsAt.toISOString()).toBe("2026-12-18T01:00:00.000Z"); // Thu 12/17, 7pm
+    const [pickup] = await db.select().from(s.events).where(eq(s.events.id, seeded.pickupId));
+    expect(pickup?.startsAt.getTime()).toBeGreaterThan(thursdayNight.getTime());
+  });
+
+  it("on a Saturday after 10am, Saturday's game is next week's", async () => {
+    const db = createDb(":memory:");
+    await migrateDb(db);
+    const saturdayNoon = new Date("2026-12-12T18:00:00Z"); // Sat 12/12, noon in Chicago
+    const seeded = await seedDemo(db, saturdayNoon);
+    const [pickup] = await db.select().from(s.events).where(eq(s.events.id, seeded.pickupId));
+    expect(pickup?.startsAt.toISOString()).toBe("2026-12-19T16:00:00.000Z"); // Sat 12/19, 10am
+  });
+});

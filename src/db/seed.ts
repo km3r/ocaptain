@@ -150,7 +150,12 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
       ...regulars.map((k) => ({ seriesId: league.id, personId: pid[k], role: "regular" as const })),
       ...(["omar", "lena"] as const).map((k) => ({ seriesId: league.id, personId: pid[k], role: "sub" as const })),
     ]);
-  const nextThu = nextWeekday(today, 4);
+  // "Next" game, never one that has started: seeded on a Thursday evening, the league's next week is next week.
+  const upcoming = (weekday: number, time: string) => {
+    const d = nextWeekday(today, weekday);
+    return at(d, time) > now ? d : nextWeekday(toIsoDate(parseIsoDate(d) + DAY), weekday);
+  };
+  const nextThu = upcoming(4, "19:00");
   const firstThu = toIsoDate(parseIsoDate(nextThu) - 21 * DAY);
   const opponents = [
     "Set to Kill",
@@ -264,7 +269,7 @@ export async function seedDemo(db: Queryable, now = new Date(), opts: { timezone
   });
 
   // ── Pickup: Saturday 4s, ad-hoc, players RSVP by link ──
-  const sat = nextWeekday(today, 6);
+  const sat = upcoming(6, "10:00");
   const pickup = row(
     await db
       .insert(s.events)
