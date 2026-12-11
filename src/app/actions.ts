@@ -164,6 +164,8 @@ export async function forgotPasswordAction(_prev: FormState, fd: FormData): Prom
 }
 
 export async function resetPasswordAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const limited = await overLimit(["resetSubmitIp", await clientIp()]);
+  if (limited) return { error: limited };
   try {
     await auth.api.resetPassword({
       body: { token: str(fd, "token") ?? "", newPassword: String(fd.get("password") ?? "") },

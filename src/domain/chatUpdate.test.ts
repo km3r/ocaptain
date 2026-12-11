@@ -74,6 +74,14 @@ describe("describeNeeds", () => {
     expect(describeNeeds(computeCoverage(FORMATS["6s_rec"], [a("x", []), a("y", [])]))).toEqual(["4 more players"]);
   });
 
+  it("asks for more players when every position is covered but the court isn't full (single middle)", () => {
+    // Single middle: one MB, and the second middle's spot takes anyone, so five in is one short.
+    const five = [a("s", ["S"]), a("o1", ["OH"]), a("o2", ["OH"]), a("m", ["MB"]), a("x", ["OPP"])];
+    const cov = computeCoverage(FORMATS["6s_5-1"], five, "typewriter");
+    expect(cov.positions.filter((p) => p.short)).toEqual([]);
+    expect(describeNeeds(cov)).toEqual(["1 more player"]);
+  });
+
   it("is empty when covered", () => {
     expect(describeNeeds(computeCoverage(FORMATS["2s"], [a("x", []), a("y", [])]))).toEqual([]);
   });

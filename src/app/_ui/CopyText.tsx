@@ -108,21 +108,23 @@ export function CopyHandle({ handle }: { handle: string }) {
 export function ShareButton({
   text,
   url = null,
-  label,
+  about,
   className,
 }: {
   text: string;
   url?: string | null;
-  /** Accessible name, e.g. "Share Saturday 4s". */
-  label: string;
+  /** What the update is about, e.g. "Saturday 4s": the accessible name is the button's words plus this. */
+  about: string;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
   const share = useSyncExternalStore(noSubscribe, canShare, () => false);
+  const words = copied ? "Copied" : share ? "Share" : "Copy update";
   return (
     <button
       type="button"
-      aria-label={label}
+      // Starts with the words on the button (WCAG 2.5.3), so "tap Copy update" works by voice too.
+      aria-label={share && !copied ? `Share ${about}` : `${words} for ${about}`}
       className={className}
       onClick={async () => {
         if (share) {
@@ -135,7 +137,7 @@ export function ShareButton({
         }
       }}
     >
-      {copied ? "Copied" : share ? "Share" : "Copy update"}
+      {words}
     </button>
   );
 }

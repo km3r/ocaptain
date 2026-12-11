@@ -42,5 +42,7 @@ Paste an event's shared RSVP link, and the crew link, into each:
 
 ## Agent connect (OAuth)
 
+`e2e/agents.spec.ts` runs the whole connect flow and Disconnect on the e2e server; these check the real hosts.
+
 - [ ] `npm run mcp:smoke -- --oauth` against production, after any change to agent connect.
 - [ ] Connect from claude.ai as a custom connector, then Disconnect in Settings → Advanced → Agents, and check the next tool call fails.

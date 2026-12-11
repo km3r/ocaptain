@@ -38,7 +38,16 @@ import {
   switchLineupSystem,
   type LineupWarning,
 } from "@/domain/lineup";
+
 import type { RsvpStatus } from "@/domain/types";
+
+/** How long "Saved · Undo" shows. */
+const SAVED_MS = 8000;
+/**
+ * The save each lineup just had, outside the component: the page keys the builder on the lineup's
+ * version, so a save remounts it, and state kept inside would lose the toast before anyone saw it.
+ */
+const justSaved = new Map<string, { activityId: string | null }>();
 
 export interface BuilderPerson {
   id: string;
@@ -101,12 +110,15 @@ export function LineupBuilder(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   /** Right after a save: "Saved · Undo" for a few seconds (the earlier review's toast pattern). */
-  const [saved, setSaved] = useState<{ activityId: string | null } | null>(null);
+  const [saved, setSaved] = useState<{ activityId: string | null } | null>(() => justSaved.get(lineup.id) ?? null);
   useEffect(() => {
     if (!saved) return;
-    const t = setTimeout(() => setSaved(null), 8000);
+    const t = setTimeout(() => {
+      justSaved.delete(lineup.id);
+      setSaved(null);
+    }, SAVED_MS);
     return () => clearTimeout(t);
-  }, [saved]);
+  }, [saved, lineup.id]);
 
   const defs = lineupSlots(format, system);
   const byKey = new Map(defs.map((d) => [d.key, d]));
@@ -194,8 +206,11 @@ export function LineupBuilder(props: Props) {
         startRotation: start,
         slots,
       });
-      if (res.error) setError(res.error);
-      else setSaved({ activityId: res.activityId ?? null });
+      if (res.error) return setError(res.error);
+      const done = { activityId: res.activityId ?? null };
+      // The save bumps the version, which remounts this builder (its key): the toast has to outlive that.
+      justSaved.set(lineup.id, done);
+      setSaved(done);
     });
   const undoSave = (activityId: string) =>
     startSaving(async () => {

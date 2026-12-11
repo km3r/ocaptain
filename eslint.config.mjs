@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     ".next-e2e/**",
     "test-results/**",
     "playwright-report/**",
+    // Unit test coverage report (npm run test:coverage).
+    "coverage/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

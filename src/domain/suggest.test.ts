@@ -137,6 +137,19 @@ describe("describeWarning", () => {
       "Coed rule: 1 on court, needs at least 2.",
     );
   });
+  it("names spots and people that aren't there, and someone in two spots", () => {
+    expect(describeWarning({ kind: "unknown_slot", slot: "P7" }, ctx)).toBe("P7 isn't a spot in 6s · 5-1.");
+    expect(describeWarning({ kind: "unknown_player", slot: "S", personId: "ghost" }, ctx)).toBe(
+      "Someone isn't on the RSVP list for this event.",
+    );
+    expect(describeWarning({ kind: "duplicate_player", personId: "sam", slots: ["MB1", "OPP"] }, ctx)).toBe(
+      "Sam is in more than one spot (MB1, OPP).",
+    );
+    expect(
+      describeWarning({ kind: "system_unsupported", system: "typewriter" }, { ...ctx, format: FORMATS["6s_rec"] }),
+    ).toMatch(/doesn't support middle typewriting/);
+  });
+
   it("uses the typewriter labels", () => {
     expect(
       describeWarning({ kind: "empty_slot", slot: "MB1", optional: false }, { ...ctx, system: "typewriter" }),

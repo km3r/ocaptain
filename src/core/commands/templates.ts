@@ -279,6 +279,9 @@ export const deleteLineupTemplate = defineWrite({
   async undo(ctx, data) {
     const u = z.object({ id: z.string(), seriesId: z.string(), state: stateSchema }).parse(data);
     await loadSeries(ctx.db, ctx.crewId, u.seriesId);
+    // Saving under a name replaces that template, so a series never has two of one name: keep it so.
+    if ((await loadTemplateRows(ctx.db, [u.seriesId])).some((r) => r.id === u.id || r.name === u.state.name))
+      throw new CommandError("conflict", `A template called “${u.state.name}” exists again. Leave it as it is.`);
     const people = Object.values(u.state.slots);
     const still = people.length
       ? await ctx.db.select({ id: s.people.id }).from(s.people).where(inArray(s.people.id, people))

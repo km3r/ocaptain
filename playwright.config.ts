@@ -33,6 +33,12 @@ export default defineConfig({
         ...(process.env.CI ? { channel: "chrome" } : {}),
       },
     },
+    // iPhone Safari, where most players open their links. Opt-in (E2E_WEBKIT=1; CI runs it in a job of its own):
+    // WebKit needs its own download and system packages. Only the read-only specs, which can run after the
+    // Chromium ones against the same database.
+    ...(process.env.E2E_WEBKIT
+      ? [{ name: "iphone", use: { ...devices["iPhone 13"] }, testMatch: /(smoke|a11y)\.spec\.ts$/ }]
+      : []),
   ],
   webServer: {
     command: "npm run e2e:serve",

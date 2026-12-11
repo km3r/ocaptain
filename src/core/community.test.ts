@@ -8,9 +8,11 @@ import {
   getProfile,
   hideAccount,
   hideInviter,
+  listHidden,
   listMyInvites,
   loadPlayedWith,
   setAccountCalendarFeed,
+  unhideAccount,
   updateProfile,
 } from "./community";
 import { guessOnList, invitePlayer, revokePlayerInvite, suggestPeople } from "./commands/community";
@@ -526,5 +528,73 @@ describe("cancelled games and the window", () => {
     await game(tue, new Date(NOW.getTime() - 5 * DAY), [maya, sam], "cancelled");
     await game(tue, new Date(NOW.getTime() - 800 * DAY), [maya, sam]);
     expect(await execute(t.ctx(), suggestPeople, {})).toMatchObject({ ok: true, result: { playedWith: [] } });
+  });
+});
+
+describe("answering invites: the rarer paths", () => {
+  const invite = async () => {
+    const [i] = await t.db
+      .insert(s.crewPlayerInvites)
+      .values({
+        crewId: t.seeded.crewId,
+        userId: SAM,
+        invitedBy: MAYA_USER,
+        createdAt: NOW,
+        expiresAt: new Date(NOW.getTime() + 7 * DAY),
+      })
+      .returning();
+    if (!i) throw new Error("no invite");
+    return i.id;
+  };
+
+  it("brings back an archived person already linked to the account, instead of adding another", async () => {
+    await account(SAM, "Sam Rivera");
+    const old = await person(t.seeded.crewId, "Sam Rivera", SAM, { archivedAt: new Date(NOW.getTime() - DAY) });
+    const { personId } = await answerPlayerInvite(t.db, SAM, await invite(), "join", NOW);
+    expect(personId).toBe(old);
+    const [p] = await t.db.select().from(s.people).where(eq(s.people.id, old));
+    expect(p?.archivedAt).toBeNull();
+    expect((await t.db.select().from(s.activity)).some((x) => x.summary.includes("Came back from an invite"))).toBe(
+      true,
+    );
+  });
+
+  it("numbers the name when another account's person in the crew has it", async () => {
+    await account(SAM, "Sam Rivera");
+    await account(ALEX, "Alex");
+    await person(t.seeded.crewId, "Sam Rivera", ALEX);
+    const { personId } = await answerPlayerInvite(t.db, SAM, await invite(), "join", NOW);
+    const [p] = await t.db
+      .select()
+      .from(s.people)
+      .where(eq(s.people.id, personId ?? ""));
+    expect(p).toMatchObject({ name: "Sam Rivera (2)", userId: SAM });
+  });
+
+  it("an invite the player already answered can't be answered again", async () => {
+    await account(SAM, "Sam Rivera");
+    const id = await invite();
+    await answerPlayerInvite(t.db, SAM, id, "not_now", NOW);
+    await expect(answerPlayerInvite(t.db, SAM, id, "join", NOW)).rejects.toThrow(/isn't open anymore/);
+  });
+
+  it("hiding the inviter from an invite nobody sent just closes it", async () => {
+    await account(SAM, "Sam Rivera");
+    const id = await invite();
+    await t.db.update(s.crewPlayerInvites).set({ invitedBy: null }).where(eq(s.crewPlayerInvites.id, id));
+    await hideInviter(t.db, SAM, id, NOW);
+    const [i] = await t.db.select().from(s.crewPlayerInvites).where(eq(s.crewPlayerInvites.id, id));
+    expect(i).toMatchObject({ accepted: false, answeredAt: NOW });
+    await expect(hideInviter(t.db, ALEX, id, NOW)).rejects.toThrow(/isn't yours/);
+  });
+
+  it("lists who an account hid, by name, until unhidden", async () => {
+    await account(SAM, "Sam Rivera");
+    await account(ALEX, "Alex");
+    await hideAccount(t.db, SAM, ALEX, NOW);
+    expect(await listHidden(t.db, SAM)).toEqual([{ userId: ALEX, name: "Alex" }]);
+    await hideAccount(t.db, SAM, SAM, NOW); // yourself: nothing to hide
+    await unhideAccount(t.db, SAM, ALEX);
+    expect(await listHidden(t.db, SAM)).toEqual([]);
   });
 });

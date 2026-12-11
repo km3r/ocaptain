@@ -89,7 +89,10 @@ async function EventContent({ params }: Pick<PageProps<"/events/[id]">, "params"
           <span className="flex items-center gap-2">
             <KindBadge kind={e.kind} />
             {e.series && e.series.name !== e.title && (
-              <Link href={`/series/${e.series.id}`} className="underline-offset-4 hover:underline">
+              <Link
+                href={`/series/${e.series.id}`}
+                className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
+              >
                 {e.series.name}
               </Link>
             )}

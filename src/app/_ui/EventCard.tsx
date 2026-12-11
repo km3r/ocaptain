@@ -81,9 +81,7 @@ export function EventCard({
               .join(" · ")}
           </span>
           <span className="flex items-center gap-1">
-            {share && (
-              <ShareButton text={share.text} url={share.url} label={`Share ${e.title}`} className={btn.quiet} />
-            )}
+            {share && <ShareButton text={share.text} url={share.url} about={e.title} className={btn.quiet} />}
             {e.chat && (
               <a href={e.chat.url} target="_blank" rel="noreferrer" className={btn.quiet}>
                 {e.chat.label}
