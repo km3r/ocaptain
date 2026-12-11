@@ -25,6 +25,8 @@ export const RATE_RULES = {
   signUpIp: { max: 5, windowMs: 60 * MIN },
   resetIp: { max: 5, windowMs: 60 * MIN },
   resetEmail: { max: 3, windowMs: 60 * MIN },
+  /** Setting a new password from a reset link: slows guessing reset tokens. */
+  resetSubmitIp: { max: 10, windowMs: 15 * MIN },
   changePasswordUser: { max: 5, windowMs: 15 * MIN },
   /** Player links: page views and calendar fetches per IP, answers per person. */
   playerIp: { max: 120, windowMs: MIN },
