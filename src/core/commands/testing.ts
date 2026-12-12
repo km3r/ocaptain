@@ -1,4 +1,5 @@
 /** Test fixture: a migrated in-memory DB with the demo crew, and context builders. Test-only. */
+import { and, eq } from "drizzle-orm";
 import { createDb, type Db } from "@/db/client";
 import { migrateDb } from "@/db/migrate";
 import * as s from "@/db/schema";
@@ -67,5 +68,18 @@ export async function setup() {
 
   const activityRows = () => db.select().from(s.activity);
 
-  return { db, seeded, ctx, agent, player, ok, err, activityRows };
+  /**
+   * The demo Thursday game short a middle: Plan A puts someone on every spot and Diego (outside first, middle
+   * second) is a spare outside, so as seeded it's covered. With Priya out, Plan A has a gap and Diego is needed
+   * at outside; with the single-middle rule off, one middle is short one.
+   */
+  async function shortAMiddle() {
+    await db.update(s.series).set({ allowTypewriter: false });
+    await db
+      .update(s.rsvps)
+      .set({ status: "out" })
+      .where(and(eq(s.rsvps.eventId, seeded.thursdayId), eq(s.rsvps.personId, seeded.people.priya)));
+  }
+
+  return { db, seeded, ctx, agent, player, ok, err, activityRows, shortAMiddle };
 }

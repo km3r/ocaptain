@@ -97,13 +97,20 @@ export function KindBadge({ kind }: { kind: EventSummary["kind"] }) {
   );
 }
 
-/** Status = text + colour (+ icon), blue for covered, orange for short. Never colour alone. */
-export function Chip({ ok, children }: { ok: boolean; children: ReactNode }) {
+/**
+ * Status = text + colour (+ icon), blue for covered, orange for short. Never colour alone. `soft`: a warning
+ * worth a look, not a problem (pale orange, outlined "!").
+ */
+export function Chip({ ok, soft = false, children }: { ok: boolean; soft?: boolean; children: ReactNode }) {
   return (
     <span
       className={cx(
         "inline-flex h-[26px] items-center gap-1 rounded-full px-2.5 text-xs",
-        ok ? "bg-accent-tint font-semibold text-accent-ink" : "bg-warn-chip font-bold text-warn-deep",
+        ok
+          ? "bg-accent-tint font-semibold text-accent-ink"
+          : soft
+            ? "border border-warn-line bg-warn-tint font-semibold text-warn-ink"
+            : "bg-warn-chip font-bold text-warn-deep",
       )}
     >
       {ok ? (
@@ -117,6 +124,12 @@ export function Chip({ ok, children }: { ok: boolean; children: ReactNode }) {
           aria-hidden="true"
         >
           <path d="M5 12l5 5 9-10" />
+        </svg>
+      ) : soft ? (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2.5" />
+          <path d="M12 7v6.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="12" cy="17" r="1.6" fill="currentColor" />
         </svg>
       ) : (
         // A filled circle with a "!" cut out: reads as a warning even at chip size.
@@ -137,8 +150,10 @@ export function CoverageChips({ coverage }: { coverage: CoverageView }) {
       {coverage.positions
         .filter((p) => !p.optional || p.have > 0)
         .map((p) => (
-          <Chip key={p.position} ok={!p.short}>
-            {p.position} {p.short ? `${p.have}/${p.need} · short` : `${p.have}/${p.need}`}
+          // Covered only by someone's later choice: a soft warning, not "short".
+          <Chip key={p.position} ok={!p.short && !p.flexOnly} soft={p.flexOnly}>
+            {p.position} {p.have}/{p.need}
+            {p.short ? " · short" : p.flexOnly ? " · flex" : ""}
           </Chip>
         ))}
       {coverage.anySlots && (

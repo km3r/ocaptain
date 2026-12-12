@@ -43,12 +43,20 @@ describe("get_person history (#4)", () => {
 });
 
 describe("coverage flex names (#6)", () => {
-  it("names in players who list a short position as a later choice", async () => {
-    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
+  const middle = async () =>
+    (await t.ok(t.ctx(), getEvent, { eventId: t.seeded.thursdayId })).coverage?.positions.find(
+      (p) => p.position === "MB",
+    );
+
+  it("a spare outside who lists middle covers it: a warning, not short", async () => {
     await t.db.update(s.series).set({ allowTypewriter: false });
-    const e = await t.ok(t.ctx(), getEvent, { eventId: t.seeded.thursdayId });
-    const mb = e.coverage?.positions.find((p) => p.position === "MB");
-    expect(mb).toMatchObject({ short: true, flex: ["Diego"] });
+    await t.db.delete(s.lineups); // Plan A would cover it outright.
+    expect(await middle()).toMatchObject({ have: 1, filled: 2, short: false, flexOnly: true, flex: ["Diego"] });
+  });
+
+  it("names in players who list a short position as a later choice", async () => {
+    await t.shortAMiddle();
+    expect(await middle()).toMatchObject({ short: true, flexOnly: false, flex: ["Diego"] });
   });
 });
 

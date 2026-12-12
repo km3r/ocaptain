@@ -666,12 +666,20 @@ test("a sub the captain played with: asked from a short game, joins at My games,
       .first()
       .getAttribute("href")) ?? "/",
   );
-  // The league allows a single middle, so one middle in is covered. Tonight plays standard: short a middle.
+  // Plan A has someone on every spot, and the league allows a single middle: covered either way. Tonight plays
+  // standard, and Priya (one of three outsides) is out, so Diego is needed at outside: short a middle.
   const game = maya.url().split("#")[0] ?? maya.url();
   await maya.goto(`${game}/edit`);
   await maya.getByLabel(/Allow middle typewriting/).uncheck();
   await maya.getByRole("button", { name: "Save changes" }).click();
   await maya.waitForURL(game);
+  await maya.goto(game);
+  const rsvps = maya.getByRole("region", { name: "Who’s coming" });
+  const list = rsvps.locator("details").filter({ has: maya.locator("summary", { hasText: /^Everyone \(\d+\)$/ }) });
+  if (!(await list.evaluate((d) => (d as HTMLDetailsElement).open))) await list.locator("summary").first().click();
+  await rsvps.getByLabel("Priya: In. Change").click();
+  await rsvps.getByRole("group", { name: "Set Priya's RSVP" }).getByRole("button", { name: "Out" }).click();
+  await expect(rsvps.getByLabel("Priya: Out. Change")).toBeVisible();
   await maya.goto(game);
   await expect(maya.getByText("Short a middle.", { exact: false })).toBeVisible();
   // Under the short line, "Ask a sub" opens the subs.

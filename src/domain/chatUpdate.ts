@@ -23,7 +23,7 @@ export interface UpdateInput {
 export function describeNeeds(coverage: Coverage): string[] {
   const needs: string[] = [];
   for (const p of coverage.positions) {
-    if (p.short) needs.push(`${p.need - p.have} ${p.position}`);
+    if (p.short) needs.push(`${p.need - p.filled} ${p.position}`);
   }
   if (coverage.anySlots?.short) {
     const n = coverage.anySlots.need - coverage.anySlots.have;
