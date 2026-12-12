@@ -212,15 +212,21 @@ export function allowsTypewriter(b: Pick<EventBundle, "ev" | "series">): boolean
   return b.ev.allowTypewriter ?? b.series?.allowTypewriter ?? false;
 }
 
+/** The event's lineups as coverage reads them, the primary first (its system wins when several are full). */
+const lineupPlans = (b: EventBundle) =>
+  [...b.lineups]
+    .sort((x, y) => Number(y.isPrimary) - Number(x.isPrimary))
+    .map((l) => ({ system: l.system, assignments: l.slots }));
+
 /**
- * Position coverage from who's in, and the system it's for: whichever of standard and single middle
- * (when the house rule allows it) leaves fewer gaps, whatever the lineups say. Null for formats with
- * no court to fill. Counts only.
+ * Position coverage from who's in, and the system it's for: a lineup's, when one has someone who's in on
+ * every spot (then nothing is short); else whichever of standard and single middle (when the house rule
+ * allows it) leaves fewer gaps. Null for formats with no court to fill. Counts only.
  */
 function coverageAndSystem(b: EventBundle): { coverage: Coverage; system: LineupSystem } | null {
   const format = getFormat(b.ev.format);
   return format.onCourt > 0
-    ? coverageFor(format, b.rsvps.map(attendee), { allowTypewriter: allowsTypewriter(b) })
+    ? coverageFor(format, b.rsvps.map(attendee), { allowTypewriter: allowsTypewriter(b), lineups: lineupPlans(b) })
     : null;
 }
 
@@ -249,6 +255,7 @@ export function snapshot(b: EventBundle): EventSnapshot {
       })),
     ],
     lineupCount: b.lineups.length,
+    lineups: lineupPlans(b),
     capacity: b.ev.capacity,
     waitlist: waitlistOrder(b.rsvps.map((r) => ({ ...r, name: r.person.name }))).map((r) => r.personId),
     charges: b.charges.map((c) => ({ id: c.id, label: c.label, status: c.status, shares: c.shares })),
@@ -259,10 +266,27 @@ export interface CoverageView {
   inCount: number;
   onCourt: number;
   short: boolean;
+  /** Not short, but a required position is only covered by someone's later choice: a warning. */
+  flexOnly: boolean;
+  /** A lineup has someone who's in on every spot, so nothing is short. */
+  byLineup: boolean;
   /** e.g. ["1 MB", "2 more players"]; empty when covered. */
   needs: string[];
-  /** `flex`: names of "in" players who list this position as a later choice (information only, DESIGN §5). */
-  positions: { position: Position; need: number; have: number; short: boolean; optional: boolean; flex: string[] }[];
+  /**
+   * `have`: first choices. `filled`: spots filled once later choices count (at most `need`). `short`: spots
+   * nobody in can fill, even from a later choice. `flexOnly`: covered, but only by a later choice. `flex`:
+   * names of "in" players who list this position later or play anywhere (information only, DESIGN §5).
+   */
+  positions: {
+    position: Position;
+    need: number;
+    have: number;
+    filled: number;
+    short: boolean;
+    flexOnly: boolean;
+    optional: boolean;
+    flex: string[];
+  }[];
   /** Slots anyone can fill (4s hitters, rec, beach): players beyond the positional slots. */
   anySlots: { need: number; have: number; short: boolean } | null;
   /** The system coverage was computed for: the one that fits who's in (single middle only when the house rule allows it). */
@@ -278,12 +302,16 @@ export function coverageView(
     inCount: c.inCount,
     onCourt: c.onCourt,
     short: c.short,
+    flexOnly: c.flexOnly,
+    byLineup: c.byLineup,
     needs: describeNeeds(c),
     positions: c.positions.map((p) => ({
       position: p.position,
       need: p.need,
       have: p.have,
+      filled: p.filled,
       short: p.short,
+      flexOnly: p.flexOnly,
       optional: p.optional,
       flex: p.flex.map((id) => names.get(id) ?? "someone"),
     })),

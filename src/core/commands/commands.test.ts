@@ -117,17 +117,21 @@ describe("set_rsvps", () => {
 
 describe("events", () => {
   it("lists the next two weeks in crew-local time with coverage", async () => {
-    const single = (await t.ok(t.ctx(), listEvents, {})).find((e) => e.id === thu());
-    expect(single?.coverage).toMatchObject({ short: false, system: "typewriter", needs: [] });
-    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
-    await t.db.update(s.series).set({ allowTypewriter: false });
+    const thursday = async () => (await t.ok(t.ctx(), listEvents, {})).find((e) => e.id === thu());
+    // Plan A (the primary) has someone who's in on every spot: covered, in its system.
+    expect((await thursday())?.coverage).toMatchObject({ short: false, byLineup: true, system: "standard", needs: [] });
+    // Without a full lineup, the league allows a single middle, so one middle in is covered (DESIGN §5.1).
+    await t.db.update(s.rsvps).set({ status: "out" }).where(eq(s.rsvps.personId, t.seeded.people.priya));
+    expect((await thursday())?.coverage).toMatchObject({ short: false, byLineup: false, system: "typewriter" });
+    // Without the rule: short.
+    await t.shortAMiddle();
     const evs = await t.ok(t.ctx(), listEvents, {});
     const week4 = evs.find((e) => e.id === thu());
     expect(week4).toMatchObject({
       when: "Thu 12/3 · 7:00 pm",
       localDate: "2026-12-03",
       chat: { label: "GroupMe" },
-      counts: { in: 7, maybe: 2, out: 1, invited: 2 },
+      counts: { in: 6, maybe: 2, out: 2, invited: 2 },
       coverage: { short: true, needs: ["1 MB"] },
     });
     expect(evs.map((e) => e.startsAt)).toEqual([...evs.map((e) => e.startsAt)].sort());
@@ -520,8 +524,7 @@ describe("people", () => {
 
 describe("feed", () => {
   it("get_attention flags tomorrow's short middle first", async () => {
-    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
-    await t.db.update(s.series).set({ allowTypewriter: false });
+    await t.shortAMiddle();
     const { items, generatedAt } = await t.ok(t.ctx(), getAttention, {});
     expect(generatedAt).toBe(NOW.toISOString());
     expect(items[0]).toMatchObject({
@@ -529,18 +532,17 @@ describe("feed", () => {
       severity: "high",
       eventId: thu(),
       title: "Week 4 vs Net Results: short a middle",
-      detail: "7 are in, but only Sam plays middle first (Diego can cover).",
+      detail: "6 are in, but only Sam plays middle first (Diego is needed elsewhere).",
       when: "Thu 12/3 · 7:00 pm",
     });
   });
 
   it("draft_chat_update returns paste-ready text and the chat link", async () => {
-    // The league allows a single middle, so one middle in is covered (DESIGN §5.1). Without the rule: short.
-    await t.db.update(s.series).set({ allowTypewriter: false });
+    await t.shortAMiddle();
     const d = await t.ok(t.ctx(), draftChatUpdate, { eventId: thu() });
     expect(d.chat).toEqual({ url: "https://groupme.com/join_group/example", label: "GroupMe" });
     expect(d.text).toContain("Thu 12/3 · 7:00 pm · Rec Center Court 2 · Week 4 vs Net Results");
-    expect(d.text).toContain("IN (7):");
+    expect(d.text).toContain("IN (6):");
     expect(d.text).toContain("NEED: 1 MB");
   });
 

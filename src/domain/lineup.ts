@@ -182,6 +182,21 @@ export function describeWarning(w: LineupWarning, { nameOf, format, system = "st
 export const isMinor = (w: LineupWarning) => w.kind === "second_choice" || (w.kind === "empty_slot" && w.optional);
 
 /**
+ * A lineup with someone who's in on every required spot, once each, in a system this game allows: the court
+ * is covered, whoever plays where. Position preferences and the coed rule are the lineup's own checks.
+ */
+export function fillsCourt(warnings: readonly LineupWarning[]): boolean {
+  return warnings.every(
+    (w) =>
+      w.kind === "second_choice" ||
+      w.kind === "off_position" ||
+      w.kind === "coed_short" ||
+      w.kind === "unknown_slot" ||
+      (w.kind === "empty_slot" && w.optional),
+  );
+}
+
+/**
  * Tap-to-place with swaps: put `personId` in `slot`. If they were already in
  * another slot and `slot` was taken, the two trade places; otherwise whoever
  * held `slot` goes to the bench.

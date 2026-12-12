@@ -29,12 +29,43 @@ describe("computeCoverage — 5-1", () => {
 
   it("counts only 'in' players by first choice", () => {
     expect(cov.inCount).toBe(7);
-    expect(by("OH")).toMatchObject({ need: 2, have: 3, short: false });
-    expect(by("MB")).toMatchObject({ need: 2, have: 1, short: true });
+    expect(by("OH")).toMatchObject({ need: 2, have: 3, filled: 2, short: false, flexOnly: false });
+  });
+
+  it("fills a gap from a spare player's later choice: a warning, not short", () => {
+    // Three outsides first for two spots: Diego, who lists middle second, covers the second middle.
+    expect(by("MB")).toMatchObject({ need: 2, have: 1, filled: 2, short: false, flexOnly: true });
+    expect(cov).toMatchObject({ short: false, flexOnly: true, byLineup: false });
   });
 
   it("lists later-choice players as flex", () => {
     expect(by("MB").flex).toEqual(["diego"]);
+  });
+
+  it("doesn't take a later choice that opens another required spot", () => {
+    const twoOutsides = thursday.filter((x) => x.id !== "priya");
+    const c = computeCoverage(FORMATS["6s_5-1"], twoOutsides);
+    expect(c.positions.find((p) => p.position === "MB")).toMatchObject({ have: 1, filled: 1, short: true });
+    expect(c.positions.find((p) => p.position === "OH")).toMatchObject({ have: 2, filled: 2, short: false });
+    expect(c).toMatchObject({ short: true, flexOnly: false });
+  });
+
+  it("moves a first choice along a chain to make room", () => {
+    // Kim (setter first, outside second) can only cover outside if Maya keeps setting; Lee covers the middle.
+    const c = computeCoverage(FORMATS["6s_5-1"], [
+      a("maya", ["S"]),
+      a("kim", ["S", "OH"]),
+      a("jordan", ["OH"]),
+      a("lee", ["OPP", "MB"]),
+      a("alex", ["OPP"]),
+      a("sam", ["MB"]),
+    ]);
+    expect(c).toMatchObject({ short: false, flexOnly: true });
+  });
+
+  it("someone who lists no positions plays anywhere", () => {
+    const c = computeCoverage(FORMATS["6s_5-1"], [...thursday.filter((x) => x.id !== "diego"), a("rio", [])]);
+    expect(c.positions.find((p) => p.position === "MB")).toMatchObject({ flex: ["rio"], short: false, flexOnly: true });
   });
 
   it("never marks the optional libero short", () => {
@@ -46,7 +77,12 @@ describe("computeCoverage — 5-1", () => {
   });
 
   it("flags the event short when any required position is short", () => {
-    expect(cov.short).toBe(true);
+    expect(
+      computeCoverage(
+        FORMATS["6s_5-1"],
+        thursday.filter((x) => x.id !== "diego"),
+      ).short,
+    ).toBe(true);
   });
 });
 
@@ -65,10 +101,17 @@ describe("computeCoverage — other formats", () => {
   });
 
   it("4s without a setter: setter short, extra bodies still fill 'any' slots", () => {
-    const cov = computeCoverage(FORMATS["4s"], [a("x", ["OH"]), a("y", []), a("z", ["MB"])]);
+    const cov = computeCoverage(FORMATS["4s"], [a("x", ["OH"]), a("y", ["DS"]), a("z", ["MB"])]);
     expect(cov.positions[0]).toMatchObject({ position: "S", short: true });
     expect(cov.anySlots).toEqual({ need: 3, have: 3, short: false });
     expect(cov.short).toBe(true);
+  });
+
+  it("4s: someone who plays anywhere sets, and the 'any' slots count who's left", () => {
+    const cov = computeCoverage(FORMATS["4s"], [a("x", ["OH"]), a("y", []), a("z", ["MB"]), a("w", ["DS"])]);
+    expect(cov.positions[0]).toMatchObject({ position: "S", short: false, flexOnly: true });
+    expect(cov.anySlots).toEqual({ need: 3, have: 3, short: false });
+    expect(cov.short).toBe(false);
   });
 
   it("open gym is headcount only and never short", () => {
@@ -82,12 +125,12 @@ describe("computeCoverage — other formats", () => {
 });
 
 describe("coverageFor — single middle (DESIGN §5.1)", () => {
-  // Six in, one of them a middle by first choice (Diego plays OH first).
+  // Six in, one of them a middle, nobody to cover the second.
   const oneMiddle: Attendee[] = [
     a("maya", ["S"]),
     a("jordan", ["OH"]),
     a("priya", ["OH"]),
-    a("diego", ["OH", "MB"]),
+    a("diego", ["OH"]),
     a("sam", ["MB"]),
     a("alex", ["OPP"]),
   ];
@@ -123,7 +166,64 @@ describe("coverageFor — single middle (DESIGN §5.1)", () => {
     expect(r.coverage.short).toBe(false);
   });
 
+  it("with the rule on, prefers single middle to leaning on a later choice", () => {
+    const diegoFlex = oneMiddle.map((x) => (x.id === "diego" ? a("diego", ["OH", "MB"]) : x));
+    expect(coverageFor(f, diegoFlex, { allowTypewriter: false }).coverage).toMatchObject({
+      short: false,
+      flexOnly: true,
+    });
+    const r = coverageFor(f, diegoFlex, { allowTypewriter: true });
+    expect(r.system).toBe("typewriter");
+    expect(r.coverage).toMatchObject({ short: false, flexOnly: false });
+  });
+
   it("formats without the system stay standard", () => {
     expect(coverageFor(FORMATS["6s_rec"], oneMiddle, { allowTypewriter: true }).system).toBe("standard");
+  });
+});
+
+describe("coverageFor — lineups", () => {
+  const f = FORMATS["6s_5-1"];
+  // Short a middle by preference: only Sam plays it, and nobody lists it later.
+  const people: Attendee[] = [
+    a("maya", ["S"]),
+    a("jordan", ["OH"]),
+    a("priya", ["OH"]),
+    a("diego", ["OH"]),
+    a("sam", ["MB"]),
+    a("alex", ["OPP"]),
+  ];
+  const full = { S: "maya", OH1: "jordan", MB1: "sam", OPP: "alex", OH2: "priya", MB2: "diego" };
+
+  it("a lineup with someone who's in on every spot: nothing short, off position or not", () => {
+    expect(coverageFor(f, people, { allowTypewriter: false }).coverage.short).toBe(true);
+    const r = coverageFor(f, people, { allowTypewriter: false, lineups: [{ system: "standard", assignments: full }] });
+    expect(r.coverage).toMatchObject({ short: false, flexOnly: false, byLineup: true });
+    expect(r.coverage.positions.every((p) => !p.short)).toBe(true);
+  });
+
+  it("an empty spot, a player who isn't in, or a disallowed system doesn't count", () => {
+    const opts = (assignments: Record<string, string | undefined>, system: "standard" | "typewriter" = "standard") => ({
+      allowTypewriter: false,
+      lineups: [{ system, assignments }],
+    });
+    expect(coverageFor(f, people, opts({ ...full, MB2: undefined })).coverage.short).toBe(true);
+    const diegoOut = people.map((x) => (x.id === "diego" ? { ...x, status: "out" as const } : x));
+    expect(coverageFor(f, diegoOut, opts(full)).coverage.short).toBe(true);
+    const tw = { S: "maya", OH1: "jordan", MB1: "sam", OPP: "alex", OH2: "priya", L: "diego" };
+    expect(coverageFor(f, people, opts(tw, "typewriter")).coverage.short).toBe(true);
+    expect(coverageFor(f, people, { ...opts(tw, "typewriter"), allowTypewriter: true }).system).toBe("typewriter");
+  });
+
+  it("any full lineup will do, and coverage takes its system", () => {
+    const tw = { S: "maya", OH1: "jordan", MB1: "sam", OPP: "alex", OH2: "priya", L: "diego" };
+    const r = coverageFor(f, people, {
+      allowTypewriter: true,
+      lineups: [
+        { system: "standard", assignments: { S: "maya" } },
+        { system: "typewriter", assignments: tw },
+      ],
+    });
+    expect(r).toMatchObject({ system: "typewriter", coverage: { byLineup: true, short: false } });
   });
 });

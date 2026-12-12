@@ -13,7 +13,7 @@ describe("buildUpdateText", () => {
       a("Maya", ["S"]),
       a("Jordan", ["OH"]),
       a("Priya", ["OH"]),
-      a("Diego", ["OH", "MB"]),
+      a("Diego", ["OH"]),
       a("Sam", ["MB"]),
       a("Alex", ["OPP"]),
       a("Tasha", ["L"]),

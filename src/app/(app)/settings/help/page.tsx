@@ -135,8 +135,10 @@ const TOPICS: { title: string; gist: string; children: ReactNode }[] = [
         </p>
         <p>
           <b>Coverage chips</b> show whether the court is covered: each “in” player counts toward their first-choice
-          position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short. With middle
-          typewriting allowed, one middle in counts as covered.
+          position against what the format needs (S ✓, MB 1/2). Blue is covered, orange is short. When someone can fill
+          a gap from a later choice without leaving another, the chip says “flex” in pale orange: worth a look, not
+          short. A lineup with someone who’s in on every spot covers the court. With middle typewriting allowed, one
+          middle in counts as covered.
         </p>
         <p>
           Home’s <b>Needs attention</b> lists what to do next for the games ahead, most urgent first: a game soon that’s

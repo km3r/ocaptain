@@ -2,7 +2,7 @@
  * "Needs attention": the shared feed behind Home's attention card and the
  * agent tool `get_attention` (DESIGN §11.5). Pure: callers pass snapshots.
  */
-import { coverageFor, type Coverage } from "./coverage";
+import { coverageFor, type Coverage, type LineupPlan } from "./coverage";
 import { POSITION_LABELS, type FormatDef } from "./formats";
 import { formatCents, summarizeShares, type ShareState } from "./money";
 import type { Attendee } from "./types";
@@ -49,6 +49,8 @@ export interface EventSnapshot {
   allowTypewriter?: boolean;
   attendees: readonly Attendee[];
   lineupCount: number;
+  /** The event's lineups: one with someone who's in on every spot means nothing is short. */
+  lineups?: readonly LineupPlan[];
   /**
    * There's somewhere to send a reminder: a chat link, or a shared RSVP link it's on. Reminder kinds
    * (game_soon, maybes_pending) only show then.
@@ -126,9 +128,10 @@ const plural = (n: number, one: string, many = `${one}s`) =>
   n === 1 ? `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}` : `${n} ${many}`;
 
 /**
- * Plain words for what a game is short of (complexity review 5.1). Coverage counts first-choice positions,
- * so "7 in for 6 spots" can still be short a middle: the detail says why ("only Sam plays middle first")
- * and who could cover, instead of a count that reads like a contradiction.
+ * Plain words for what a game is short of (complexity review 5.1). Coverage fills spots from first choices,
+ * then later ones, so "7 in for 6 spots" can still be short a middle when the one who could cover is needed
+ * elsewhere: the detail says why ("only Sam plays middle first"), instead of a count that reads like a
+ * contradiction.
  */
 export function shortWords(
   cov: Coverage,
@@ -141,13 +144,19 @@ export function shortWords(
   for (const p of cov.positions) {
     if (!p.short) continue;
     const label = POSITION_LABELS[p.position].toLowerCase();
-    needs.push(plural(p.need - p.have, label));
+    needs.push(plural(p.need - p.filled, label));
     const first = ins.filter((a) => a.positions[0] === p.position).map((a) => a.name);
     const flex = p.flex.map((id) => name.get(id) ?? id);
+    const covered = p.filled - Math.min(p.have, p.need);
+    const cover = !flex.length
+      ? ""
+      : covered > 0
+        ? ` (${joinList(flex, "or")} can cover ${covered === 1 ? "one" : covered})`
+        : ` (${joinList(flex)} ${flex.length === 1 ? "is" : "are"} needed elsewhere)`;
     whys.push(
       (first.length
         ? `only ${joinList(first)} ${first.length === 1 ? "plays" : "play"} ${label} first`
-        : `nobody plays ${label} first`) + (flex.length ? ` (${joinList(flex, "or")} can cover)` : ""),
+        : `nobody plays ${label} first`) + cover,
     );
   }
   const headShort = cov.onCourt > 0 && cov.inCount < cov.onCourt;
@@ -230,7 +239,7 @@ export function computeAttention(
     const sev = (urgent: boolean): Severity => (urgent ? "high" : "medium");
 
     if (upcoming && ev.format.onCourt > 0) {
-      const rule = { allowTypewriter: ev.allowTypewriter ?? false };
+      const rule = { allowTypewriter: ev.allowTypewriter ?? false, lineups: ev.lineups ?? [] };
       const cov = coverageFor(ev.format, ev.attendees, rule).coverage;
       // Further out than 3 days, only flag a definite shortage: still short even
       // if everyone who hasn't answered says yes. "Nobody's answered yet" isn't short.

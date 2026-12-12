@@ -486,13 +486,13 @@ async function SubsYouPlayedWith({ ctx, eventId, timeZone }: SubsProps) {
   );
 }
 
-/** "Short a middle and 2 more players. Diego can cover." from the coverage, in words. */
+/** "Short a middle and 2 more players." from the coverage, in words: spots nobody in can fill. */
 function shortLine(coverage: CoverageView): string | null {
   if (!coverage.short) return null;
   const gaps = coverage.positions
     .filter((p) => p.short && !p.optional)
     .map((p) => {
-      const n = p.need - p.have;
+      const n = p.need - p.filled;
       const name = POSITION_LABELS[p.position].toLowerCase();
       return n === 1 ? `a ${name}` : `${n} ${name}s`;
     });
@@ -501,9 +501,22 @@ function shortLine(coverage: CoverageView): string | null {
     gaps.push(`${n} more player${n === 1 ? "" : "s"}`);
   }
   if (!gaps.length) gaps.push(...coverage.needs);
-  const cover = [...new Set(coverage.positions.filter((p) => p.short && !p.optional).flatMap((p) => p.flex))];
-  const coverText = cover.length ? ` ${cover.join(", ")} can cover.` : "";
-  return `Short ${gaps.join(" and ")}.${coverText}`;
+  return `Short ${gaps.join(" and ")}.`;
+}
+
+/**
+ * "Later choices: Diego can cover middle." Spots only filled by someone's later choice (or someone who plays
+ * anywhere): a warning, not a gap. Null when first choices cover everything, or a lineup already does.
+ */
+function laterChoiceLine(coverage: CoverageView): string | null {
+  if (coverage.byLineup) return null;
+  const covers = coverage.positions
+    .filter((p) => !p.optional && p.filled > Math.min(p.have, p.need) && p.flex.length)
+    .map((p) => {
+      const names = p.flex.length < 2 ? p.flex.join("") : `${p.flex.slice(0, -1).join(", ")} or ${p.flex.at(-1)}`;
+      return `${names} can cover ${POSITION_LABELS[p.position].toLowerCase()}`;
+    });
+  return covers.length ? `Later choices: ${covers.join("; ")}.` : null;
 }
 
 /**
@@ -515,13 +528,17 @@ function CoverageSummary({ coverage, subs }: { coverage: CoverageView; subs: Sub
     return <p className="px-2 pb-1 text-[13px] text-ink-2">No one’s in yet. Coverage shows once people answer.</p>;
   }
   const line = shortLine(coverage);
+  const later = laterChoiceLine(coverage);
+  const lineupCovers = coverage.byLineup && coverage.positions.some((p) => !p.optional && p.have < p.need);
   return (
     <div className="mx-2 mb-1 flex flex-col gap-2 py-1">
       <CoverageChips coverage={coverage} />
       {coverage.system === "typewriter" && <p className="text-[13px] text-muted">Middle typewriting</p>}
+      {lineupCovers && <p className="text-[13px] text-ink-2">Your lineup has someone on every spot.</p>}
       {line && (
         <p className="rounded-xl border border-warn-line bg-warn-tint px-3 py-2 text-sm text-warn-ink">{line}</p>
       )}
+      {later && <p className="text-[13px] text-ink-2">{later}</p>}
       {subs && (
         <Suspense fallback={null}>
           <SubsYouPlayedWith {...subs} />
