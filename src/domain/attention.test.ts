@@ -12,13 +12,14 @@ const a = (id: string, positions: Attendee["positions"], status: Attendee["statu
   status,
 });
 
+// Short a middle: Diego could play it, but he's one of only two outsides.
 const thursdayRoster = [
   a("maya", ["S"]),
   a("jordan", ["OH"]),
-  a("priya", ["OH"]),
   a("diego", ["OH", "MB"]),
   a("sam", ["MB"]),
   a("alex", ["OPP"]),
+  a("kai", ["OPP"]),
   a("tasha", ["L"]),
 ];
 
@@ -42,7 +43,7 @@ describe("computeAttention", () => {
     expect(item).toMatchObject({ kind: "short_positions", severity: "high", eventId: "ev" });
     expect(item?.title).toBe("Thu vs Net Results: short a middle");
     // 7 in for 6 spots, and still short: the detail says why instead of a count that reads like a contradiction.
-    expect(item?.detail).toBe("7 are in, but only sam plays middle first (diego can cover).");
+    expect(item?.detail).toBe("7 are in, but only sam plays middle first (diego is needed elsewhere).");
     expect(item?.suggestedTools).toContain("draft_chat_update");
   });
 
@@ -55,7 +56,7 @@ describe("computeAttention", () => {
     const noSetterNoLibero = thursdayRoster.filter((x) => x.id !== "maya" && x.id !== "tasha");
     expect(words(noSetterNoLibero)).toEqual([
       "Thu vs Net Results: short a setter and a middle",
-      "Only 5 are in, and it takes 6 on court. Nobody plays setter first; only sam plays middle first (diego can cover).",
+      "Only 5 are in, and it takes 6 on court. Nobody plays setter first; only sam plays middle first (diego is needed elsewhere).",
     ]);
     // A format with no positions: a headcount.
     expect(words([a("x", []), a("y", []), a("z", []), a("w", [])], FORMATS["6s_rec"])).toEqual([
@@ -66,11 +67,43 @@ describe("computeAttention", () => {
       "Thu vs Net Results: short 2 players",
       "Nobody is in yet, and it takes 2 on court.",
     ]);
-    // Two can cover, an outside short.
-    const twoOutsidesOut = thursdayRoster.filter((x) => x.id !== "jordan" && x.id !== "priya");
-    const flexers = [...twoOutsidesOut, a("mo", ["MB"]), a("kim", ["S", "OH"]), a("lee", ["L", "OH"])];
-    expect(words(flexers)[0]).toBe("Thu vs Net Results: short an outside");
-    expect(words(flexers)[1]).toBe("8 are in, but only diego plays outside first (kim or lee can cover).");
+    // One can cover, an outside still short.
+    const oneFlexer = [
+      a("maya", ["S"]),
+      a("sam", ["MB"]),
+      a("mo", ["MB"]),
+      a("alex", ["OPP"]),
+      a("kim", ["S", "OH"]),
+      a("tasha", ["L"]),
+      a("x", ["DS"]),
+    ];
+    expect(words(oneFlexer)).toEqual([
+      "Thu vs Net Results: short an outside",
+      "7 are in, but nobody plays outside first (kim can cover one).",
+    ]);
+  });
+
+  it("isn't short when later choices fill the gaps without opening another one", () => {
+    // Only Diego plays outside first, but Kim (a spare setter) and Lee (the libero) list it too.
+    const flexers = [
+      ...thursdayRoster.filter((x) => x.id !== "jordan"),
+      a("mo", ["MB"]),
+      a("kim", ["S", "OH"]),
+      a("lee", ["L", "OH"]),
+    ];
+    expect(kinds(computeAttention(now, [base({ attendees: flexers })]))).toEqual([]);
+    // Plays anywhere covers too.
+    const anywhere = [...thursdayRoster, a("rio", [])];
+    expect(kinds(computeAttention(now, [base({ attendees: anywhere })]))).toEqual([]);
+  });
+
+  it("a lineup with someone who's in on every spot means nothing is short", () => {
+    const full = { S: "maya", OH1: "jordan", MB1: "sam", OPP: "alex", OH2: "diego", MB2: "kai" };
+    const lineups = [{ system: "standard" as const, assignments: full }];
+    expect(kinds(computeAttention(now, [base({ lineups })]))).toEqual([]);
+    // Once someone in it drops, the lineup no longer covers it.
+    const kaiOut = thursdayRoster.map((x) => (x.id === "kai" ? { ...x, status: "out" as const } : x));
+    expect(kinds(computeAttention(now, [base({ lineups, attendees: kaiOut })]))).toEqual(["short_positions"]);
   });
 
   it("with the single-middle rule on, one middle isn't short a middle (whatever the lineups say)", () => {
@@ -94,7 +127,7 @@ describe("computeAttention", () => {
       title: "Thu vs Net Results: short 2 middles",
     });
     expect(item?.detail).toBe(
-      "Nobody is in so far. Even if everyone who hasn't answered comes, nobody plays middle first (diego can cover).",
+      "Nobody is in so far. Even if everyone who hasn't answered comes, nobody plays middle first (diego is needed elsewhere).",
     );
   });
 

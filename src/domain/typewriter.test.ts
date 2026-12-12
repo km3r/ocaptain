@@ -128,7 +128,11 @@ describe("single-middle checks and coverage", () => {
     expect(computeCoverage(f51, noLibero, "typewriter").short).toBe(false);
     // Five players: a body short.
     expect(computeCoverage(f51, noLibero.slice(1), "typewriter").short).toBe(true);
-    expect(computeCoverage(f51, people, "standard").positions.find((x) => x.position === "MB")?.short).toBe(true);
+    // Standard needs a second middle: Diego can cover from his second choice, so it's a warning, not a gap.
+    expect(computeCoverage(f51, people, "standard").positions.find((x) => x.position === "MB")).toMatchObject({
+      short: false,
+      flexOnly: true,
+    });
   });
 
   it("switching systems keeps everyone in their spot; the second middle goes to the bench", () => {
