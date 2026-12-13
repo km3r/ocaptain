@@ -326,6 +326,19 @@ describe("claim_paid (M7: I sent it)", () => {
     expect((await t.ok(t.ctx(), getMoneySummary, {})).claims).toEqual([]);
   });
 
+  it("survives deleting the charge and undoing it", async () => {
+    await confirm(t.ctx(), finalizeCharge, { chargeId: court });
+    const owed = (await t.ok(t.ctx(), getCharge, { chargeId: court })).shares.find((sh) => !sh.paid);
+    if (!owed) throw new Error("no unpaid share");
+    await t.ok(t.player(owed.personId), claimPaid, { chargeId: court });
+    await t.ok(t.ctx(), deleteCharge, { chargeId: court });
+    await t.ok(t.ctx(), undo, { activityId: await lastActivityId() });
+    const back = (await t.ok(t.ctx(), getCharge, { chargeId: court })).shares.find(
+      (sh) => sh.personId === owed.personId,
+    );
+    expect(back).toMatchObject({ paid: false, claimedAt: expect.any(String) });
+  });
+
   it("is only for the player's own unpaid, final share, and organizers mark it paid as usual", async () => {
     expect((await t.err(diego(), claimPaid, { chargeId: court })).code).toBe("rejected"); // a draft
     expect((await t.err(t.player(t.seeded.people.jordan), claimPaid, { chargeId: entry })).code).toBe("rejected"); // paid

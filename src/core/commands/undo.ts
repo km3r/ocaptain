@@ -1,6 +1,6 @@
 /** Undo: reverse an activity entry, if its command supports it and nothing has moved on since. */
 import { and, eq } from "drizzle-orm";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import * as s from "@/db/schema";
 import { CommandError, defineWrite, notFound, requireScope } from "./core";
 import { getCommand } from "./registry";
@@ -25,7 +25,12 @@ export const undo = defineWrite({
     if (!cmd || cmd.kind === "read" || !cmd.undo || entry.undo === null)
       throw new CommandError("rejected", `"${entry.summary}" can't be undone. Make the change directly.`);
     requireScope(ctx, cmd.scope, `Undoing ${cmd.name}`);
-    const { summary } = await cmd.undo(ctx, entry.undo);
+    // Data from an older shape (or one this code doesn't know yet, mid-deploy) is refused, not half-applied.
+    if ((entry.undoVersion ?? 1) !== (cmd.undoVersion ?? 1)) throw tooOld(entry.summary);
+    const { summary } = await cmd.undo(ctx, entry.undo).catch((e: unknown) => {
+      if (e instanceof ZodError) throw tooOld(entry.summary);
+      throw e;
+    });
     await ctx.db
       .update(s.activity)
       .set({ undoneAt: ctx.now, undoneByActivityId: ctx.activityId ?? null })
@@ -33,3 +38,9 @@ export const undo = defineWrite({
     return { result: { undone: entry.id, summary }, summary: `Undid “${entry.summary}”` };
   },
 });
+
+const tooOld = (summary: string) =>
+  new CommandError(
+    "rejected",
+    `"${summary}" was saved by an older version of ocaptain and can't be undone. Make the change directly.`,
+  );

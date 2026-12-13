@@ -729,6 +729,11 @@ export const activity = sqliteTable(
     summary: text("summary").notNull(),
     /** Data needed to reverse the action; null = not undoable. */
     undo: text("undo", { mode: "json" }).$type<unknown>(),
+    /**
+     * The shape `undo` was written in: the command's `undoVersion` then (null: before this column, read as 1).
+     * Undo refuses data of another shape rather than half-apply it (architecture review 2026-12-12 #4).
+     */
+    undoVersion: integer("undo_version"),
     undoneAt: integer("undone_at", { mode: "timestamp_ms" }),
     undoneByActivityId: text("undone_by_activity_id"),
     /** Client-supplied key for safe retries; same key = same result, no second write. */

@@ -186,8 +186,17 @@ export interface ReadCommand<I extends z.ZodType = z.ZodType, O = unknown> exten
 }
 
 export interface Undoable {
-  /** Reverse a previous run from its stored undo data. Throw `conflict` if things moved on. */
+  /**
+   * Reverse a previous run from its stored undo data. Throw `conflict` if things moved on. Parse the data
+   * with a strict schema (known fields only): data that doesn't parse is refused as too old to undo.
+   */
   undo?(ctx: RunContext, data: unknown): Promise<{ summary: string }>;
+  /**
+   * The shape of this command's undo data, stored with each entry (default 1). Bump it when the data
+   * changes so an older entry would be misread (a field renamed, removed or reinterpreted); undo then
+   * refuses older entries. Adding an optional field doesn't need a bump.
+   */
+  undoVersion?: number;
 }
 
 export interface WriteCommand<I extends z.ZodType = z.ZodType, O = unknown> extends Base<I>, Undoable {

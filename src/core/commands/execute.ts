@@ -163,7 +163,7 @@ async function run(
       const entry =
         outcome.noop && !opts.idempotencyKey
           ? undefined
-          : await recordActivity(r, cmd.name, input, outcome, opts.idempotencyKey);
+          : await recordActivity(r, cmd, input, outcome, opts.idempotencyKey);
       return {
         ok: true as const,
         status: "done" as const,
@@ -272,7 +272,7 @@ function actorIdOfEntry(e: typeof s.activity.$inferSelect): string {
 
 async function recordActivity(
   ctx: RunContext,
-  command: string,
+  cmd: Exclude<AnyCommand, ReadCommand>,
   input: unknown,
   outcome: WriteOutcome<unknown>,
   idempotencyKey: string | undefined,
@@ -287,10 +287,11 @@ async function recordActivity(
       actorUserId: a.kind === "player" ? (a.viaUserId ?? null) : actorUserId(a),
       actorPersonId: a.kind === "player" ? a.personId : null,
       clientName: a.kind === "agent" ? a.clientName : null,
-      command,
+      command: cmd.name,
       input,
       summary: outcome.summary,
       undo: outcome.undo ?? null,
+      undoVersion: outcome.undo === undefined ? null : (cmd.undoVersion ?? 1),
       idempotencyKey: idempotencyKey ?? null,
       result: outcome.secret ? null : (outcome.result ?? null),
       createdAt: ctx.now,

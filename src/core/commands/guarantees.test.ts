@@ -9,6 +9,8 @@ import { execute } from "./execute";
 import { allCommands } from "./registry";
 import { MAYA_USER, NOW, setup } from "./testing";
 import * as s from "@/db/schema";
+import { crossCrewRows } from "../integrity";
+import { undo as undoCommand } from "./undo";
 
 let t: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => {
@@ -233,6 +235,112 @@ describe("privacy and output shape", () => {
       if (!money.has(cmd.name)) expect(json).not.toContain(OPTED_IN);
     },
   );
+});
+
+/**
+ * The crew's own state, for comparing before and after an undo: every crew table except the log and the push
+ * queues (a queued "you moved up" isn't taken back). Versions and edit times are left out: an undo is a new
+ * write, so it bumps them.
+ */
+async function crewState() {
+  const tables = {
+    crews: s.crews,
+    people: s.people,
+    venues: s.venues,
+    series: s.series,
+    seriesRoster: s.seriesRoster,
+    events: s.events,
+    rsvps: s.rsvps,
+    lineups: s.lineups,
+    lineupSlots: s.lineupSlots,
+    charges: s.charges,
+    chargeShares: s.chargeShares,
+    crewMembers: s.crewMembers,
+    crewInvites: s.crewInvites,
+    crewPlayerInvites: s.crewPlayerInvites,
+    attentionDismissals: s.attentionDismissals,
+  };
+  const out: Record<string, string[]> = {};
+  for (const [name, table] of Object.entries(tables)) {
+    const rows = (await t.db.select().from(table)) as Record<string, unknown>[];
+    out[name] = rows
+      .map((r) => JSON.stringify(Object.entries(r).filter(([k]) => k !== "version" && k !== "updatedAt")))
+      .sort();
+  }
+  return out;
+}
+
+/** Run a write, confirming a consequential one the way the UI does (preview, then the token). */
+async function runWrite(cmd: AnyCommand, input: unknown) {
+  const first = await execute(t.ctx(), cmd, input as never);
+  if (!first.ok || first.status !== "preview") return first;
+  return execute(t.ctx(), cmd, input as never, { confirmToken: first.confirmToken });
+}
+
+/**
+ * Undos that knowingly don't put every row back as it was, and why. Anything else that comes back different
+ * is a bug in that command's undo (architecture review 2026-12-12 #4).
+ */
+const UNDO_LEAVES: Record<string, string> = {
+  create_person: "undo archives the new person rather than deleting them: they may have answered or played since",
+  invite_co_captain: "undo revokes the invite and keeps the row, so a used or revoked link says so",
+  invite_player: "undo revokes the invite and keeps the row (ADR 0017: the invitee may have seen it)",
+};
+
+describe("undo", () => {
+  const undoable = commands.filter((c) => c.kind !== "read" && c.undo && c.name !== "undo");
+
+  it.each(undoable.map((c) => [c.name, c] as const))(
+    "%s: undo puts the crew back as it was, and no row joins two crews",
+    async (_n, cmd) => {
+      const input = await sampleFor(cmd.name);
+      const before = await crewState();
+      const r = await runWrite(cmd, input);
+      if (!r.ok || r.status !== "done") throw new Error(`${cmd.name}: ${JSON.stringify(r)}`);
+      expect(await crossCrewRows(t.db)).toEqual([]);
+      const entry = r.activityId
+        ? await t.db.query.activity.findFirst({ where: (x, { eq }) => eq(x.id, r.activityId ?? "") })
+        : undefined;
+      // A sample that changed nothing, or a run that can't be undone this time, has nothing to check.
+      if (!entry?.undo) return;
+      const u = await execute(t.ctx(), undoCommand, { activityId: entry.id });
+      expect(u.ok ? "ok" : u.error).toBe("ok");
+      expect(await crossCrewRows(t.db)).toEqual([]);
+      const after = await crewState();
+      if (UNDO_LEAVES[cmd.name]) expect(after, UNDO_LEAVES[cmd.name]).not.toEqual(before);
+      else expect(after).toEqual(before);
+    },
+  );
+});
+
+describe("undo data", () => {
+  it("is stored with its command's undoVersion, and data of another shape is refused, not half-applied", async () => {
+    const r = await runWrite(commands.find((c) => c.name === "update_person") as AnyCommand, {
+      person: "Diego",
+      nickname: "D",
+    });
+    if (!r.ok || r.status !== "done" || !r.activityId) throw new Error("no write");
+    const id = r.activityId;
+    const entry = () => t.db.query.activity.findFirst({ where: (x, { eq }) => eq(x.id, id) });
+    expect((await entry())?.undoVersion).toBe(1);
+
+    const { eq } = await import("drizzle-orm");
+    // Saved by a release whose update_person undo had another shape.
+    await t.db.update(s.activity).set({ undoVersion: 2 }).where(eq(s.activity.id, id));
+    expect(await t.err(t.ctx(), undoCommand, { activityId: id })).toMatchObject({
+      code: "rejected",
+      message: expect.stringMatching(/older version of ocaptain/) as unknown,
+    });
+    // Same version, but a field this code doesn't know (renamed since): refused too, nothing changed.
+    await t.db
+      .update(s.activity)
+      .set({ undoVersion: null, undo: { personId: t.seeded.people.diego, before: { nick: null }, after: {} } })
+      .where(eq(s.activity.id, id));
+    expect(await t.err(t.ctx(), undoCommand, { activityId: id })).toMatchObject({ code: "rejected" });
+    expect(
+      (await t.db.query.people.findFirst({ where: (x, { eq }) => eq(x.id, t.seeded.people.diego) }))?.nickname,
+    ).toBe("D");
+  });
 });
 
 describe("attention", () => {
