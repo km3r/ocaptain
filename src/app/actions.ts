@@ -6,11 +6,24 @@
  */
 import { answered } from "@/app/_ui/voice";
 import { APIError } from "better-auth/api";
-import { ZodError } from "zod";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AccountError, acceptInvite, claimPlayerLink, createCrew, newCrewInput, unlinkMyAccount } from "@/core/account";
+import {
+  acceptCoCaptainInvite,
+  answerInvite,
+  claimPlayerLinkCommand,
+  executeAccount,
+  hideProfile,
+  removeMyDevice,
+  saveMyDevice,
+  setMyCalendarLink,
+  setMyCaptainPush,
+  startCrew,
+  unhideProfile,
+  unlinkMe,
+  updateMyProfile,
+} from "@/core/account-commands";
 import {
   addMe,
   archivePerson,
@@ -61,23 +74,7 @@ import {
   updatePerson,
   type MergePreview,
 } from "@/core/commands";
-import {
-  answerPlayerInvite,
-  hideAccount,
-  hideInviter,
-  setAccountCalendarFeed,
-  unhideAccount,
-  updateProfile,
-  type InviteAnswer,
-} from "@/core/community";
-import { playerLinkSecret } from "@/core/player-links";
-import {
-  CAPTAIN_PUSH_KINDS,
-  PushError,
-  removeAccountPushSubscription,
-  saveAccountPushSubscription,
-  setCaptainPushKinds,
-} from "@/core/push";
+import { CAPTAIN_PUSH_KINDS } from "@/core/push";
 import type { DismissableKind } from "@/domain/attention";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import type { LineupSystem, Position } from "@/domain/formats";
@@ -85,12 +82,11 @@ import { isCrewColor, type CrewColor } from "@/domain/look";
 import { parseCents } from "@/domain/money";
 import type { RsvpStatus } from "@/domain/types";
 import type { PushKind } from "@/db/schema";
-import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
 import { all, bool, int, intOrNull, safeNext, str, strOrNull, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { failMessage, write } from "@/lib/run";
-import { actingCrew, rememberCrew, requireCrew, requirePlayer, requireUser } from "@/lib/session";
+import { accountContext, actingCrew, rememberCrew, requireCrew, requirePlayer, requireUser } from "@/lib/session";
 
 // ── Account ──────────────────────────────────────────────────────────────
 
@@ -204,14 +200,13 @@ export async function signOutAction(fd?: FormData): Promise<void> {
 
 export async function createCrewAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const parsed = newCrewInput.safeParse({
+  const r = await executeAccount(accountContext(user), startCrew, {
     name: str(fd, "name") ?? "",
     timezone: str(fd, "timezone") ?? "",
     addMe: bool(fd, "addMe"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
-  const crew = await createCrew(db(), user.id, parsed.data);
-  await rememberCrew(crew.crewId);
+  if (!r.ok) return { error: failMessage(r) };
+  await rememberCrew(r.result.crewId);
   revalidatePath("/", "layout");
   redirect("/");
 }
@@ -867,15 +862,12 @@ export async function updatePushKindsAction(_prev: FormState, fd: FormData): Pro
 export async function updateCaptainPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const session = await actingCrew(fd);
   if (!session) return { error: "You’re not a captain of that crew anymore." };
-  const limited = await overLimit(["accountWrite", session.user.id]);
-  if (limited) return { error: limited };
   const chosen = all(fd, "captainKinds");
-  await setCaptainPushKinds(
-    db(),
-    session.user.id,
-    session.crew.crewId,
-    CAPTAIN_PUSH_KINDS.filter((k) => chosen.includes(k)),
-  );
+  const r = await executeAccount(accountContext(session.user), setMyCaptainPush, {
+    crewId: session.crew.crewId,
+    kinds: CAPTAIN_PUSH_KINDS.filter((k) => chosen.includes(k)),
+  });
+  if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/settings/account");
   return { ok: "Saved." };
 }
@@ -927,101 +919,78 @@ export async function revokePlayerInviteAction(fd: FormData): Promise<void> {
 /** An organizer: "Don't suggest us to each other" from a suggestion list. Account-level, silent. */
 export async function hideSuggestionAction(fd: FormData): Promise<void> {
   const user = await requireUser();
-  if (await overLimit(["accountWrite", user.id])) return;
-  try {
-    await hideAccount(db(), user.id, str(fd, "profileId") ?? "");
-  } catch (e) {
-    // Gone since the page loaded: nothing left to hide.
-    if (!(e instanceof AccountError)) throw e;
-  }
+  // Silent: gone since the page loaded means nothing left to hide; over the limit, the next tap works.
+  await executeAccount(accountContext(user), hideProfile, { profileId: str(fd, "profileId") ?? "" });
   revalidatePath("/", "layout");
 }
 
 /** /me/profile. */
 export async function updateProfileAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const limited = await overLimit(["accountWrite", user.id]);
-  if (limited) return { error: limited };
-  try {
-    await updateProfile(db(), user.id, {
-      displayName: str(fd, "displayName") ?? "",
-      emoji: str(fd, "emoji") ?? null,
-      positions: positionsOf(fd),
-      paymentHandle: str(fd, "paymentHandle") ?? null,
-      showPaymentHandle: bool(fd, "showPaymentHandle"),
-      openToSub: bool(fd, "openToSub"),
-      subNote: str(fd, "subNote") ?? null,
-      findable: bool(fd, "findable") ? "played_with" : "off",
-      inviteNotices: bool(fd, "inviteNotices"),
-      expectedVersion: int(fd, "version"),
-    });
-  } catch (e) {
-    if (e instanceof AccountError) return { error: e.message };
-    if (e instanceof ZodError) return { error: e.issues[0]?.message ?? "Check the form." };
-    throw e;
-  }
+  const r = await executeAccount(accountContext(user), updateMyProfile, {
+    displayName: str(fd, "displayName") ?? "",
+    emoji: str(fd, "emoji") ?? null,
+    positions: positionsOf(fd),
+    paymentHandle: str(fd, "paymentHandle") ?? null,
+    showPaymentHandle: bool(fd, "showPaymentHandle"),
+    openToSub: bool(fd, "openToSub"),
+    subNote: str(fd, "subNote") ?? null,
+    findable: bool(fd, "findable") ? "played_with" : "off",
+    inviteNotices: bool(fd, "inviteNotices"),
+    expectedVersion: int(fd, "version"),
+  });
+  if (!r.ok) return { error: failMessage(r) };
   revalidatePath("/", "layout");
   return { ok: "Saved. Your crews see the change." };
 }
 
 export async function unhideAction(fd: FormData): Promise<void> {
   const user = await requireUser();
-  await unhideAccount(db(), user.id, str(fd, "profileId") ?? "");
+  await executeAccount(accountContext(user), unhideProfile, { profileId: str(fd, "profileId") ?? "" });
   revalidatePath("/me/profile");
 }
 
 /** /me: answer a captain's invite. "hide" also says "Don't suggest us to each other". */
 export async function answerInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const limited = await overLimit(["accountWrite", user.id]);
-  if (limited) return { error: limited };
-  const op = str(fd, "answer") ?? "";
-  try {
-    if (op === "hide") {
-      await hideInviter(db(), user.id, str(fd, "inviteId") ?? "");
-      revalidatePath("/me");
-      return { ok: "Done. You won’t see each other in suggestions." };
-    }
-    if (op !== "join" && op !== "join_in" && op !== "not_now") return { error: "Pick Join or Not now." };
-    const r = await answerPlayerInvite(db(), user.id, str(fd, "inviteId") ?? "", op as InviteAnswer);
-    revalidatePath("/", "layout");
-    if (op === "not_now") return { ok: "Okay. Nothing more about it." };
-    return { ok: r.closed ? `You’re on the list. ${r.closed}` : "You’re on the list. Welcome!" };
-  } catch (e) {
-    if (e instanceof AccountError) return { error: e.message };
-    throw e;
+  const answer = str(fd, "answer") ?? "";
+  const r = await executeAccount(accountContext(user), answerInvite, {
+    inviteId: str(fd, "inviteId") ?? "",
+    answer: answer as "join",
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  if (answer === "hide") {
+    revalidatePath("/me");
+    return { ok: "Done. You won’t see each other in suggestions." };
   }
+  revalidatePath("/", "layout");
+  if (answer === "not_now") return { ok: "Okay. Nothing more about it." };
+  return { ok: r.result.closed ? `You’re on the list. ${r.result.closed}` : "You’re on the list. Welcome!" };
 }
 
 /** /me: notifications on this device for every crew this account plays in (ADR 0016 addendum). */
 export async function myAccountPushAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const limited = await overLimit(["accountWrite", user.id]);
-  if (limited) return { error: limited };
   const endpoint = str(fd, "endpoint") ?? "";
-  if (str(fd, "op") === "off") {
-    await removeAccountPushSubscription(db(), user.id, endpoint);
-    return { ok: "Notifications off on this device." };
-  }
-  try {
-    await saveAccountPushSubscription(db(), user.id, {
-      endpoint,
-      p256dh: str(fd, "p256dh") ?? "",
-      auth: str(fd, "auth") ?? "",
-    });
-  } catch (e) {
-    if (e instanceof PushError) return { error: e.message };
-    throw e;
-  }
-  return { ok: "Notifications on." };
+  const r =
+    str(fd, "op") === "off"
+      ? await executeAccount(accountContext(user), removeMyDevice, { endpoint })
+      : await executeAccount(accountContext(user), saveMyDevice, {
+          endpoint,
+          p256dh: str(fd, "p256dh") ?? "",
+          auth: str(fd, "auth") ?? "",
+        });
+  if (!r.ok) return { error: failMessage(r) };
+  return { ok: r.result.on ? "Notifications on." : "Notifications off on this device." };
 }
 
 /** /me: make or reset the account's calendar link (every crew). */
 export async function myAccountCalendarAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
   const reset = bool(fd, "reset");
-  const url = await setAccountCalendarFeed(db(), user.id, reset);
-  return { secret: url, ...(reset ? { ok: "New link made. Subscribe with this one." } : {}) };
+  const r = await executeAccount(accountContext(user), setMyCalendarLink, { reset });
+  if (!r.ok) return { error: failMessage(r) };
+  return { secret: r.result.url, ...(reset ? { ok: "New link made. Subscribe with this one." } : {}) };
 }
 
 // ── Activity ─────────────────────────────────────────────────────────────
@@ -1104,16 +1073,11 @@ export async function removeCoCaptainAction(_prev: FormState, fd: FormData): Pro
 /** /join/<token>: become a co-captain. The page shows the invite; this spends it. */
 export async function acceptInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const limited = await overLimit(["joinIp", await clientIp()], ["joinUser", user.id]);
+  const limited = await overLimit(["joinIp", await clientIp()]);
   if (limited) return { error: limited };
-  let crewId: string;
-  try {
-    ({ crewId } = await acceptInvite(db(), user.id, str(fd, "token") ?? ""));
-  } catch (e) {
-    if (e instanceof AccountError) return { error: e.message };
-    throw e;
-  }
-  await rememberCrew(crewId);
+  const r = await executeAccount(accountContext(user), acceptCoCaptainInvite, { token: str(fd, "token") ?? "" });
+  if (!r.ok) return { error: failMessage(r) };
+  await rememberCrew(r.result.crewId);
   revalidatePath("/", "layout");
   redirect("/?joined=1");
 }
@@ -1123,14 +1087,10 @@ export async function acceptInviteAction(_prev: FormState, fd: FormData): Promis
 /** From /p/<token>/account: the link proves who they are, the session which account. */
 export async function claimPlayerLinkAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const limited = await overLimit(["playerIp", await clientIp()], ["claimUser", user.id]);
+  const limited = await overLimit(["playerIp", await clientIp()]);
   if (limited) return { error: limited };
-  try {
-    await claimPlayerLink(db(), user.id, playerLinkSecret(), str(fd, "token") ?? "");
-  } catch (e) {
-    if (e instanceof AccountError) return { error: e.message };
-    throw e;
-  }
+  const r = await executeAccount(accountContext(user), claimPlayerLinkCommand, { token: str(fd, "token") ?? "" });
+  if (!r.ok) return { error: failMessage(r) };
   redirect("/me");
 }
 
@@ -1165,7 +1125,8 @@ export async function myClaimAction(_prev: FormState, fd: FormData): Promise<For
 
 export async function unlinkMeAction(fd: FormData): Promise<void> {
   const { user, player } = await requirePlayer(str(fd, "personId") ?? "");
-  await unlinkMyAccount(db(), user.id, player.personId);
+  const r = await executeAccount(accountContext(user), unlinkMe, { personId: player.personId });
+  if (!r.ok) throw new Error(failMessage(r));
   revalidatePath("/me");
   redirect("/me");
 }

@@ -9,14 +9,15 @@ import { answered as answeredOne, answeredAll } from "@/app/_ui/voice";
 import { revalidatePath } from "next/cache";
 import { answerByLink, execute, getRsvpLinkView, joinByLink } from "@/core/commands";
 import { PushError, removePushSubscription, saveSharedPushSubscription } from "@/core/push";
-import { AccountError, accountPersonIn, claimFromSharedLink } from "@/core/account";
+import { accountPersonIn } from "@/core/account";
+import { claimFromSharedLinkCommand, executeAccount } from "@/core/account-commands";
 import { db } from "@/db/client";
 import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import { str, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
 import { failMessage } from "@/lib/run";
-import { getSessionUser } from "@/lib/session";
+import { accountContext, getSessionUser } from "@/lib/session";
 
 /**
  * Refresh the link page, whichever URL it was opened at: /r/<token> or /r/<slug>/<token> (ADR 0018). Link pages
@@ -59,10 +60,9 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
   const person = r.result.person;
   const user = await getSessionUser();
   // Only a name this account just made: an existing one is someone's history, kept with "This is me" instead.
+  // Best effort: if it can't be kept (one person per account), the name is still added and picked.
   if (user && r.result.created && !(await accountPersonIn(db(), user.id, crewId)))
-    await claimFromSharedLink(db(), user.id, crewId, person.id).catch((e) => {
-      if (!(e instanceof AccountError)) throw e;
-    });
+    await executeAccount(accountContext(user), claimFromSharedLinkCommand, { token, person: person.id });
   await rememberPick(crewId, person.id);
   refreshLinks();
   return {
@@ -82,20 +82,15 @@ export async function linkClaimAction(_prev: FormState, fd: FormData): Promise<F
   const user = await getSessionUser();
   if (!user) return { error: "Sign in first." };
   const token = str(fd, "token") ?? "";
-  const limited = await overLimit(["linkIp", await clientIp()], ["claimUser", user.id]);
+  const limited = await overLimit(["linkIp", await clientIp()]);
   if (limited) return { error: limited };
-  const session = await linkSession(token);
-  if (!session) return { error: DEAD_RSVP_LINK };
-  const view = await execute(session.ctx, getRsvpLinkView, { person: str(fd, "personId") ?? "" });
-  if (!view.ok) return { error: failMessage(view) };
-  if (view.status !== "done" || !view.result.me) return { error: "That name isn't in the crew anymore. Pick again." };
-  try {
-    await claimFromSharedLink(db(), user.id, session.target.crewId, view.result.me.id);
-  } catch (e) {
-    if (e instanceof AccountError) return { error: e.message };
-    throw e;
-  }
-  await rememberPick(session.target.crewId, view.result.me.id);
+  // The command checks the link and that it lists this name (account-commands.ts).
+  const r = await executeAccount(accountContext(user), claimFromSharedLinkCommand, {
+    token,
+    person: str(fd, "personId") ?? "",
+  });
+  if (!r.ok) return { error: failMessage(r) };
+  await rememberPick(r.result.crewId, r.result.personId);
   refreshLinks();
   return { ok: "Saved. Your games are at My games too. Not you? Take it off there." };
 }

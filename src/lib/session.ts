@@ -9,6 +9,7 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { crewHolding, listMemberships, listMyPlayers, type Membership, type MyPlayer } from "@/core/account";
+import type { AccountContext } from "@/core/account-commands";
 import { ALL_SCOPES, PLAYER_SCOPES, type CommandContext } from "@/core/commands";
 import { db } from "@/db/client";
 import { afterWrite } from "./after-write";
@@ -53,6 +54,9 @@ export async function requireUser(): Promise<SessionUser> {
   if (!user) redirect("/sign-in");
   return user;
 }
+
+/** What an account command runs as (src/core/account-commands.ts): this signed-in account. */
+export const accountContext = (user: Pick<SessionUser, "id">): AccountContext => ({ db: db(), userId: user.id });
 
 export interface CrewSession {
   user: SessionUser;
