@@ -111,6 +111,7 @@ async function run(
   const now = ctx.now ?? new Date();
   const crew = await ctx.db.query.crews.findFirst({ where: eq(s.crews.id, ctx.crewId) });
   if (!crew) throw new CommandError("not_found", "Crew not found.");
+  await requireMember(ctx);
   const rctx = (db: Queryable, activityId?: string): RunContext => ({
     db,
     crew,
@@ -179,6 +180,21 @@ async function run(
     }
     throw e;
   }
+}
+
+/**
+ * An organizer, or an agent acting for one, must be a captain of the crew they act in. The adapters
+ * (session.ts, mcp-auth.ts) already decide that; this makes a context built anywhere else fail closed
+ * (architecture review 2026-12-12 #6). Players and links are bound to their crew by their own token.
+ */
+async function requireMember(ctx: CommandContext) {
+  const userId = actorUserId(ctx.actor);
+  if (!userId) return;
+  const [member] = await ctx.db
+    .select({ u: s.crewMembers.userId })
+    .from(s.crewMembers)
+    .where(and(eq(s.crewMembers.crewId, ctx.crewId), eq(s.crewMembers.userId, userId)));
+  if (!member) throw new CommandError("forbidden", "You're not a captain of this crew.");
 }
 
 function confirmSecret(ctx: CommandContext): string {
