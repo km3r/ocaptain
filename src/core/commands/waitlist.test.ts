@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as s from "@/db/schema";
 import { savePushSubscription } from "../push";
+import type { CommittedWrite } from "./core";
+import { execute } from "./execute";
 import { listActivity } from "./feed";
 import { getEvent, updateEvent } from "./events";
 import { getPlayerView, setMyRsvp } from "./players";
@@ -146,9 +148,19 @@ describe("waitlist auto-promote (ADR 0022)", () => {
         auth: randomBytes(16).toString("base64url"),
       },
     );
-    await t.ok(t.player(t.seeded.people.jordan, { now: later(5000) }), setMyRsvp, { eventId: pickup(), status: "out" });
+    const heard: CommittedWrite[] = [];
+    const jordan = t.player(t.seeded.people.jordan, { now: later(5000), onWrite: (w) => heard.push(w) });
+    const r = await execute(jordan, setMyRsvp, { eventId: pickup(), status: "out" });
     expect(await t.db.select().from(s.pushDeliveries)).toEqual([
       expect.objectContaining({ kind: "moved_up", personId: t.seeded.people.lena, title: "You’re in: Saturday 4s" }),
     ]);
+    // The adapter hears it, so the notice goes out right after the response (src/lib/after-write.ts).
+    expect(r).toMatchObject({ ok: true, status: "done", pushQueued: true });
+    expect(heard).toEqual([expect.objectContaining({ command: "set_my_rsvp", pushQueued: true, noop: false })]);
+    // Ren is next in line and has no device: nothing queued, nothing to send.
+    heard.length = 0;
+    const again = await execute(jordan, setMyRsvp, { eventId: pickup(), status: "out" });
+    expect(again).not.toHaveProperty("pushQueued");
+    expect(heard).toEqual([expect.objectContaining({ noop: true, pushQueued: false })]);
   });
 });

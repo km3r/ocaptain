@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/db/schema";
 import { canonicalJson, CONFIRM_TTL_MS, createConfirmToken, verifyConfirmToken } from "../confirm";
+import { takeQueued } from "../push";
 import {
   actorId,
   actorUserId,
@@ -46,6 +47,8 @@ export type ExecuteResult<O> =
       activityId?: string;
       /** True when an idempotency key matched an earlier run. */
       replayed?: boolean;
+      /** Writes only: it queued a push notification to send (src/core/push.ts). */
+      pushQueued?: true;
     }
   | {
       ok: true;
@@ -143,7 +146,7 @@ async function run(
   }
 
   try {
-    return await ctx.db.transaction(async (tx) => {
+    const done = await ctx.db.transaction(async (tx) => {
       const activityId = crypto.randomUUID();
       const r = rctx(tx, activityId);
       let outcome: WriteOutcome<unknown>;
@@ -170,8 +173,19 @@ async function run(
         result: outcome.result,
         summary: outcome.summary,
         ...(entry ? { activityId: entry } : {}),
+        ...(takeQueued(tx) ? { pushQueued: true as const } : {}),
+        noop: !!outcome.noop,
       };
     });
+    const { noop, ...result } = done;
+    ctx.onWrite?.({
+      command: cmd.name,
+      crewId: crew.id,
+      actor: ctx.actor,
+      noop,
+      pushQueued: !!result.pushQueued,
+    });
+    return result;
   } catch (e) {
     // Two concurrent retries with one key: the loser replays the winner.
     if (opts.idempotencyKey && isUniqueViolation(e)) {

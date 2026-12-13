@@ -89,7 +89,6 @@ import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
 import { all, bool, int, intOrNull, safeNext, str, strOrNull, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
-import { flushPushSoon } from "@/lib/push";
 import { failMessage, write } from "@/lib/run";
 import { actingCrew, rememberCrew, requireCrew, requirePlayer, requireUser } from "@/lib/session";
 
@@ -1149,7 +1148,6 @@ export async function myRsvpAction(_prev: FormState, fd: FormData): Promise<Form
   revalidatePath("/me");
   revalidatePath("/"); // Home's Next up can be a game this account plays in another crew.
   if (r.status !== "done") return null;
-  flushPushSoon(player.crewId, { captains: true });
   return { ok: answered((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 

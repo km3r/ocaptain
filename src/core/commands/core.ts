@@ -80,6 +80,22 @@ export interface CommandContext {
   confirmSecret?: string;
   /** HMAC secret for player links; defaults to env PLAYER_LINK_SECRET. */
   playerLinkSecret?: string;
+  /**
+   * Called once a write has committed (not for reads, previews, failures or replays). The adapters that
+   * build contexts use it to send what the write queued right after the response (src/lib/after-write.ts).
+   */
+  onWrite?: (w: CommittedWrite) => void;
+}
+
+/** What `onWrite` hears about a committed write. */
+export interface CommittedWrite {
+  command: string;
+  crewId: string;
+  actor: Actor;
+  /** The write changed nothing (the same answer sent again). */
+  noop: boolean;
+  /** It queued a push notification (src/core/push.ts). */
+  pushQueued: boolean;
 }
 
 /** What a handler receives: the crew row is loaded and `db` may be a transaction. */

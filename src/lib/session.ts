@@ -11,6 +11,7 @@ import { cache } from "react";
 import { crewHolding, listMemberships, listMyPlayers, type Membership, type MyPlayer } from "@/core/account";
 import { ALL_SCOPES, PLAYER_SCOPES, type CommandContext } from "@/core/commands";
 import { db } from "@/db/client";
+import { afterWrite } from "./after-write";
 import { auth } from "./auth";
 import { COOKIES } from "./cookie-names";
 import { crewForRecord, currentCrew, stampedCrew } from "./crew-choice";
@@ -78,7 +79,13 @@ function sessionFor(user: SessionUser, crew: Membership, memberships: Membership
     user,
     crew,
     memberships,
-    ctx: { db: db(), crewId: crew.crewId, actor: { kind: "user", userId: user.id }, scopes: ALL_SCOPES },
+    ctx: {
+      db: db(),
+      crewId: crew.crewId,
+      actor: { kind: "user", userId: user.id },
+      scopes: ALL_SCOPES,
+      onWrite: afterWrite,
+    },
   };
 }
 
@@ -140,6 +147,7 @@ export async function requirePlayer(personId: string): Promise<AccountPlayer> {
       crewId: player.crewId,
       actor: { kind: "player", personId, viaUserId: user.id },
       scopes: PLAYER_SCOPES,
+      onWrite: afterWrite,
     },
   };
 }

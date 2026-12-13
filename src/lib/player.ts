@@ -9,6 +9,7 @@ import { cache } from "react";
 import { PLAYER_SCOPES, type CommandContext } from "@/core/commands";
 import { playerLinkSecret, resolvePlayerLink, type PlayerLinkPerson } from "@/core/player-links";
 import { db } from "@/db/client";
+import { afterWrite } from "./after-write";
 
 export interface PlayerSession {
   person: PlayerLinkPerson;
@@ -21,7 +22,13 @@ export const playerSession = cache(async (token: string): Promise<PlayerSession 
   if (!person) return null;
   return {
     person,
-    ctx: { db: db(), crewId: person.crewId, actor: { kind: "player", personId: person.id }, scopes: PLAYER_SCOPES },
+    ctx: {
+      db: db(),
+      crewId: person.crewId,
+      actor: { kind: "player", personId: person.id },
+      scopes: PLAYER_SCOPES,
+      onWrite: afterWrite,
+    },
   };
 });
 

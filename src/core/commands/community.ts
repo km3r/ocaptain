@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { Position } from "@/domain/formats";
 import * as s from "@/db/schema";
 import { labelCrews } from "../account";
+import { noteQueued } from "../push";
 import {
   canReach,
   hiddenBetween,
@@ -417,6 +418,8 @@ export const invitePlayer = defineWrite({
       })
       .returning();
     if (!row) throw new Error("insert returned no row");
+    // The invite row is its own notice queue (deliverInviteNotices).
+    noteQueued(ctx.db);
     const result: PlayerInviteView = {
       inviteId: row.id,
       profileId: target,

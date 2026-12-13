@@ -313,6 +313,56 @@ describe("undo", () => {
   );
 });
 
+describe("push", () => {
+  /** Rows waiting to be sent: player and captain notifications, and invites not yet announced. */
+  const waiting = async () =>
+    (await t.db.select().from(s.pushDeliveries)).length +
+    (await t.db.select().from(s.captainPushDeliveries)).length +
+    (await t.db.select().from(s.crewPlayerInvites)).filter((i) => !i.notifiedAt).length;
+  const queuedBy = new Set<string>();
+
+  it.each(commands.filter((c) => c.kind !== "read").map((c) => [c.name, c] as const))(
+    "%s reports exactly when it queued something to send",
+    async (_n, cmd) => {
+      // Everyone has a device and Maya's account does too, so anything that can queue does.
+      const people = await t.db.select().from(s.people);
+      await t.db.insert(s.pushSubscriptions).values(
+        people.map((p, i) => ({
+          crewId: p.crewId,
+          personId: p.id,
+          via: "link" as const,
+          endpoint: `https://fcm.googleapis.com/fcm/send/p${i}`,
+          p256dh: "k",
+          auth: "a",
+        })),
+      );
+      await t.db
+        .insert(s.accountPushSubscriptions)
+        .values({ userId: MAYA_USER, endpoint: "https://fcm.googleapis.com/fcm/send/maya", p256dh: "k", auth: "a" });
+      await seedUndoable();
+      const input = await sampleFor(cmd.name);
+      const before = await waiting();
+      const heard: boolean[] = [];
+      const first = await execute(t.ctx({ onWrite: (w) => heard.push(w.pushQueued) }), cmd, input as never);
+      const r =
+        first.ok && first.status === "preview"
+          ? await execute(t.ctx({ onWrite: (w) => heard.push(w.pushQueued) }), cmd, input as never, {
+              confirmToken: first.confirmToken,
+            })
+          : first;
+      if (!r.ok || r.status !== "done") throw new Error(`${cmd.name}: ${JSON.stringify(r)}`);
+      const queued = (await waiting()) > before;
+      if (queued) queuedBy.add(cmd.name);
+      expect(!!r.pushQueued).toBe(queued);
+      expect(heard).toEqual([queued]);
+    },
+  );
+
+  it("covers at least one command that queues (so the check above isn't vacuous)", () => {
+    expect([...queuedBy]).toContain("invite_player");
+  });
+});
+
 describe("undo data", () => {
   it("is stored with its command's undoVersion, and data of another shape is refused, not half-applied", async () => {
     const r = await runWrite(commands.find((c) => c.name === "update_person") as AnyCommand, {

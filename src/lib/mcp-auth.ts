@@ -18,6 +18,7 @@ import { invalidTokenResponse } from "@/core/mcp/challenge";
 import type { CommandContext } from "@/core/commands";
 import { grantFromClaims, type Grant } from "@/core/mcp/grant";
 import { db } from "@/db/client";
+import { afterWrite } from "./after-write";
 import { auth, BASE_URL, MCP_RESOURCE } from "./auth";
 
 export type { Grant } from "@/core/mcp/grant";
@@ -65,5 +66,6 @@ export function contextFrom(info: AuthInfo | undefined): CommandContext {
     crewId: grant.crewId,
     actor: { kind: "agent", userId: grant.userId, clientName: grant.clientName },
     scopes: new Set(grant.scopes),
+    onWrite: afterWrite,
   };
 }

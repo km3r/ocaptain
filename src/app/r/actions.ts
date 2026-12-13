@@ -15,7 +15,6 @@ import type { SelfRsvpChoice } from "@/domain/selfRsvp";
 import { str, type FormState } from "@/lib/forms";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 import { DEAD_RSVP_LINK, linkSession, rememberPick } from "@/lib/rsvp-link";
-import { flushPushSoon } from "@/lib/push";
 import { failMessage } from "@/lib/run";
 import { getSessionUser } from "@/lib/session";
 
@@ -66,8 +65,6 @@ export async function joinAction(_prev: FormState, fd: FormData): Promise<FormSt
     });
   await rememberPick(crewId, person.id);
   refreshLinks();
-  // join_by_link queued "new name" (or "is back") for captains who turned it on.
-  if (r.result.created || r.result.restored) flushPushSoon(crewId);
   return {
     ok: r.result.created
       ? `Added ${person.name}. Now answer below.`
@@ -125,7 +122,6 @@ export async function answerAllAction(_prev: FormState, fd: FormData): Promise<F
     if (r.status === "done" && r.result.waitlisted) waitlisted++;
   }
   refreshLinks();
-  flushPushSoon(session.target.crewId, { captains: true });
   return {
     ok: answeredAll(status, answered, waitlisted),
   };
@@ -149,7 +145,6 @@ export async function linkRsvpAction(_prev: FormState, fd: FormData): Promise<Fo
   if (!r.ok) return { error: failMessage(r) };
   refreshLinks();
   if (r.status !== "done") return null;
-  flushPushSoon(session.target.crewId, { captains: true });
   return { ok: answeredOne((str(fd, "status") ?? "") as SelfRsvpChoice, r.result.waitlisted) };
 }
 
