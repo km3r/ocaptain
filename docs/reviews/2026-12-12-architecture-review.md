@@ -47,3 +47,13 @@ These parts are good, and the findings below should be read with them in mind:
 3. #3 and #6: small changes to the pipeline that remove a class of mistakes a future change could make.
 4. #2: the largest refactor. Do it area by area, starting with `community.ts`, which has the most account writes.
 5. #7, #8, #9 when nearby code is touched; #10 when the owner decides.
+
+## Resolutions (2026-12-13)
+
+The owner asked for #2 to #6. Each is fixed, with tests, and written up in [ADR 0027](../decisions/0027-command-pipeline-hardening.md). #1 and #7 to #10 are still open.
+
+2. `src/core/account-commands.ts`: `defineAccount` and `executeAccount`, with zod input, a limit per account, `CommandFailure` errors and authorization in the command. The 15 account-level writes in `account.ts`, `community.ts`, `push.ts` and `sample.ts` go through it (a player's or link holder's own devices on `/p` and `/r`, and agent tokens, are left as they were), and ESLint refuses direct imports of the write functions in `src/app` and `src/lib`. `claim_from_shared_link` now takes the link's token and checks that the link lists the person, instead of trusting a crew id from the caller. `account-commands.test.ts` checks the contract over the whole list.
+3. The push queue functions mark their transaction. `execute()` returns `pushQueued` and calls the context's `onWrite`, and every context passes `afterWrite` (`src/lib/after-write.ts`). The command-name list in `run.ts`, MCP's flush on every POST and the five hand-placed flushes are gone. A guarantee test checks `pushQueued` for every write.
+4. A guarantee test runs and undoes every undoable command and compares the crew's rows. `activity.undo_version` and `Undoable.undoVersion` were added, data of another shape is refused, and the four loose undo schemas now name their fields. The test found two bugs, both fixed: undoing `delete_lineup_template` re-dated the template, and share snapshots dropped "I sent it" claims, so undoing `delete_charge` lost them.
+5. `src/core/integrity.ts` (`crossCrewRows`) runs after every command and undo in the guarantee test, and in daily housekeeping, which logs an error if it finds anything.
+6. `execute()` refuses `user` and `agent` actors without a `crew_members` row.

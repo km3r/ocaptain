@@ -388,3 +388,7 @@ Every **write** command records `activity` (reads aren't logged): crew, actor (`
 - **Scope test**: each tool rejects calls without its scope.
 - **Privacy test**: no tool output contains `lineupCategory` per person, or contact details without `admin`.
 - **Confirm-token tests**: mismatched params, version, actor or expiry are rejected.
+- **Undo test**: every undoable command's sample, undone, leaves the crew as it was (listed exceptions say why); undo data of another shape is refused (ADR 0027).
+- **Push test**: every write reports `pushQueued` exactly when it queued something to send (ADR 0027).
+- **Integrity**: no row joins two crews, after every command and undo, and in daily housekeeping (ADR 0027).
+- **Account commands**: none takes the acting account as input; each limits per account and answers bad input with a failure (ADR 0027).
