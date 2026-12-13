@@ -179,5 +179,8 @@ test("the scheduler's routes answer only with its secret", async ({ request }) =
   const push = await request.post("/api/push", { headers: { Authorization: `Bearer ${E2E_CRON_SECRET}` } });
   expect(await push.json()).toEqual({ off: "VAPID keys are not set" });
   const prune = await request.get("/api/maintenance", { headers: { Authorization: `Bearer ${E2E_CRON_SECRET}` } });
-  expect(Object.values(await prune.json()).every((n) => typeof n === "number")).toBe(true);
+  const { crossCrew, ...counts } = (await prune.json()) as Record<string, unknown>;
+  expect(Object.values(counts).every((n) => typeof n === "number")).toBe(true);
+  // After every other spec's flows, no row joins two crews (src/core/integrity.ts).
+  expect(crossCrew).toEqual([]);
 });
