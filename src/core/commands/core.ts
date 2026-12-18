@@ -80,6 +80,22 @@ export interface CommandContext {
   confirmSecret?: string;
   /** HMAC secret for player links; defaults to env PLAYER_LINK_SECRET. */
   playerLinkSecret?: string;
+  /**
+   * Called once a write has committed (not for reads, previews, failures or replays). The adapters that
+   * build contexts use it to send what the write queued right after the response (src/lib/after-write.ts).
+   */
+  onWrite?: (w: CommittedWrite) => void;
+}
+
+/** What `onWrite` hears about a committed write. */
+export interface CommittedWrite {
+  command: string;
+  crewId: string;
+  actor: Actor;
+  /** The write changed nothing (the same answer sent again). */
+  noop: boolean;
+  /** It queued a push notification (src/core/push.ts). */
+  pushQueued: boolean;
 }
 
 /** What a handler receives: the crew row is loaded and `db` may be a transaction. */
@@ -186,8 +202,17 @@ export interface ReadCommand<I extends z.ZodType = z.ZodType, O = unknown> exten
 }
 
 export interface Undoable {
-  /** Reverse a previous run from its stored undo data. Throw `conflict` if things moved on. */
+  /**
+   * Reverse a previous run from its stored undo data. Throw `conflict` if things moved on. Parse the data
+   * with a strict schema (known fields only): data that doesn't parse is refused as too old to undo.
+   */
   undo?(ctx: RunContext, data: unknown): Promise<{ summary: string }>;
+  /**
+   * The shape of this command's undo data, stored with each entry (default 1). Bump it when the data
+   * changes so an older entry would be misread (a field renamed, removed or reinterpreted); undo then
+   * refuses older entries. Adding an optional field doesn't need a bump.
+   */
+  undoVersion?: number;
 }
 
 export interface WriteCommand<I extends z.ZodType = z.ZodType, O = unknown> extends Base<I>, Undoable {

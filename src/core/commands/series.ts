@@ -409,12 +409,18 @@ export const archiveSeries = defineWrite({
   },
 });
 
-type SeriesPatch = Partial<
-  Pick<
-    SeriesRow,
-    "name" | "chatUrl" | "chatLabel" | "allowTypewriter" | "coverEmoji" | "hideFromCrewLink" | "albumUrl" | "albumLabel"
-  >
->;
+/** What update_series changes; also what its undo restores. */
+const SERIES_PATCH_FIELDS = [
+  "name",
+  "chatUrl",
+  "chatLabel",
+  "allowTypewriter",
+  "coverEmoji",
+  "hideFromCrewLink",
+  "albumUrl",
+  "albumLabel",
+] as const;
+type SeriesPatch = Partial<Pick<SeriesRow, (typeof SERIES_PATCH_FIELDS)[number]>>;
 const SERIES_FIELD_LABELS: Record<keyof SeriesPatch, string> = {
   name: "name",
   chatUrl: "chat link",
@@ -472,7 +478,7 @@ export const updateSeries = defineWrite({
     };
   },
   async undo(ctx, data) {
-    const patch = z.record(z.string(), z.unknown());
+    const patch = z.partialRecord(z.enum(SERIES_PATCH_FIELDS), z.unknown());
     const { seriesId, before, after } = z.object({ seriesId: z.string(), before: patch, after: patch }).parse(data);
     const row = await loadSeries(ctx.db, ctx.crewId, seriesId);
     if (Object.entries(after).some(([k, v]) => !sameValue(row[k as keyof SeriesPatch], v)))

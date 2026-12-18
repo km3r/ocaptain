@@ -36,6 +36,8 @@ describe("execute: validation, scope, crew", () => {
   it("scopes every lookup to the caller's crew", async () => {
     const [other] = await t.db.insert(s.crews).values({ name: "Other", timezone: "UTC" }).returning();
     if (!other) throw new Error("no crew");
+    // Maya captains both crews (ADR 0012); acting in the other one still can't reach this one's records.
+    await t.db.insert(s.crewMembers).values({ crewId: other.id, userId: "user-maya", role: "owner" });
     const foreign = t.ctx({ crewId: other.id });
     expect((await t.err(foreign, getEvent, { eventId: t.seeded.thursdayId })).code).toBe("not_found");
     expect(await t.ok(foreign, listPeople, {})).toEqual([]);
@@ -45,6 +47,20 @@ describe("execute: validation, scope, crew", () => {
       rsvps: [{ person: "Diego", status: "out" }],
     });
     expect(e.code).toBe("not_found");
+  });
+
+  it("refuses an organizer or agent who isn't a captain of the crew, whatever context it was built with", async () => {
+    const [other] = await t.db.insert(s.crews).values({ name: "Other", timezone: "UTC" }).returning();
+    if (!other) throw new Error("no crew");
+    for (const c of [t.ctx({ crewId: other.id }), t.agent(["read", "rsvp"], { crewId: other.id })]) {
+      expect(await t.err(c, listPeople, {})).toMatchObject({ code: "forbidden" });
+    }
+    // Removed from the demo crew: refused there too, before anything runs.
+    await t.db.delete(s.crewMembers).where(eq(s.crewMembers.userId, "user-robin"));
+    const robin = t.ctx({ actor: { kind: "user", userId: "user-robin" } });
+    const diegoOut = { eventId: t.seeded.thursdayId, rsvps: [{ person: "Diego", status: "out" as const }] };
+    expect(await t.err(robin, setRsvps, diegoOut)).toMatchObject({ code: "forbidden" });
+    expect(await t.activityRows()).toHaveLength(0);
   });
 
   it("keeps tool names out of the human message and puts them in the agent hint", async () => {

@@ -200,7 +200,8 @@ async function copySource(ctx: RunContext, personId: string) {
   return row;
 }
 
-type Updatable = "name" | "nickname" | "positions" | (typeof ADMIN_FIELDS)[number];
+const UPDATABLE = ["name", "nickname", "positions", ...ADMIN_FIELDS] as const;
+type Updatable = (typeof UPDATABLE)[number];
 type PersonPatch = Partial<Pick<PersonRow, Updatable>>;
 
 /** How a changed field reads in the activity log. */
@@ -256,8 +257,8 @@ export const updatePerson = defineWrite({
     const { personId, before, after } = z
       .object({
         personId: z.string(),
-        before: z.record(z.string(), z.unknown()),
-        after: z.record(z.string(), z.unknown()),
+        before: z.partialRecord(z.enum(UPDATABLE), z.unknown()),
+        after: z.partialRecord(z.enum(UPDATABLE), z.unknown()),
       })
       .parse(data);
     const p = await resolvePerson(ctx.db, ctx.crewId, personId);

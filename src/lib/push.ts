@@ -1,18 +1,9 @@
-/**
- * Sending queued push notifications right after a response (ADR 0016): "you moved up" shouldn't wait for
- * the next scheduled run, and shouldn't slow the organizer's tap either. Best effort: anything this misses
- * goes out on the next run of /api/push.
- */
+/** What a captain's device would get from push (ADR 0016). Sending after a write is in after-write.ts. */
 import "server-only";
-import { after } from "next/server";
 import { captainPitch } from "@/app/_ui/voice";
-import { planCaptainNotices } from "@/core/captain-push";
 import {
   CAPTAIN_PUSH_KIND_LABELS,
   captainPushKinds,
-  deliverCaptainPending,
-  deliverInviteNotices,
-  deliverPending,
   PUSH_KIND_LABELS,
   pushConfig,
   type CaptainPushKind,
@@ -53,29 +44,4 @@ export async function captainPushOffer(
     ],
     pitch: captainPitch(captainKinds, playerKinds),
   };
-}
-
-/**
- * After this response, send what's queued for this crew (no-op when push isn't configured). With
- * `captains`, first check the crew's "Needs attention" for captains (after a player's answer: a spot may
- * have opened), so it doesn't wait for the next scheduled run.
- */
-export function flushPushSoon(crewId: string, { captains = false }: { captains?: boolean } = {}) {
-  const keys = pushConfig();
-  if (!keys) return;
-  after(async () => {
-    if (captains)
-      try {
-        await planCaptainNotices(db(), new Date(), { crewId });
-      } catch (e) {
-        console.error("[push]", e);
-      }
-    // Separately, so a failure in one doesn't hold up the others; the scheduled run retries them.
-    for (const send of [deliverPending, deliverInviteNotices, deliverCaptainPending])
-      try {
-        await send(db(), keys, new Date(), { crewId });
-      } catch (e) {
-        console.error("[push]", e);
-      }
-  });
 }

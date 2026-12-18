@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/db/schema";
 import { canonicalJson, CONFIRM_TTL_MS, createConfirmToken, verifyConfirmToken } from "../confirm";
+import { takeQueued } from "../push";
 import {
   actorId,
   actorUserId,
@@ -46,6 +47,8 @@ export type ExecuteResult<O> =
       activityId?: string;
       /** True when an idempotency key matched an earlier run. */
       replayed?: boolean;
+      /** Writes only: it queued a push notification to send (src/core/push.ts). */
+      pushQueued?: true;
     }
   | {
       ok: true;
@@ -111,6 +114,7 @@ async function run(
   const now = ctx.now ?? new Date();
   const crew = await ctx.db.query.crews.findFirst({ where: eq(s.crews.id, ctx.crewId) });
   if (!crew) throw new CommandError("not_found", "Crew not found.");
+  await requireMember(ctx);
   const rctx = (db: Queryable, activityId?: string): RunContext => ({
     db,
     crew,
@@ -142,7 +146,7 @@ async function run(
   }
 
   try {
-    return await ctx.db.transaction(async (tx) => {
+    const done = await ctx.db.transaction(async (tx) => {
       const activityId = crypto.randomUUID();
       const r = rctx(tx, activityId);
       let outcome: WriteOutcome<unknown>;
@@ -162,15 +166,26 @@ async function run(
       const entry =
         outcome.noop && !opts.idempotencyKey
           ? undefined
-          : await recordActivity(r, cmd.name, input, outcome, opts.idempotencyKey);
+          : await recordActivity(r, cmd, input, outcome, opts.idempotencyKey);
       return {
         ok: true as const,
         status: "done" as const,
         result: outcome.result,
         summary: outcome.summary,
         ...(entry ? { activityId: entry } : {}),
+        ...(takeQueued(tx) ? { pushQueued: true as const } : {}),
+        noop: !!outcome.noop,
       };
     });
+    const { noop, ...result } = done;
+    ctx.onWrite?.({
+      command: cmd.name,
+      crewId: crew.id,
+      actor: ctx.actor,
+      noop,
+      pushQueued: !!result.pushQueued,
+    });
+    return result;
   } catch (e) {
     // Two concurrent retries with one key: the loser replays the winner.
     if (opts.idempotencyKey && isUniqueViolation(e)) {
@@ -179,6 +194,21 @@ async function run(
     }
     throw e;
   }
+}
+
+/**
+ * An organizer, or an agent acting for one, must be a captain of the crew they act in. The adapters
+ * (session.ts, mcp-auth.ts) already decide that; this makes a context built anywhere else fail closed
+ * (architecture review 2026-12-12 #6). Players and links are bound to their crew by their own token.
+ */
+async function requireMember(ctx: CommandContext) {
+  const userId = actorUserId(ctx.actor);
+  if (!userId) return;
+  const [member] = await ctx.db
+    .select({ u: s.crewMembers.userId })
+    .from(s.crewMembers)
+    .where(and(eq(s.crewMembers.crewId, ctx.crewId), eq(s.crewMembers.userId, userId)));
+  if (!member) throw new CommandError("forbidden", "You're not a captain of this crew.");
 }
 
 function confirmSecret(ctx: CommandContext): string {
@@ -256,7 +286,7 @@ function actorIdOfEntry(e: typeof s.activity.$inferSelect): string {
 
 async function recordActivity(
   ctx: RunContext,
-  command: string,
+  cmd: Exclude<AnyCommand, ReadCommand>,
   input: unknown,
   outcome: WriteOutcome<unknown>,
   idempotencyKey: string | undefined,
@@ -271,10 +301,11 @@ async function recordActivity(
       actorUserId: a.kind === "player" ? (a.viaUserId ?? null) : actorUserId(a),
       actorPersonId: a.kind === "player" ? a.personId : null,
       clientName: a.kind === "agent" ? a.clientName : null,
-      command,
+      command: cmd.name,
       input,
       summary: outcome.summary,
       undo: outcome.undo ?? null,
+      undoVersion: outcome.undo === undefined ? null : (cmd.undoVersion ?? 1),
       idempotencyKey: idempotencyKey ?? null,
       result: outcome.secret ? null : (outcome.result ?? null),
       createdAt: ctx.now,

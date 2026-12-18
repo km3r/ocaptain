@@ -9,10 +9,13 @@
  * - Sample crews past their time (ADR 0019), with everything in them.
  * - Dismissed reminders a month after their game (ADR 0021).
  * Rate-limit rows prune themselves.
+ *
+ * It also checks cross-crew integrity (src/core/integrity.ts) and reports anything it finds.
  */
 import { and, inArray, lt, notInArray } from "drizzle-orm";
 import * as s from "@/db/schema";
 import type { Queryable } from "./commands/core";
+import { crossCrewRows, type CrossCrewFinding } from "./integrity";
 import { prunePushDeliveries } from "./push";
 import { pruneSamples } from "./sample";
 
@@ -66,4 +69,15 @@ export async function pruneStale(db: Queryable, now = new Date()): Promise<Prune
     sampleCrews,
     dismissals: dismissals.length,
   };
+}
+
+export interface HousekeepingReport extends PruneReport {
+  /** Rows whose parents sit in different crews; [] when everything holds. Should always be empty. */
+  crossCrew: CrossCrewFinding[];
+}
+
+/** What /api/maintenance and `npm run db:prune` run: prune, then check cross-crew integrity. */
+export async function housekeeping(db: Queryable, now = new Date()): Promise<HousekeepingReport> {
+  const pruned = await pruneStale(db, now);
+  return { ...pruned, crossCrew: await crossCrewRows(db) };
 }

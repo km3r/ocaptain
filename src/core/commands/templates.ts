@@ -273,18 +273,30 @@ export const deleteLineupTemplate = defineWrite({
         id: t.id,
         seriesId: series.id,
         state: { name: t.name, system: t.system, startRotation: t.startRotation, slots: t.slots },
+        createdAt: t.createdAt.getTime(),
       },
     };
   },
   async undo(ctx, data) {
-    const u = z.object({ id: z.string(), seriesId: z.string(), state: stateSchema }).parse(data);
+    const u = z
+      .object({
+        id: z.string(),
+        seriesId: z.string(),
+        state: stateSchema,
+        /** ms; absent in undo data from before 2026-12-13 (the restored template is then dated now). */
+        createdAt: z.number().optional(),
+      })
+      .parse(data);
     await loadSeries(ctx.db, ctx.crewId, u.seriesId);
     // Saving under a name replaces that template, so a series never has two of one name: keep it so.
     if ((await loadTemplateRows(ctx.db, [u.seriesId])).some((r) => r.id === u.id || r.name === u.state.name))
       throw new CommandError("conflict", `A template called “${u.state.name}” exists again. Leave it as it is.`);
     const people = Object.values(u.state.slots);
     const still = people.length
-      ? await ctx.db.select({ id: s.people.id }).from(s.people).where(inArray(s.people.id, people))
+      ? await ctx.db
+          .select({ id: s.people.id })
+          .from(s.people)
+          .where(and(eq(s.people.crewId, ctx.crewId), inArray(s.people.id, people)))
       : [];
     const keep = new Set(still.map((p) => p.id));
     await ctx.db.insert(s.lineups).values({
@@ -293,6 +305,7 @@ export const deleteLineupTemplate = defineWrite({
       name: u.state.name,
       system: u.state.system,
       startRotation: u.state.startRotation,
+      ...(u.createdAt === undefined ? {} : { createdAt: new Date(u.createdAt) }),
     });
     await writeSlots(
       ctx.db,

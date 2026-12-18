@@ -351,6 +351,25 @@ async function markSent(db: Queryable, d: Pick<Device, "id" | "table">, now: Dat
 
 const kindOn = (crew: Pick<Crew, "pushOff">, kind: s.PushKind) => !crew.pushOff.includes(kind);
 
+/**
+ * Which open writes queued something to send (architecture review 2026-12-12 #3). The queue functions mark the
+ * transaction they wrote in; execute() takes the mark when the write commits and reports `pushQueued`, so the
+ * adapter sends it right after the response. No command has to remember to say it queued something.
+ */
+const queuedOn = new WeakSet<object>();
+
+/** Note that this write queued a notification (the queue functions call it; invite_player too). */
+export function noteQueued(db: Queryable) {
+  queuedOn.add(db);
+}
+
+/** Whether this write queued anything, clearing the mark. For execute(). */
+export function takeQueued(db: Queryable): boolean {
+  const had = queuedOn.has(db);
+  queuedOn.delete(db);
+  return had;
+}
+
 /** Queue a notification, once per dedupe key, for someone with at least one device. */
 async function queue(
   db: Queryable,
@@ -380,6 +399,7 @@ async function queue(
     })
     .onConflictDoNothing()
     .returning({ id: s.pushDeliveries.id });
+  if (r.length) noteQueued(db);
   return r.length > 0;
 }
 
@@ -822,6 +842,7 @@ export async function queueCaptains(
       .returning({ id: s.captainPushDeliveries.id });
     queued += r.length;
   }
+  if (queued) noteQueued(db);
   return queued;
 }
 

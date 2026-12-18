@@ -690,8 +690,8 @@ export const deleteCharge = defineWrite({
     };
   },
   async undo(ctx, data) {
-    const u = z.object({ charge: z.record(z.string(), z.unknown()), shares: z.array(shareSnapshotSchema) }).parse(data);
-    const ch = u.charge as unknown as ChargeRow & { createdAt: number; finalizedAt: number | null };
+    const u = z.object({ charge: chargeSnapshotSchema, shares: z.array(shareSnapshotSchema) }).parse(data);
+    const ch = u.charge;
     const exists = await ctx.db.query.charges.findFirst({ where: eq(s.charges.id, ch.id) });
     if (exists) throw new CommandError("conflict", `“${ch.label}” already exists again.`);
     await ctx.db.insert(s.charges).values({
@@ -705,7 +705,24 @@ export const deleteCharge = defineWrite({
   },
 });
 
-// ── Share snapshots (for undo) ───────────────────────────────────────────
+// ── Snapshots (for undo) ─────────────────────────────────────────────────
+
+/** A deleted charge, as delete_charge stores it: every column, dates as ms. Unknown fields are dropped. */
+const chargeSnapshotSchema = z.object({
+  id: z.string(),
+  eventId: z.string().nullable(),
+  seriesId: z.string().nullable(),
+  label: z.string(),
+  splitKind: z.enum(["even", "per_head", "custom"]),
+  splitOver: z.enum(["attendees", "roster", "custom"]),
+  totalCents: z.number().int(),
+  perHeadCents: z.number().int().nullable(),
+  collectorPersonId: z.string().nullable(),
+  status: z.enum(["draft", "final"]),
+  finalizedAt: z.number().nullable(),
+  version: z.number().int(),
+  createdAt: z.number(),
+});
 
 const shareSnapshotSchema = z.object({
   personId: z.string(),
@@ -715,6 +732,8 @@ const shareSnapshotSchema = z.object({
   note: z.string().nullable(),
   markedBy: z.string().nullable(),
   markedAt: z.number().nullable(),
+  /** "I sent it" on a share still owed; absent in undo data from before 2026-12-13. */
+  claimedAt: z.number().nullable().optional(),
 });
 type ShareSnapshot = z.infer<typeof shareSnapshotSchema>;
 const shareSnapshot = (sh: ShareRow): ShareSnapshot => ({
@@ -725,6 +744,7 @@ const shareSnapshot = (sh: ShareRow): ShareSnapshot => ({
   note: sh.note,
   markedBy: sh.markedBy,
   markedAt: sh.markedAt?.getTime() ?? null,
+  claimedAt: sh.claimedAt?.getTime() ?? null,
 });
 const fromSnapshot = (chargeIdValue: string, sh: ShareSnapshot) => ({
   chargeId: chargeIdValue,
@@ -735,6 +755,7 @@ const fromSnapshot = (chargeIdValue: string, sh: ShareSnapshot) => ({
   note: sh.note,
   markedBy: sh.markedBy,
   markedAt: sh.markedAt === null ? null : new Date(sh.markedAt),
+  claimedAt: sh.claimedAt ? new Date(sh.claimedAt) : null,
 });
 /** Payment state only, to detect "someone paid or unpaid since". */
 const paymentKey = (shares: readonly { personId: string; paidAt: number | Date | null }[]) =>
@@ -747,7 +768,7 @@ const paymentKey = (shares: readonly { personId: string; paidAt: number | Date |
       .sort(),
   );
 
-async function replaceShares(db: Queryable, id: string, rows: ReturnType<typeof fromSnapshot>[]) {
+async function replaceShares(db: Queryable, id: string, rows: (typeof s.chargeShares.$inferInsert)[]) {
   await db.delete(s.chargeShares).where(eq(s.chargeShares.chargeId, id));
   if (rows.length) await db.insert(s.chargeShares).values(rows);
 }
@@ -1207,7 +1228,14 @@ export const unmarkPaid = defineConsequential({
       const row = fromSnapshot(c.id, sh);
       await ctx.db
         .update(s.chargeShares)
-        .set({ paidAt: row.paidAt, method: row.method, note: row.note, markedBy: row.markedBy, markedAt: row.markedAt })
+        .set({
+          paidAt: row.paidAt,
+          method: row.method,
+          note: row.note,
+          markedBy: row.markedBy,
+          markedAt: row.markedAt,
+          claimedAt: row.claimedAt,
+        })
         .where(and(eq(s.chargeShares.chargeId, c.id), eq(s.chargeShares.personId, sh.personId)));
     }
     return { summary: `${title}: payments restored` };

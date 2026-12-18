@@ -22,6 +22,7 @@ import {
   type RsvpLinkTarget,
 } from "@/core/player-links";
 import { db } from "@/db/client";
+import { afterWrite } from "./after-write";
 import { COOKIES } from "./cookie-names";
 
 export interface LinkSession {
@@ -40,6 +41,7 @@ export const linkSession = cache(async (token: string): Promise<LinkSession | nu
       crewId: target.crewId,
       actor: { kind: "link", link: { kind: target.kind, id: target.id } },
       scopes: LINK_SCOPES,
+      onWrite: afterWrite,
     },
   };
 });

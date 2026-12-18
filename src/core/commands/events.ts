@@ -221,24 +221,26 @@ export async function assertUntouched(ctx: RunContext, ev: EventRow, version: nu
 }
 
 /** Columns update_event may change; also what its undo restores. */
-type EventColumn =
-  | "title"
-  | "startsAt"
-  | "endsAt"
-  | "venueId"
-  | "court"
-  | "opponent"
-  | "notes"
-  | "chatUrl"
-  | "chatLabel"
-  | "capacity"
-  | "rsvpDeadline"
-  | "format"
-  | "allowTypewriter"
-  | "coverEmoji"
-  | "hideFromCrewLink"
-  | "albumUrl"
-  | "albumLabel";
+const EVENT_COLUMNS = [
+  "title",
+  "startsAt",
+  "endsAt",
+  "venueId",
+  "court",
+  "opponent",
+  "notes",
+  "chatUrl",
+  "chatLabel",
+  "capacity",
+  "rsvpDeadline",
+  "format",
+  "allowTypewriter",
+  "coverEmoji",
+  "hideFromCrewLink",
+  "albumUrl",
+  "albumLabel",
+] as const;
+type EventColumn = (typeof EVENT_COLUMNS)[number];
 type EventPatch = Partial<Pick<EventRow, EventColumn>>;
 
 /** Dates don't survive JSON; the undo data stores them as ms. */
@@ -374,7 +376,7 @@ export const updateEvent = defineWrite({
       .object({
         eventId: z.string(),
         version: z.number(),
-        before: z.record(z.string(), z.unknown()),
+        before: z.partialRecord(z.enum(EVENT_COLUMNS), z.unknown()),
         promoted: z
           .array(
             z.object({
